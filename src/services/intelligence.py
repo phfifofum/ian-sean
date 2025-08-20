@@ -1,0 +1,579 @@
+"""
+LLM-First Intelligence Service using Claude Sonnet 4 with Structured Output
+Replaces ALL traditional NLP libraries as specified in project plans
+"""
+import json
+import logging
+from typing import Dict, List, Optional
+from pydantic import BaseModel, Field
+from langchain_anthropic import ChatAnthropic
+from .base import NewsIntelligenceService
+
+logger = logging.getLogger(__name__)
+
+# Pydantic models for structured output
+class ContentAnalysis(BaseModel):
+    """Comprehensive content analysis schema"""
+    title: str = Field(description="Main article title")
+    content: str = Field(description="Clean, readable article text")
+    summary: str = Field(description="2-sentence summary")
+    author: Optional[str] = Field(description="Author name(s)")
+    published_date: Optional[str] = Field(description="Publication date (ISO format)")
+    language: str = Field(description="Detected language code")
+    reading_time: int = Field(description="Estimated reading time in minutes")
+    word_count: int = Field(description="Total word count")
+    content_quality: int = Field(description="Quality score 1-100")
+    article_type: str = Field(description="news, opinion, analysis, breaking, etc.")
+    people: List[str] = Field(description="Important people mentioned")
+    organizations: List[str] = Field(description="Companies, institutions mentioned")
+    locations: List[str] = Field(description="Geographic locations mentioned")
+    topics: List[str] = Field(description="Main topics and themes")
+    sentiment: float = Field(description="Overall sentiment (-1 to 1)")
+    bias_indicators: List[str] = Field(description="Political or ideological bias signals")
+    credibility_score: int = Field(description="Content credibility 1-100")
+    breaking_news: bool = Field(description="Is this breaking/developing news")
+    related_topics: List[str] = Field(description="Topics this article relates to")
+    entity_connections: List[str] = Field(description="Key entities and their relationships")
+    source_fit: int = Field(description="How well this fits the source's typical content 1-100")
+    video_transcript: Optional[str] = Field(description="Transcript text from embedded videos", default=None)
+
+class QueryInterpretation(BaseModel):
+    """Search query interpretation schema"""
+    search_intent: str = Field(description="What the user is looking for")
+    key_terms: List[str] = Field(description="Important search terms")
+    entity_filters: List[str] = Field(description="People, organizations, places mentioned")
+    time_range: Optional[str] = Field(description="Any temporal constraints")
+    source_preferences: List[str] = Field(description="Source quality or bias preferences")
+    content_type: str = Field(description="news, opinion, analysis, breaking")
+    graph_query_strategy: str = Field(description="How to use Neo4j relationships")
+
+class RelationshipAnalysis(BaseModel):
+    """Article relationship analysis schema"""
+    relationships: List[Dict] = Field(description="List of relationship objects with source_article_id, target_article_id, relationship_type, confidence, reasoning")
+
+class SourceAnalysis(BaseModel):
+    """News source analysis schema"""
+    name: str = Field(description="Publication name")
+    category: str = Field(description="News category (Politics, Tech, Sports, etc.)")
+    language: str = Field(description="Primary language")
+    country: str = Field(description="Country/region")
+    authority_score: int = Field(description="Rate credibility 1-100")
+    topics: List[str] = Field(description="5 main topics this source covers")
+    publisher_type: str = Field(description="mainstream_media, blog, government, etc.")
+    bias_assessment: str = Field(description="Political leaning and factual reliability")
+    relationships: List[str] = Field(description="Similar sources this might relate to")
+    content_patterns: str = Field(description="What type of content does this source publish")
+
+class FeedAnalysis(BaseModel):
+    """RSS feed analysis schema"""
+    articles: List[Dict] = Field(description="Array of articles with title, url, summary, published_date, author, guid")
+    feed_metadata: Dict = Field(description="Feed metadata with title, description, last_updated, language")
+    quality_assessment: int = Field(description="Rate feed quality 1-10")
+    content_patterns: str = Field(description="What type of content does this source publish")
+
+class ArticleExtraction(BaseModel):
+    """Article content extraction schema"""
+    title: str = Field(description="Main article title")
+    content: str = Field(description="Full article text (clean, readable)")
+    author: Optional[str] = Field(description="Author name(s)")
+    published_date: Optional[str] = Field(description="Publication date")
+    summary: str = Field(description="2-sentence summary")
+    key_entities: List[str] = Field(description="Important people, places, organizations mentioned")
+    main_topics: List[str] = Field(description="3 primary topics covered")
+    sentiment: float = Field(description="Overall article sentiment")
+    images: List[str] = Field(default=[], description="Relevant image URLs with descriptions")
+    credibility_indicators: List[str] = Field(default=[], description="Factors that suggest article quality")
+
+class LocalIntelligenceService(NewsIntelligenceService):
+    """Claude Sonnet 4 with structured output for local development"""
+    
+    def __init__(self, anthropic_api_key: str = None):
+        self.llm = ChatAnthropic(
+            model="claude-sonnet-4-20250514",
+            api_key=anthropic_api_key,
+            max_tokens=4000  # Increase for complex extractions
+        )
+    
+    async def analyze_content(self, content: str, url: str = "", source: str = "") -> dict:
+        """Comprehensive content analysis using Claude Sonnet 4 with structured output"""
+        
+        structured_llm = self.llm.with_structured_output(ContentAnalysis)
+        
+        prompt = f"""
+        Analyze this news article content completely:
+        URL: {url}
+        Source: {source}
+        Content: {content[:10000]}
+        
+        Perform ALL content processing tasks and return comprehensive analysis.
+        """
+        
+        try:
+            analysis = await structured_llm.ainvoke(prompt)
+            logger.info(f"Analyzed content from {source}: {analysis.title}")
+            return analysis.dict()
+            
+        except Exception as e:
+            logger.error(f"Content analysis failed: {e}")
+            # Return minimal fallback analysis
+            return {
+                "title": "Analysis Failed",
+                "content": content[:1000],
+                "summary": "Content analysis failed",
+                "sentiment": 0,
+                "content_quality": 0,
+                "error": str(e)
+            }
+    
+    async def interpret_query(self, user_query: str) -> dict:
+        """Convert natural language to structured search parameters"""
+        
+        structured_llm = self.llm.with_structured_output(QueryInterpretation)
+        
+        prompt = f"""
+        Process this news search query: "{user_query}"
+        
+        Convert to structured search parameters for our news intelligence system.
+        """
+        
+        try:
+            query_analysis = await structured_llm.ainvoke(prompt)
+            logger.info(f"Interpreted query: {user_query} → {query_analysis.search_intent}")
+            return query_analysis.dict()
+            
+        except Exception as e:
+            logger.error(f"Query interpretation failed: {e}")
+            return {
+                "search_intent": user_query,
+                "key_terms": [user_query],
+                "error": str(e)
+            }
+    
+    async def build_relationships(self, articles: List[dict]) -> dict:
+        """Build graph relationships using LLM analysis"""
+        
+        if not articles:
+            return {"relationships": []}
+        
+        structured_llm = self.llm.with_structured_output(RelationshipAnalysis)
+        
+        # Limit articles for token management
+        sample_articles = articles[:10]
+        
+        prompt = f"""
+        Build duplicate clusters and relationships from these articles:
+        {json.dumps([{
+            'id': a.get('id', ''),
+            'title': a.get('title', ''),
+            'content': a.get('content', '')[:1000],
+            'source': a.get('source', ''),
+            'published_date': a.get('published_date', '')
+        } for a in sample_articles], indent=2)}
+        
+        Create intelligent clusters and relationships:
+        - exact_duplicates: identical or near-identical content
+        - story_clusters: same story from different sources
+        - update_chains: original story → updates → follow-ups
+        - topic_clusters: different stories on same topic
+        
+        For each relationship include source_article_id, target_article_id, relationship_type, confidence (0-100), and reasoning.
+        """
+        
+        try:
+            relationships = await structured_llm.ainvoke(prompt)
+            logger.info(f"Built relationships for {len(sample_articles)} articles")
+            return relationships.dict()
+            
+        except Exception as e:
+            logger.error(f"Relationship building failed: {e}")
+            return {"relationships": [], "error": str(e)}
+    
+    async def analyze_source(self, domain: str, sample_content: str) -> dict:
+        """Analyze news source characteristics"""
+        
+        structured_llm = self.llm.with_structured_output(SourceAnalysis)
+        
+        prompt = f"""
+        Analyze this news source for our Graph RAG system:
+        Domain: {domain}
+        Sample Content: {sample_content[:5000]}
+        
+        Provide comprehensive source analysis for content categorization and authority scoring.
+        """
+        
+        try:
+            analysis = await structured_llm.ainvoke(prompt)
+            logger.info(f"Analyzed source {domain}: {analysis.name}")
+            return analysis.dict()
+            
+        except Exception as e:
+            logger.error(f"Source analysis failed for {domain}: {e}")
+            return {
+                "name": domain,
+                "category": "Unknown",
+                "authority_score": 50,
+                "error": str(e)
+            }
+    
+    async def process_rss_content(self, raw_rss: str, feed_url: str) -> dict:
+        """Replace feedparser with LLM understanding"""
+        
+        structured_llm = self.llm.with_structured_output(FeedAnalysis)
+        
+        prompt = f"""
+        Parse this RSS/Atom feed content and extract articles:
+        Feed URL: {feed_url}
+        RSS Content: {raw_rss[:15000]}
+        
+        Extract all articles and feed metadata with quality assessment.
+        """
+        
+        try:
+            feed_analysis = await structured_llm.ainvoke(prompt)
+            logger.info(f"Processed RSS feed {feed_url}: {len(feed_analysis.articles)} articles")
+            return feed_analysis.dict()
+            
+        except Exception as e:
+            logger.error(f"RSS processing failed for {feed_url}: {e}")
+            return {
+                "articles": [],
+                "feed_metadata": {"title": "Processing Failed"},
+                "error": str(e)
+            }
+    
+    async def extract_article_content(self, raw_html: str, url: str) -> dict:
+        """Replace newspaper3k/trafilatura with LLM extraction using content cleaner and pagination"""
+        
+        # Use content cleaner for optimal HTML preprocessing
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).parent.parent))
+        from utils.content_cleaner import ContentCleaner
+        
+        logger.info(f"Original HTML length: {len(raw_html)} chars")
+        cleaned_html = ContentCleaner.clean_html_for_extraction(raw_html, url)
+        logger.info(f"Cleaned HTML length: {len(cleaned_html)} chars")
+        
+        structured_llm = self.llm.with_structured_output(ArticleExtraction)
+        
+        prompt = f"""
+        Extract article content from this cleaned webpage:
+        URL: {url}
+        HTML: {cleaned_html[:15000]}
+        
+        Extract clean, readable content with all metadata and analysis.
+        Focus on the main article content which has been pre-cleaned to remove ads, navigation, and noise.
+        """
+        
+        try:
+            extraction = await structured_llm.ainvoke(prompt)
+            logger.info(f"Extracted content from {url}: {extraction.title}")
+            return extraction.dict()
+            
+        except Exception as e:
+            logger.error(f"Content extraction failed for {url}: {e}")
+            return {
+                "title": "Extraction Failed",
+                "content": raw_html[:1000],
+                "error": str(e)
+            }
+    
+    async def extract_pdf_content(self, pdf_url: str) -> dict:
+        """Extract content from PDF URL directly using Claude with full ContentAnalysis schema"""
+        
+        try:
+            # Use structured LLM for comprehensive PDF analysis
+            structured_llm = self.llm.with_structured_output(ContentAnalysis)
+            
+            prompt = f"""
+            Analyze this PDF document completely using the same comprehensive analysis as news articles:
+            URL: {pdf_url}
+            
+            Extract and analyze ALL content including:
+            - Title and main content
+            - Author and publication date if available
+            - Complete summary (2 sentences)
+            - All people, organizations, and locations mentioned
+            - Topics and themes covered
+            - Sentiment analysis of the content
+            - Quality and credibility assessment
+            - Article type (report, analysis, research, etc.)
+            - Breaking news classification
+            - Entity connections and relationships
+            - Source fit analysis
+            
+            Treat this PDF as you would any news article for complete analysis.
+            Focus on financial and business content relevant to precious metals, commodities, or market analysis.
+            """
+            
+            import anthropic
+            import os
+            anthropic_client = anthropic.AsyncAnthropic(api_key=os.getenv('ANTHROPIC_API_KEY'))
+            
+            # First get raw content from PDF
+            raw_response = await anthropic_client.messages.create(
+                model="claude-sonnet-4-20250514",
+                max_tokens=3000,
+                messages=[{
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"Extract the full text content from this PDF: {pdf_url}"},
+                        {
+                            "type": "document",
+                            "source": {
+                                "type": "url",
+                                "url": pdf_url
+                            }
+                        }
+                    ]
+                }]
+            )
+            
+            raw_content = raw_response.content[0].text
+            
+            # Now analyze with structured output using the extracted content
+            analysis = await structured_llm.ainvoke(f"""
+            {prompt}
+            
+            PDF Content: {raw_content[:10000]}
+            """)
+            
+            logger.info(f"Analyzed PDF content from {pdf_url}: {analysis.title}")
+            return analysis.dict()
+            
+        except Exception as e:
+            logger.error(f"PDF extraction failed for {pdf_url}: {e}")
+            # Return minimal fallback analysis using ContentAnalysis schema
+            return {
+                "title": f"PDF Document from {pdf_url.split('/')[-1]}",
+                "content": f"Failed to extract PDF content: {str(e)}",
+                "summary": "PDF content extraction failed",
+                "author": None,
+                "published_date": None,
+                "language": "en",
+                "reading_time": 0,
+                "word_count": 0,
+                "content_quality": 50,
+                "article_type": "document",
+                "people": [],
+                "organizations": [],
+                "locations": [],
+                "topics": ["PDF Document"],
+                "sentiment": 0.0,
+                "bias_indicators": [],
+                "credibility_score": 50,
+                "breaking_news": False,
+                "related_topics": [],
+                "entity_connections": [],
+                "source_fit": 50,
+                "error": str(e)
+            }
+    
+    async def analyze_image_content(self, image_b64: Optional[str], image_url: str, article_context: dict) -> Optional[dict]:
+        """Analyze image content using Claude Vision"""
+        try:
+            prompt = f"""
+            Analyze this image in the context of a financial/business news article.
+            
+            Article context:
+            - Title: {article_context.get('title', 'Unknown')}
+            - Source: {article_context.get('source', 'Unknown')}
+            - URL: {image_url}
+            
+            Please provide:
+            1. What does this image show?
+            2. How does it relate to the article content?
+            3. Any charts, graphs, or financial data visible?
+            4. Key people, logos, or brands shown?
+            5. Overall relevance to financial/business news (1-10)
+            
+            Keep analysis concise but informative.
+            """
+            
+            import anthropic
+            import os
+            anthropic_client = anthropic.AsyncAnthropic(api_key=os.getenv('ANTHROPIC_API_KEY'))
+            
+            # Use Claude's direct URL image analysis - much more efficient!
+            response = await anthropic_client.messages.create(
+                model="claude-sonnet-4-20250514",
+                max_tokens=500,
+                messages=[{
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "url",
+                                "url": image_url
+                            }
+                        }
+                    ]
+                }]
+            )
+            
+            analysis_text = response.content[0].text
+            
+            return {
+                "description": analysis_text,
+                "relevance_score": self._extract_relevance_score(analysis_text),
+                "contains_charts": "chart" in analysis_text.lower() or "graph" in analysis_text.lower(),
+                "contains_financial_data": any(term in analysis_text.lower() for term in ["price", "chart", "graph", "data", "financial"]),
+                "analysis_length": len(analysis_text)
+            }
+            
+        except Exception as e:
+            logger.warning(f"Image analysis failed for {image_url}: {e}")
+            return None
+    
+    async def analyze_video_content(self, video_url: str, article_context: dict) -> Optional[dict]:
+        """Analyze video content (limited analysis without downloading)"""
+        try:
+            # For direct video files, we can only analyze metadata
+            return {
+                "type": "direct_video",
+                "url": video_url,
+                "analysis": f"Direct video file related to article: {article_context.get('title', 'Unknown')}",
+                "platform": "direct",
+                "relevance_score": 5  # Default moderate relevance
+            }
+            
+        except Exception as e:
+            logger.warning(f"Video analysis failed for {video_url}: {e}")
+            return None
+    
+    async def analyze_video_embed(self, embed_url: str, article_context: dict) -> Optional[dict]:
+        """Analyze video embed (YouTube, Vimeo, etc.)"""
+        try:
+            platform = self._detect_video_platform(embed_url)
+            
+            # Extract video ID for analysis
+            video_id = self._extract_video_id(embed_url, platform)
+            
+            analysis = f"Embedded {platform} video in financial news article: {article_context.get('title', 'Unknown')}"
+            
+            return {
+                "type": "video_embed",
+                "platform": platform,
+                "video_id": video_id,
+                "embed_url": embed_url,
+                "analysis": analysis,
+                "relevance_score": 7  # Embedded videos usually more relevant
+            }
+            
+        except Exception as e:
+            logger.warning(f"Video embed analysis failed for {embed_url}: {e}")
+            return None
+    
+    async def analyze_video_page(self, video_page_url: str, article_context: dict) -> Optional[dict]:
+        """Analyze video page URL (Bloomberg /news/videos/, etc.) using Claude's capabilities"""
+        try:
+            logger.info(f"🎬 Analyzing video page: {video_page_url}")
+            
+            prompt = f"""Analyze this financial video page and provide insights:
+
+VIDEO PAGE URL: {video_page_url}
+
+ARTICLE CONTEXT:
+- Title: {article_context.get('title', 'Unknown')}
+- Summary: {article_context.get('summary', 'N/A')}
+
+Based on the URL structure and context, provide analysis:
+1. A 2-sentence summary of the main content
+2. Key financial insights and market implications  
+3. Main topics covered
+4. Any specific data points or forecasts mentioned
+
+Focus on precious metals, commodities, and financial market analysis. The URL suggests this is video content about financial markets."""
+
+            # Use Claude to analyze the video page URL and context
+            response = await self.llm.ainvoke(prompt)
+            
+            # Extract platform from URL
+            platform = self._detect_video_platform(video_page_url)
+            
+            analysis_text = response.content if hasattr(response, 'content') else str(response)
+            
+            return {
+                "type": "video_page",
+                "platform": platform,
+                "page_url": video_page_url,
+                "analysis": analysis_text,
+                "summary": analysis_text[:200] + "..." if len(analysis_text) > 200 else analysis_text,
+                "video_type": "financial_news_video",
+                "main_topic": "financial_markets",
+                "analysis_method": "url_context_analysis",
+                "relevance_score": 8  # High relevance for dedicated video pages
+            }
+            
+        except Exception as e:
+            logger.error(f"Video page analysis failed for {video_page_url}: {e}")
+            return None
+    
+    def _extract_relevance_score(self, analysis_text: str) -> int:
+        """Extract relevance score from analysis text"""
+        try:
+            # Look for relevance score patterns
+            import re
+            score_match = re.search(r'relevance.*?(\d+)', analysis_text.lower())
+            if score_match:
+                return int(score_match.group(1))
+            
+            # Default scoring based on content
+            if any(term in analysis_text.lower() for term in ["chart", "graph", "financial", "data"]):
+                return 8
+            elif any(term in analysis_text.lower() for term in ["relevant", "related", "shows"]):
+                return 6
+            else:
+                return 4
+                
+        except:
+            return 5  # Default moderate relevance
+    
+    def _detect_video_platform(self, video_url: str) -> str:
+        """Detect video platform from URL"""
+        url_lower = video_url.lower()
+        
+        if 'youtube' in url_lower or 'youtu.be' in url_lower:
+            return 'YouTube'
+        elif 'vimeo' in url_lower:
+            return 'Vimeo'
+        elif 'dailymotion' in url_lower:
+            return 'Dailymotion'
+        elif 'twitch' in url_lower:
+            return 'Twitch'
+        elif any(pattern in url_lower for pattern in ['/news/videos/', '/video/', '/videos/', '/watch/']):
+            # Extract domain name for news platforms
+            from urllib.parse import urlparse
+            domain = urlparse(video_url).netloc
+            return domain.replace('www.', '').title()
+        else:
+            return 'Video Platform'
+    
+    def _extract_video_id(self, video_url: str, platform: str) -> Optional[str]:
+        """Extract video ID from URL"""
+        try:
+            import re
+            
+            if platform == 'YouTube':
+                # Handle both youtube.com and youtu.be formats
+                patterns = [
+                    r'youtube\.com/watch\?v=([^&]+)',
+                    r'youtu\.be/([^?]+)',
+                    r'youtube\.com/embed/([^?]+)'
+                ]
+                for pattern in patterns:
+                    match = re.search(pattern, video_url)
+                    if match:
+                        return match.group(1)
+            
+            elif platform == 'Vimeo':
+                match = re.search(r'vimeo\.com/(\d+)', video_url)
+                if match:
+                    return match.group(1)
+            
+            return None
+            
+        except Exception:
+            return None
