@@ -323,6 +323,11 @@ class WebsiteCrawlerProcessor:
         Implements NewsCatcher-style content extraction with paywall detection
         """
         try:
+            # Check if URL already exists to avoid expensive LLM processing
+            if await self.content_storage.url_exists(candidate.url):
+                logger.info(f"⏭️  Skipping duplicate URL: {candidate.title[:50]}...")
+                return None
+                
             async with self.session.get(candidate.url, timeout=15) as response:
                 if response.status == 200:
                     html_content = await response.text()

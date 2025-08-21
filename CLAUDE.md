@@ -4,7 +4,7 @@ Claude, when working with this codebase, please follow these specific guidelines
 
 ## Project Overview
 
-This is a **comprehensive LLM-first news intelligence system** built with FastAPI, implementing advanced search capabilities with dual ingestion channels, Graph RAG, and professional broadcast-style report generation. The system uses **Claude Sonnet 4 for ALL text processing** and features complete multimedia analysis with cost-optimized vector embeddings.
+This is a **comprehensive LLM-first news intelligence system** built with FastAPI, implementing advanced search capabilities with triple ingestion channels, Graph RAG, and professional broadcast-style report generation. The system uses **Claude Sonnet 4 for ALL text processing** and features complete multimedia analysis with cost-optimized symbolic relationships (vectors disabled by default).
 
 ## Current System Architecture (As Implemented)
 
@@ -35,9 +35,10 @@ This is a **comprehensive LLM-first news intelligence system** built with FastAP
 - **Framework**: FastAPI with async support and background tasks
 - **Language**: Python 3.11+ with UV package management
 - **LLM**: Claude Sonnet 4 via LangGraph structured output
-- **Databases**: SQLite (metadata), Neo4j (relationships), JSON files (content)
+- **Databases**: SQLite (metadata), Neo4j (symbolic relationships), JSON files (content)
 - **Web Processing**: aiohttp, BeautifulSoup, feedparser, Playwright (stealth mode)
-- **Testing**: Custom async test suite with comprehensive logging
+- **Multimedia**: Video transcription (Whisper), image analysis (Claude Vision)
+- **Testing**: Custom async test suite with comprehensive logging  
 - **Package Management**: UV with pyproject.toml (modern Python packaging)
 - **Environment**: Always activate with `source .venv/bin/activate`
 
@@ -333,9 +334,13 @@ curl "http://localhost:8000/search?q=gold%20prices"
 - **src/main.py**: FastAPI application with all endpoints
 - **src/services/base.py**: Abstract service interfaces and local implementations
 - **src/services/intelligence.py**: Claude Sonnet 4 integration with Pydantic schemas
-- **src/services/acquisition.py**: RSS feed processing and content extraction
-- **src/services/website_monitor.py**: Website monitoring with Metal Daily specialization
-- **src/services/graph_rag.py**: Neo4j Graph RAG for article relationships
+- **src/services/data_acquisition/master.py**: Complete acquisition orchestrator with triple channels
+- **src/services/data_acquisition/rss_feeds.py**: RSS feed processing engine
+- **src/services/data_acquisition/website_crawler.py**: Website monitoring with stealth mode
+- **src/services/data_acquisition/metal_daily.py**: Metal Daily redirect resolution specialist
+- **src/services/data_acquisition/sources.py**: Source configuration and metadata management
+- **src/services/graph_rag.py**: Enhanced Neo4j Graph RAG for article relationships
+- **src/agents/comprehensive_news_agent.py**: LangGraph news broadcast agent
 
 ### Data Storage Locations
 - **data/sources.db**: SQLite database for source management
@@ -344,9 +349,10 @@ curl "http://localhost:8000/search?q=gold%20prices"
 - **data/neo4j/**: Neo4j graph database files (when container running)
 
 ### Configuration Files
-- **requirements.txt**: Python dependencies with LangGraph and Claude integration
+- **pyproject.toml**: Modern Python packaging with dependencies and build configuration
 - **docker-compose.dev.yml**: Neo4j and Redis development containers
-- **.env**: Environment variables (API keys, database URLs)
+- **.env**: Environment variables (API keys, database URLs, feature flags)
+- **uv.lock**: UV package manager lockfile for reproducible builds
 
 ## Key Features and Capabilities
 
@@ -372,7 +378,7 @@ curl "http://localhost:8000/search?q=gold%20prices"
 
 ### Adding New Sources
 ```python
-# In src/services/data_acquisition/sources.py DataAcquisitionSources.STARTER_SOURCES
+# In src/services/data_acquisition/sources.py DataAcquisitionSources.COMPREHENSIVE_NEWS_SOURCES
 {
     "domain": "example.com",
     "name": "Example News",
@@ -406,10 +412,16 @@ async def handle_new_redirect_pattern(self, url: str) -> Optional[str]:
     # Custom redirect resolution logic for new sites
     # Return original source URL
 
-# In src/services/data_acquisition/master.py
+# In src/services/data_acquisition/master.py DataAcquisitionMaster
 async def process_new_channel(self, source_config: dict) -> List[str]:
-    # Add new acquisition channel processing
+    # Add new acquisition channel to the triple-channel architecture
     # Return list of processed article IDs
+    
+# Adding new processor to master.py
+class NewChannelProcessor:
+    async def process_source(self, source_config: dict) -> List[str]:
+        # Custom acquisition logic for new channel type
+        return processed_article_ids
 ```
 
 ## Output Format Guidelines
@@ -451,12 +463,14 @@ logger.error(f"Critical failure: {error_details}")
 Remember: This is a **comprehensive LLM-first news intelligence system** that:
 
 1. **Completely replaces traditional NLP** with Claude Sonnet 4 for ALL text processing
-2. **Implements triple ingestion channels** (RSS feeds, direct URLs, Metal Daily redirects)
-3. **Provides 5-method search system** with Graph RAG, SQLite FTS, LLM interpretation, raw database, and file system search
+2. **Implements triple ingestion channels** (RSS feeds, website crawling, Metal Daily redirects)  
+3. **Provides multi-method search system** with Graph RAG, SQLite FTS, LLM interpretation, raw database, and file system search
 4. **Features LangGraph news broadcast agent** with professional story classification and comprehensive reporting
-5. **Includes multi-modal analysis** with Claude Vision for images and video platform detection
-6. **Uses cost-optimized Graph RAG** with symbolic relationships (vectors disabled)
-7. **Provides complete test suite** with separate acquisition and search/agent testing
-8. **Ready for production scaling** with service abstractions and modern UV package management
+5. **Includes multimedia processing** with Claude Vision for images and Whisper for video transcription
+6. **Uses cost-optimized Graph RAG** with symbolic relationships (vectors disabled by default)
+7. **Provides complete test suite** with separate acquisition and search/agent testing (test_acquisition_only.py, test_search_and_agent.py)
+8. **Ready for production scaling** with service abstractions, modern UV package management, and FastAPI architecture
+9. **Features comprehensive content cleaning** with site-specific rules and quality assessment
+10. **Supports stealth mode processing** with Playwright anti-bot protection for restricted content access
 
-The system is designed as a **professional news intelligence platform** that can understand, analyze, and synthesize financial news from multiple sources into actionable insights with clickable references and comprehensive analysis.
+The system is designed as a **professional news intelligence platform** that can understand, analyze, and synthesize financial news from multiple sources into actionable insights with clickable references and comprehensive multimedia analysis.

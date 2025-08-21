@@ -344,6 +344,11 @@ class MetalDailyProcessor:
         
         for md_article in metal_daily_articles:
             try:
+                # Check if URL already exists to avoid expensive LLM processing
+                if await self.storage.url_exists(md_article.original_source_url):
+                    logger.info(f"⏭️  Skipping duplicate URL: {md_article.title[:50]}... from {md_article.original_domain}")
+                    continue
+                
                 # Extract content from original source with longer timeout for financial sites
                 async with self.session.get(md_article.original_source_url, timeout=30) as response:
                     if response.status == 200:

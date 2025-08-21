@@ -77,6 +77,14 @@ class RSSFeedProcessor:
             # Use Claude to parse RSS content
             feed_analysis = await self.intelligence.process_rss_content(raw_rss, feed_url)
             
+            # Debug: Check what we got back
+            logger.info(f"🔍 Debug: feed_analysis type: {type(feed_analysis)}")
+            logger.info(f"🔍 Debug: feed_analysis content: {feed_analysis}")
+            
+            if feed_analysis is None:
+                logger.error(f"❌ RSS processing returned None for {feed_url}")
+                return []
+            
             article_ids = []
             articles = feed_analysis.get('articles', [])
             
@@ -95,9 +103,17 @@ class RSSFeedProcessor:
             logger.info(f"🔄 Processing {len(articles)} articles from RSS feed...")
             for i, article_data in enumerate(articles, 1):
                 try:
-                    logger.info(f"   📰 {i}/{len(articles)}: {article_data.get('title', 'No title')[:50]}...")
+                    url = article_data.get('url', '')
+                    title = article_data.get('title', 'No title')[:50]
+                    logger.info(f"   📰 {i}/{len(articles)}: {title}...")
+                    
+                    # Check if URL already exists to avoid expensive LLM processing
+                    if await self.storage.url_exists(url):
+                        logger.info(f"   ⏭️  Skipping duplicate URL: {title}...")
+                        continue
+                    
                     # Extract full content from article URL
-                    full_content = await self._extract_full_article(article_data['url'])
+                    full_content = await self._extract_full_article(url)
                     
                     if full_content:
                         # Combine RSS metadata with extracted content

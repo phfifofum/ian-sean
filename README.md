@@ -1,18 +1,18 @@
 # Bullion Agents MVP - LLM-First News Intelligence System
 
-A comprehensive **LLM-first news intelligence system** built with **Claude Sonnet 4**, implementing dual ingestion channels with Graph RAG capabilities for precious metals and financial news monitoring. Features complete multimedia processing, anti-bot protection, and professional broadcast-style report generation.
+A comprehensive **LLM-first news intelligence system** built with **Claude Sonnet 4**, implementing triple ingestion channels with Graph RAG capabilities for precious metals and financial news monitoring. Features complete multimedia processing with video transcription, anti-bot protection, and professional broadcast-style report generation powered by LangGraph agents.
 
 ## 🏗️ System Architecture Overview
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────────┐
-│                           📡 DUAL INGESTION CHANNELS                                │
+│                           📡 TRIPLE INGESTION CHANNELS                             │
 ├──────────────────────┬──────────────────────┬─────────────────────────────────────┤
 │   RSS Feed Processor │   Website Crawler    │    Metal Daily Processor           │
 │   ──────────────────  │   ────────────────   │    ──────────────────────           │
-│   • Reuters, BBC     │   • Direct URL       │    • JavaScript redirect           │
-│   • AP News sources  │     extraction       │      resolution                    │
-│   • 3 articles/run   │   • 6 financial URLs │    • Precious metals aggregator    │
+│   • BBC News feeds   │   • Direct URL       │    • JavaScript redirect           │
+│   • TechCrunch feeds  │     extraction       │      resolution                    │
+│   • 3 articles/run   │   • 6+ financial URLs│    • Precious metals aggregator    │
 └──────────────────────┴──────────────────────┴─────────────────────────────────────┘
                     │              │                            │
                     ▼              ▼                            ▼
@@ -43,12 +43,12 @@ A comprehensive **LLM-first news intelligence system** built with **Claude Sonne
 ┌─────────────────────────────────────────────────────────────────────────────────────┐
 │                          🔍 INTELLIGENT SEARCH                                      │
 ├──────────────────────┬──────────────────────┬─────────────────────────────────────┤
-│   5 Search Methods   │   LangGraph Agent    │      Claude Reports                 │
+│   Multi-Method Search│   LangGraph Agent    │      Claude Reports                 │
 │   ──────────────────  │   ────────────────   │    ──────────────────────           │
-│   • SQLite FTS       │   • News broadcast   │    • Clickable URLs                 │
+│   • SQLite FTS       │   • Broadcast-style  │    • Clickable URLs                 │
 │   • Graph RAG        │     reports          │    • Comprehensive analysis         │
-│   • LLM interpret    │   • Professional     │    • Executive summaries            │
-│   • Raw DB + Files   │     format           │    • Market implications            │
+│   • LLM interpret    │   • Story classify   │    • Executive summaries            │
+│   • Raw DB + Files   │   • Market insights  │    • Multimedia transcripts         │
 └──────────────────────┴──────────────────────┴─────────────────────────────────────┘
 ```
 
@@ -138,15 +138,15 @@ A comprehensive **LLM-first news intelligence system** built with **Claude Sonne
 **Purpose**: Abstract service interfaces with local SQLite implementations for development
 ```python
 # Key Classes:
-LocalContentStorage()     # SQLite + JSON file storage
-LocalSourceStorage()      # Source management
-LocalIntelligenceService() # Claude Sonnet 4 wrapper
+LocalContentStorage()     # SQLite + JSON file storage with FTS
+LocalSourceStorage()      # Source management with metadata
+LocalIntelligenceService() # Claude Sonnet 4 wrapper with structured output
 ```
 **Features**:
 - **Service abstractions** ready for cloud scaling (SQLite → PostgreSQL)
 - **Fast local development** with full functionality
 - **Metadata storage** in SQLite with full content in JSON files
-- **Search capabilities** with FTS (Full-Text Search)
+- **Search capabilities** with SQLite FTS (Full-Text Search) and Graph RAG integration
 
 #### 🧠 **`intelligence.py`** - LLM Intelligence Engine  
 **Purpose**: Claude Sonnet 4 integration with structured output schemas
@@ -163,19 +163,20 @@ RelationshipAnalysis # Graph RAG connections
 - **Bias detection** and credibility assessment
 - **PDF processing** with Claude vision capabilities
 
-#### 🕸️ **`enhanced_graph_rag.py`** - Neo4j Graph Intelligence
-**Purpose**: Graph RAG with symbolic relationships and optional vector search
+#### 🕸️ **`graph_rag.py`** - Enhanced Neo4j Graph Intelligence
+**Purpose**: Graph RAG with symbolic relationships and cost-optimized architecture
 ```python
 # Core Capabilities:
 store_article_with_enhanced_relationships() # Store with topics/entities
-hybrid_search()                           # Multi-strategy search
+hybrid_search()                           # Multi-strategy search  
 enhanced_search()                         # LLM-powered results
 ```
 **Graph RAG Features**:
 - **Symbolic relationships**: Article → COVERS → Topic, Article → MENTIONS → Entity
-- **Vector search disabled** for cost optimization (VECTORS_ENABLED=false)
-- **5 search strategies**: Vector, graph traversal, text search, hybrid scoring
+- **Vector search disabled** by default for cost optimization (VECTORS_ENABLED=false)
+- **Multiple search strategies**: Graph traversal, text search, hybrid scoring, relationship-based discovery
 - **Community detection** and trending analysis
+- **Graceful degradation** when Neo4j unavailable
 
 #### 📡 **`data_acquisition/master.py`** - Acquisition Orchestrator
 **Purpose**: Orchestrates all three acquisition channels with intelligent processing
@@ -186,12 +187,13 @@ WebsiteMonitor()          # Direct URL extraction
 MetalDailyProcessor()     # Redirect resolution
 ```
 **Intelligent Features**:
-- **Dual ingestion architecture**: RSS feeds + Website monitoring
-- **Metal Daily specialization**: JavaScript redirect resolution for precious metals
-- **Content extraction**: Claude-powered HTML → structured data
-- **Video page detection**: Bloomberg `/news/videos/`, `/watch/`, `/video/` URL pattern recognition
+- **Triple ingestion architecture**: RSS feeds + Website monitoring + Metal Daily specialization
+- **JavaScript redirect resolution**: Metal Daily precious metals aggregator handling
+- **Content extraction**: Claude-powered HTML → structured data with comprehensive cleaning
+- **Video transcription**: Whisper integration for video content analysis
 - **Stealth mode processing**: Playwright with anti-bot protection for accessing restricted content
-- **Multimedia processing**: Images, videos, charts with AI analysis
+- **Multimedia processing**: Images (Claude Vision), videos (Whisper), charts with AI analysis
+- **Content quality assessment**: Paywall detection, noise filtering, relevance scoring
 
 #### 🔗 **`data_acquisition/metal_daily.py`** - Metal Daily Specialist
 **Purpose**: Specialized processor for Metal Daily precious metals aggregator
@@ -217,6 +219,23 @@ MetalDailyProcessor()     # Redirect resolution
 - **Content thresholds**: Minimum length validation by source type
 - **Chart description extraction**: Financial visualization text extraction
 
+### 🎯 **LangGraph Agent** (`/src/agents/`)
+
+#### 🤖 **`comprehensive_news_agent.py`** - News Broadcast Agent
+**Purpose**: Professional news analysis agent with LangGraph-powered report generation
+```python
+# Key Features:
+ComprehensiveNewsAgent()  # Main agent class
+generate_news_report()    # Broadcast-style report generation
+```
+**Agent Capabilities**:
+- **Query interpretation**: Claude-powered search intent analysis
+- **Multi-source search**: Integrates all search methods for comprehensive coverage
+- **Story classification**: Breaking, Major, Minor news categorization
+- **Professional reporting**: Broadcast-style format with clickable URLs
+- **Market analysis**: Executive summary and financial implications
+- **Source differentiation**: Direct matches vs. graph-related articles
+
 ### 🎬 **Test Suite** (`/tests/`)
 
 #### 🧪 **`test_acquisition_only.py`** - Complete Acquisition Pipeline
@@ -224,15 +243,15 @@ MetalDailyProcessor()     # Redirect resolution
 ```bash
 # What it does:
 1. CLEAR all databases (SQLite + Neo4j + JSON files)
-2. RSS Feeds: Process BBC News (limit: 3 articles)
-3. Website Crawler: Extract 6 specific financial URLs
-4. Metal Daily: Process precious metals redirects
-5. POPULATE Graph RAG with acquired articles
+2. RSS Feeds: Process BBC News and TechCrunch (limit: 3 articles per source)
+3. Website Crawler: Extract 6+ financial URLs with stealth mode
+4. Metal Daily: Process precious metals redirects (limit: 5 articles)
+5. POPULATE Graph RAG with acquired articles and relationships
 ```
 **Expected Results**:
-- **~12 articles total** across all channels
-- **Complete database population** ready for search
-- **Graph RAG relationships** built automatically
+- **~15-20 articles total** across all channels
+- **Complete database population** ready for search and agent analysis
+- **Graph RAG relationships** built automatically with topics and entities
 
 #### 🔍 **`test_search_and_agent.py`** - Search & LangGraph Agent
 **Purpose**: Test all search methods and generate comprehensive broadcast reports
@@ -240,15 +259,16 @@ MetalDailyProcessor()     # Redirect resolution
 # Search Methods Tested:
 1. Raw Database Query (direct SQLite)
 2. SQLite FTS (Full-Text Search)  
-3. Graph RAG (Neo4j hybrid search)
-4. LLM Query Interpretation (Claude)
-5. File System Search (JSON files)
+3. Graph RAG (Neo4j hybrid search with relationships)
+4. LLM Query Interpretation (Claude-powered search)
+5. File System Search (JSON files content search)
 ```
 **LangGraph Agent Features**:
-- **Professional broadcast reports** with clickable URLs
-- **Story classification**: Breaking, Major, Minor stories
-- **Claude Sonnet 4 analysis**: Executive summary, market implications
-- **Markdown output**: Saved to `broadcast_analysis_trump_TIMESTAMP.md`
+- **Professional broadcast reports** with clickable URLs and comprehensive analysis
+- **Story classification**: Breaking, Major, Minor stories with relevance scoring
+- **Claude Sonnet 4 analysis**: Executive summary, market implications, source credibility
+- **Multimedia integration**: Video transcripts and image analysis in reports
+- **Markdown output**: Saved to `reports/` directory with timestamp and query details
 
 ### 🚀 **FastAPI Application** (`/src/main.py`)
 
@@ -283,10 +303,10 @@ GET  /analytics/sources   # Source authority scores
 - **Comprehensive analysis**: sentiment, entities, topics, quality, bias detection
 - **Professional reports**: Broadcast-style with clickable sources
 
-### ✅ **Dual Ingestion Channels**
-- **RSS Feed Processing**: Automated monitoring with Claude extraction
-- **Website Monitoring**: Direct URL extraction with multiple discovery methods
-- **Metal Daily Integration**: JavaScript redirect resolution for precious metals
+### ✅ **Triple Ingestion Channels**
+- **RSS Feed Processing**: Automated monitoring with Claude extraction (BBC News, TechCrunch)
+- **Website Monitoring**: Direct URL extraction with stealth mode and multiple discovery methods
+- **Metal Daily Integration**: JavaScript redirect resolution specialist for precious metals aggregation
 
 ### ✅ **Graph RAG Intelligence** 
 - **Symbolic relationships**: Article-Topic-Entity connections without vectors
@@ -294,12 +314,13 @@ GET  /analytics/sources   # Source authority scores
 - **Community detection**: Trending analysis and content clustering
 - **Cost-optimized**: Vector generation disabled to reduce OpenAI costs
 
-### ✅ **Multi-Modal Processing**
-- **Text analysis**: Claude Sonnet 4 for extraction and understanding
-- **Image analysis**: Claude Vision for charts and financial visualizations
-- **Video page analysis**: Claude-powered analysis of Bloomberg `/news/videos/` and similar video page URLs
-- **Video platform detection**: Automatic detection of video content from URL patterns
-- **PDF processing**: Direct binary handling with Claude Vision
+### ✅ **Multi-Modal Processing & LangGraph Agents**
+- **Text analysis**: Claude Sonnet 4 for extraction and understanding with structured output
+- **Image analysis**: Claude Vision for charts and financial visualizations  
+- **Video transcription**: Whisper integration for complete video content analysis
+- **PDF processing**: Direct binary handling with Claude Vision capabilities
+- **LangGraph news agent**: Professional broadcast reports with story classification and market analysis
+- **Comprehensive reporting**: Executive summaries with clickable sources and multimedia integration
 
 ### ✅ **Production-Ready Storage**
 - **Local development**: SQLite + JSON files for rapid development
@@ -366,23 +387,23 @@ uv sync --extra dev        # For development tools
 🧪 COMPLETE ACQUISITION PIPELINE TEST
 ✅ SQLite: Cleared articles.db and sources.db  
 ✅ Neo4j: Cleared all nodes and relationships
-📡 RSS Feeds: 3 articles processed from BBC News
-🌐 Website Crawler: 6 articles extracted from financial URLs
-🎥 Video Detection: Bloomberg /news/videos/ URLs processed with Claude analysis
-🥇 Metal Daily: 4-5 articles from redirect resolution
-🕸️ Graph RAG: ~23 articles stored with relationships (103 total nodes, 98 relationships)
-📅 Total: ~23 articles ready for search and visualization
+📡 RSS Feeds: 6+ articles processed from BBC News & TechCrunch
+🌐 Website Crawler: 6+ articles extracted from financial URLs with stealth mode
+🎥 Video Transcription: Whisper-powered analysis for video content
+🥇 Metal Daily: 5+ articles from JavaScript redirect resolution
+🕸️ Graph RAG: ~20+ articles stored with symbolic relationships
+📅 Total: ~20+ articles ready for search and agent analysis
 
 # Search & Agent Test Output:  
-🔍 SEARCH SYSTEM TEST
-✅ Raw Database: Multiple results found
-✅ SQLite FTS: Multiple results found  
-✅ Graph RAG: Results across all strategies with full Neo4j integration
-✅ LLM Interpretation: Working
-✅ File System: JSON files found
-🎬 News Agent: Comprehensive broadcast report generated
-📄 Report saved: broadcast_analysis_trump_[timestamp].md
-🖼️ UI: React graph visualization working with D3.js force-directed layout
+🔍 COMPREHENSIVE SEARCH & AGENT TEST
+✅ Raw Database: Multiple results found across all channels
+✅ SQLite FTS: Full-text search working with relevance scoring
+✅ Graph RAG: Multi-strategy search with relationship traversal
+✅ LLM Interpretation: Claude-powered query understanding and results
+✅ File System: JSON content search with multimedia integration
+🤖 LangGraph Agent: Professional broadcast report with story classification
+📄 Report saved: reports/query_report_[timestamp].md with clickable URLs
+🎯 Agent Features: Executive summary, market implications, source credibility analysis
 ```
 
 ## 🔧 System Configuration
@@ -423,13 +444,14 @@ docker-compose -f docker-compose.dev.yml up -d
 ## 📊 Performance & Statistics
 
 ### Processing Capabilities
-- **Article Processing**: ~15-20 seconds per article with full Claude analysis
-- **Video Page Processing**: Bloomberg video pages processed via URL pattern detection
-- **Stealth Mode Success**: Playwright with anti-bot protection for restricted content access
-- **Multimedia Analysis**: Image detection and analysis with Claude Vision
-- **Success Rate**: 95%+ content extraction on tested financial sites
-- **Search Performance**: 5/5 search methods operational simultaneously
-- **Graph RAG**: Symbolic relationships without expensive vector costs
+- **Article Processing**: ~15-20 seconds per article with full Claude Sonnet 4 analysis
+- **Video Transcription**: Whisper integration for complete video content analysis
+- **Stealth Mode Success**: Playwright with anti-bot protection for accessing restricted content
+- **Multimedia Analysis**: Image analysis (Claude Vision) + Video transcription (Whisper)
+- **Content Extraction Success**: 95%+ on tested financial and tech news sites
+- **Search Performance**: Multi-method search with Graph RAG, FTS, and LLM interpretation
+- **Agent Generation**: Professional broadcast reports with comprehensive analysis
+- **Graph RAG**: Symbolic relationships without expensive vector costs (cost-optimized)
 
 ### Content Quality Metrics
 - **Content Extraction**: Raw HTML → Clean text with Claude processing
@@ -528,13 +550,16 @@ def _clean_new_financial_site(soup: BeautifulSoup) -> str:
 
 This system represents a **complete LLM-first news intelligence platform** that:
 
-1. **Replaces traditional NLP** with Claude Sonnet 4 for all text processing
-2. **Implements dual ingestion** with RSS feeds and website monitoring  
-3. **Provides Graph RAG** with symbolic relationships and cost optimization
-4. **Generates professional reports** with comprehensive analysis and clickable sources
-5. **Offers production-ready architecture** with service abstractions for scaling
+1. **Replaces traditional NLP** with Claude Sonnet 4 for all text processing and analysis
+2. **Implements triple ingestion** with RSS feeds, website monitoring, and Metal Daily specialization
+3. **Provides Graph RAG** with symbolic relationships and cost optimization (vectors disabled)
+4. **Features LangGraph agents** for professional broadcast reports with story classification
+5. **Includes multimedia processing** with video transcription (Whisper) and image analysis (Claude Vision)
+6. **Offers production-ready architecture** with service abstractions and modern UV package management
+7. **Supports comprehensive testing** with separate acquisition and search/agent test suites
+8. **Enables stealth mode processing** with Playwright anti-bot protection for restricted content
 
-The architecture prioritizes **intelligence over infrastructure**, using AI to handle complex text processing while maintaining simple, scalable storage and search systems. The result is a powerful news intelligence system that can understand, analyze, and synthesize financial news from multiple sources into actionable insights.
+The architecture prioritizes **intelligence over infrastructure**, using AI to handle complex text processing, multimedia analysis, and professional report generation while maintaining simple, scalable storage and search systems. The result is a powerful news intelligence system that can understand, analyze, synthesize, and report on financial and technology news from multiple sources into actionable insights with comprehensive multimedia support.
 
 ---
 

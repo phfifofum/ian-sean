@@ -31,15 +31,15 @@ const DatabaseViewer = () => {
     }
   };
   
-  const loadSQLiteData = async () => {
+  const loadElasticsearchData = async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const response = await axios.get('/api/sqlite-articles');
+      const response = await axios.get('/api/elasticsearch-articles');
       setSqliteData(response.data);
     } catch (error) {
-      console.error('Failed to load SQLite data:', error);
-      setError(`Failed to load SQLite data: ${error.message}`);
+      console.error('Failed to load Elasticsearch data:', error);
+      setError(`Failed to load Elasticsearch data: ${error.message}`);
     } finally {
       setIsLoading(false);
     }
@@ -50,7 +50,7 @@ const DatabaseViewer = () => {
     setIsLoading(true);
     setError(null);
     try {
-      const response = await axios.get('/api/neo4j-graph');
+      const response = await axios.get('/api/neo4j-graph-test');
       setGraphData(response.data);
     } catch (error) {
       console.error('Failed to load graph data:', error);
@@ -61,7 +61,7 @@ const DatabaseViewer = () => {
   };
   
   useEffect(() => {
-    loadSQLiteData();
+    loadElasticsearchData();
   }, []);
 
   // Load graph data when Graph tab is accessed
@@ -104,7 +104,7 @@ const DatabaseViewer = () => {
             className={`tab-button ${activeTab === 'sqlite' ? 'active' : ''}`}
             onClick={() => setActiveTab('sqlite')}
           >
-            📊 SQLite Articles
+            ⚡ Elasticsearch Articles
           </button>
           <button 
             className={`tab-button ${activeTab === 'graph' ? 'active' : ''}`}
@@ -152,7 +152,7 @@ const DatabaseViewer = () => {
             {activeTab === 'sqlite' && (
               <SQLiteTab 
                 data={sqliteData} 
-                onRefresh={loadSQLiteData}
+                onRefresh={loadElasticsearchData}
                 isLoading={isLoading}
               />
             )}

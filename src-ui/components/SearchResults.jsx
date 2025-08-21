@@ -43,9 +43,9 @@ const SearchResults = ({ results, query, highlightText, searchQuery, setSearchQu
   // Combine all results into one array with type labels
   const allResults = [];
   
-  // Add SQLite results
-  if (results.results?.sqlite_articles) {
-    results.results.sqlite_articles.forEach(article => {
+  // Add Elasticsearch direct text matches
+  if (results.local_results) {
+    results.local_results.forEach(article => {
       const parsedAnalysis = typeof article.llm_analysis === 'string' 
         ? JSON.parse(article.llm_analysis) 
         : article.llm_analysis;
@@ -53,27 +53,31 @@ const SearchResults = ({ results, query, highlightText, searchQuery, setSearchQu
       allResults.push({
         ...article,
         summary: parsedAnalysis?.summary || article.content_summary || article.summary || '',
-        searchType: 'sqlite',
-        searchLabel: '📊 SQLite'
+        searchType: 'direct_match',
+        searchLabel: article.match_type_label || '🎯 Elastic',
+        searchDescription: article.match_fields && article.match_fields.length > 0 ? 
+          `${article.match_fields.join(', ')}` : 
+          'Content',
+        matchColor: '#4CAF50'
       });
     });
   }
   
-  // Add Neo4j results
-  if (results.results?.neo4j_results?.nodes) {
-    results.results.neo4j_results.nodes
-      .filter(node => node.labels && node.labels.includes('Article'))
-      .forEach(node => {
+  // Add Neo4j relationship-based matches (entities & topics only)
+  if (results.graph_results) {
+    results.graph_results.forEach(node => {
         allResults.push({
-          title: node.props?.title || 'No title',
-          source: node.props?.source || 'Unknown',
-          published_date: node.props?.published_date || 'Unknown',
-          summary: node.props?.summary || '',
-          url: node.props?.url || '',
-          searchType: 'neo4j',
-          searchLabel: '🕸️ Graph',
-          sentiment: node.props?.sentiment,
-          connections: node.relationship_count || 0
+          title: node.title || 'No title',
+          source: node.source || 'Unknown', 
+          published_date: node.published_date || 'Unknown',
+          summary: node.summary || '',
+          url: node.url || '',
+          searchType: 'relationship_match',
+          searchLabel: '🔗 Neo',
+          searchDescription: node.match_types ? node.match_types.join(', ') : 'Entities, Topics',
+          matchColor: '#2196F3',
+          sentiment: node.sentiment,
+          connections: node.total_connections || 0
         });
       });
   }
@@ -92,7 +96,7 @@ const SearchResults = ({ results, query, highlightText, searchQuery, setSearchQu
           <table>
             <thead>
               <tr>
-                <th>Type</th>
+                <th>Match Type</th>
                 <th>Title</th>
                 <th>Source</th>
                 <th>Date</th>
@@ -104,16 +108,28 @@ const SearchResults = ({ results, query, highlightText, searchQuery, setSearchQu
               {allResults.map((result, index) => (
                 <tr key={index}>
                   <td>
-                    <span style={{
-                      background: result.searchType === 'sqlite' ? '#4CAF50' : '#2196F3',
-                      color: 'white',
-                      padding: '2px 6px',
-                      borderRadius: '4px',
-                      fontSize: '12px',
-                      fontWeight: 'bold'
-                    }}>
-                      {result.searchLabel}
-                    </span>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                      <span style={{
+                        background: result.matchColor || '#666',
+                        color: 'white',
+                        padding: '4px 8px',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: 'bold',
+                        whiteSpace: 'nowrap'
+                      }}>
+                        {result.searchLabel}
+                      </span>
+                      <span style={{
+                        fontSize: '10px',
+                        color: '#666',
+                        textAlign: 'center',
+                        maxWidth: '120px',
+                        lineHeight: '1.2'
+                      }}>
+                        {result.searchDescription}
+                      </span>
+                    </div>
                   </td>
                   <td className="article-title" 
                       dangerouslySetInnerHTML={{__html: highlightText(result.title, query)}} />

@@ -12,29 +12,45 @@ from .base import NewsIntelligenceService
 logger = logging.getLogger(__name__)
 
 # Pydantic models for structured output
-class ContentAnalysis(BaseModel):
-    """Comprehensive content analysis schema"""
+class ComprehensiveArticleAnalysis(BaseModel):
+    """Single unified schema for all article analysis including multimedia"""
+    # Core content
     title: str = Field(description="Main article title")
     content: str = Field(description="Clean, readable article text")
     summary: str = Field(description="2-sentence summary")
     author: Optional[str] = Field(description="Author name(s)")
     published_date: Optional[str] = Field(description="Publication date (ISO format)")
     language: str = Field(description="Detected language code")
+    
+    # Content metrics
     reading_time: int = Field(description="Estimated reading time in minutes")
     word_count: int = Field(description="Total word count")
     content_quality: int = Field(description="Quality score 1-100")
     article_type: str = Field(description="news, opinion, analysis, breaking, etc.")
+    
+    # Entity extraction (consolidated from multiple schemas)
     people: List[str] = Field(description="Important people mentioned")
     organizations: List[str] = Field(description="Companies, institutions mentioned")
     locations: List[str] = Field(description="Geographic locations mentioned")
+    key_entities: List[str] = Field(description="All important entities (people + orgs + locations combined)")
+    
+    # Topic analysis
     topics: List[str] = Field(description="Main topics and themes")
+    related_topics: List[str] = Field(description="Topics this article relates to")
+    
+    # Analysis metrics
     sentiment: float = Field(description="Overall sentiment (-1 to 1)")
     bias_indicators: List[str] = Field(description="Political or ideological bias signals")
     credibility_score: int = Field(description="Content credibility 1-100")
+    credibility_indicators: List[str] = Field(description="Factors that support credibility assessment")
     breaking_news: bool = Field(description="Is this breaking/developing news")
-    related_topics: List[str] = Field(description="Topics this article relates to")
+    
+    # Relationships
     entity_connections: List[str] = Field(description="Key entities and their relationships")
     source_fit: int = Field(description="How well this fits the source's typical content 1-100")
+    
+    # Multimedia content
+    images: List[str] = Field(default=[], description="Image URLs with descriptions")
     video_transcript: Optional[str] = Field(description="Transcript text from embedded videos", default=None)
 
 class QueryInterpretation(BaseModel):
@@ -71,18 +87,6 @@ class FeedAnalysis(BaseModel):
     quality_assessment: int = Field(description="Rate feed quality 1-10")
     content_patterns: str = Field(description="What type of content does this source publish")
 
-class ArticleExtraction(BaseModel):
-    """Article content extraction schema"""
-    title: str = Field(description="Main article title")
-    content: str = Field(description="Full article text (clean, readable)")
-    author: Optional[str] = Field(description="Author name(s)")
-    published_date: Optional[str] = Field(description="Publication date")
-    summary: str = Field(description="2-sentence summary")
-    key_entities: List[str] = Field(description="Important people, places, organizations mentioned")
-    main_topics: List[str] = Field(description="3 primary topics covered")
-    sentiment: float = Field(description="Overall article sentiment")
-    images: List[str] = Field(default=[], description="Relevant image URLs with descriptions")
-    credibility_indicators: List[str] = Field(default=[], description="Factors that suggest article quality")
 
 class LocalIntelligenceService(NewsIntelligenceService):
     """Claude Sonnet 4 with structured output for local development"""
@@ -91,39 +95,97 @@ class LocalIntelligenceService(NewsIntelligenceService):
         self.llm = ChatAnthropic(
             model="claude-sonnet-4-20250514",
             api_key=anthropic_api_key,
-            max_tokens=4000  # Increase for complex extractions
+            max_tokens=8000  # Increased for comprehensive unified analysis
         )
     
-    async def analyze_content(self, content: str, url: str = "", source: str = "") -> dict:
-        """Comprehensive content analysis using Claude Sonnet 4 with structured output"""
+    async def analyze_article_comprehensive(self, content: str, url: str = "", source: str = "", images: List[str] = None, video_transcript: str = "") -> dict:
+        """Single unified method for complete article analysis including multimedia"""
         
-        structured_llm = self.llm.with_structured_output(ContentAnalysis)
+        structured_llm = self.llm.with_structured_output(ComprehensiveArticleAnalysis)
+        
+        # Prepare multimedia context
+        image_context = ""
+        if images:
+            image_context = f"\n\nImages found: {len(images)} images"
+            
+        video_context = ""
+        if video_transcript:
+            video_context = f"\n\nVideo transcript: {video_transcript[:1000]}"
         
         prompt = f"""
-        Analyze this news article content completely:
+        Analyze this news article completely with all multimedia content:
         URL: {url}
         Source: {source}
         Content: {content[:10000]}
+        {image_context}
+        {video_context}
         
-        Perform ALL content processing tasks and return comprehensive analysis.
+        Provide comprehensive analysis including:
+        - Clean content extraction and 2-sentence summary
+        - All entity extraction (people, organizations, locations)
+        - Combine all entities into key_entities field
+        - Complete topic analysis
+        - Sentiment and credibility assessment
+        - Quality indicators and bias detection
+        - Image and video context integration
+        
+        Return structured analysis for direct Elasticsearch storage.
         """
         
         try:
             analysis = await structured_llm.ainvoke(prompt)
-            logger.info(f"Analyzed content from {source}: {analysis.title}")
-            return analysis.dict()
+            analysis_dict = analysis.dict()
+            
+            # Ensure key_entities combines all entity types
+            people = analysis_dict.get('people', [])
+            organizations = analysis_dict.get('organizations', [])
+            locations = analysis_dict.get('locations', [])
+            
+            # Deduplicate and combine all entities
+            all_entities = list(set(people + organizations + locations))
+            analysis_dict['key_entities'] = all_entities
+            
+            # Add provided multimedia data
+            if images:
+                analysis_dict['images'] = images
+            if video_transcript:
+                analysis_dict['video_transcript'] = video_transcript
+            
+            logger.info(f"Comprehensive analysis completed for {source}: {analysis.title}")
+            return analysis_dict
             
         except Exception as e:
-            logger.error(f"Content analysis failed: {e}")
+            logger.error(f"Comprehensive article analysis failed: {e}")
             # Return minimal fallback analysis
             return {
                 "title": "Analysis Failed",
                 "content": content[:1000],
                 "summary": "Content analysis failed",
-                "sentiment": 0,
-                "content_quality": 0,
-                "error": str(e)
+                "sentiment": 0.0,
+                "topics": [],
+                "people": [],
+                "organizations": [],
+                "locations": [],
+                "key_entities": [],
+                "credibility_score": 50,
+                "content_quality": 50,
+                "article_type": "unknown",
+                "language": "en",
+                "reading_time": 5,
+                "word_count": len(content.split()),
+                "breaking_news": False,
+                "bias_indicators": [],
+                "credibility_indicators": [],
+                "related_topics": [],
+                "entity_connections": [],
+                "source_fit": 50,
+                "images": images or [],
+                "video_transcript": video_transcript or ""
             }
+    
+    async def analyze_content(self, content: str, url: str = "", source: str = "") -> dict:
+        """Backwards compatible wrapper for existing code"""
+        return await self.analyze_article_comprehensive(content, url, source)
     
     async def interpret_query(self, user_query: str) -> dict:
         """Convert natural language to structured search parameters"""
@@ -254,7 +316,7 @@ class LocalIntelligenceService(NewsIntelligenceService):
         cleaned_html = ContentCleaner.clean_html_for_extraction(raw_html, url)
         logger.info(f"Cleaned HTML length: {len(cleaned_html)} chars")
         
-        structured_llm = self.llm.with_structured_output(ArticleExtraction)
+        structured_llm = self.llm.with_structured_output(ComprehensiveArticleAnalysis)
         
         prompt = f"""
         Extract article content from this cleaned webpage:

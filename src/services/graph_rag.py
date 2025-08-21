@@ -16,13 +16,25 @@ logger = logging.getLogger(__name__)
 
 class EnhancedGraphRAGService:
     """
-    Neo4j Graph RAG Service with clear separation of concerns:
+    OPTIMIZED Neo4j Graph RAG Service - 2025 Best Practices Implementation
+    
+    CORE ARCHITECTURE:
+    - Two-tier search: Neo4j relationship discovery → Elasticsearch content retrieval
+    - Anchor node optimization for high-selectivity queries
+    - Multi-hop traversal patterns for comprehensive discovery
+    - Authority-weighted relationship scoring
     
     SYMBOLIC GRAPH (always works):
-    - Article -> COVERS -> Topic relationships
-    - Article -> MENTIONS -> Entity relationships  
-    - Article -> PUBLISHED_BY -> Source relationships
-    - Graph traversal queries and community detection
+    - Article -> COVERS -> Topic relationships with weight scoring
+    - Article -> MENTIONS -> Entity relationships with confidence scoring
+    - Article -> PUBLISHED_BY -> Source relationships with authority scoring
+    - Optimized graph traversal with anchor nodes and selectivity filters
+    
+    RELATIONSHIP DISCOVERY METHODS (2025 Optimized):
+    - Entity-based 2-hop traversal with mention_count filtering
+    - Topic hierarchy discovery with frequency thresholds
+    - Authority-based discovery using high-authority source networks
+    - Cross-entity relationship analysis for extended discovery
     
     VECTOR EMBEDDINGS (controlled by VECTORS_ENABLED):
     - VECTORS_ENABLED=true: Generate & store embeddings on new articles
@@ -36,10 +48,14 @@ class EnhancedGraphRAGService:
     
     def __init__(self, neo4j_uri: str = "bolt://localhost:7687", 
                  neo4j_auth: tuple = ("neo4j", "devpassword"),
-                 openai_api_key: str = None):
+                 openai_api_key: str = None,
+                 elasticsearch_storage = None):
         self.neo4j_uri = neo4j_uri
         self.neo4j_auth = neo4j_auth
         self.driver = None
+        
+        # Elasticsearch integration for article content retrieval
+        self.elasticsearch_storage = elasticsearch_storage
         
         # Vector configuration - controlled by env vars
         self.vectors_enabled = os.getenv("VECTORS_ENABLED", "false").lower() == "true"
@@ -233,6 +249,7 @@ class EnhancedGraphRAGService:
         """
         
         article_id = article.get('id', f"article_{abs(hash(article.get('url', '')))}")
+        elasticsearch_id = article.get('elasticsearch_id', article_id)  # Link to Elasticsearch document
         
         logger.info(f"=== GRAPH RAG STORAGE ===")
         logger.info(f"Article: {article.get('title', 'No title')[:100]}...")
@@ -264,6 +281,7 @@ class EnhancedGraphRAGService:
                         a.quality_score = $quality,
                         a.article_type = $article_type,
                         a.summary = $summary,
+                        a.elasticsearch_id = $elasticsearch_id,
                         a.created_at = datetime()
                 """
                 
@@ -278,7 +296,8 @@ class EnhancedGraphRAGService:
                     'sentiment': analysis.get('sentiment', 0),
                     'quality': analysis.get('content_quality', 50),
                     'article_type': analysis.get('article_type', 'news'),
-                    'summary': analysis.get('summary', '')
+                    'summary': analysis.get('summary', ''),
+                    'elasticsearch_id': elasticsearch_id
                 }
                 
                 # Add embedding as additional property (if vectors enabled)
@@ -309,7 +328,18 @@ class EnhancedGraphRAGService:
                 
                 # STEP 4: Create Entity relationships (symbolic + optional vectors)
                 logger.info("SYMBOLIC: Creating Entity relationships...")
-                entities = analysis.get('people', []) + analysis.get('organizations', []) + analysis.get('locations', [])
+                
+                # Support both ContentAnalysis and ArticleExtraction schemas
+                entities = []
+                if analysis.get('people') or analysis.get('organizations') or analysis.get('locations'):
+                    # ContentAnalysis schema
+                    entities = analysis.get('people', []) + analysis.get('organizations', []) + analysis.get('locations', [])
+                elif analysis.get('key_entities'):
+                    # ArticleExtraction schema - use key_entities as generic entities
+                    entities = analysis.get('key_entities', [])
+                else:
+                    # Fallback to empty
+                    entities = []
                 
                 for i, entity in enumerate(entities):
                     if isinstance(entity, str):
@@ -349,7 +379,18 @@ class EnhancedGraphRAGService:
                 
                 # STEP 5: Create Topic relationships (symbolic + optional vectors)
                 logger.info("SYMBOLIC: Creating Topic relationships...")
-                topics = analysis.get('topics', [])
+                
+                # Support both ContentAnalysis and ArticleExtraction schemas
+                topics = []
+                if analysis.get('topics'):
+                    # ContentAnalysis schema
+                    topics = analysis.get('topics', [])
+                elif analysis.get('main_topics'):
+                    # ArticleExtraction schema
+                    topics = analysis.get('main_topics', [])
+                else:
+                    # Fallback to empty
+                    topics = []
                 
                 for topic in topics:
                     topic_name = topic if isinstance(topic, str) else topic.get('name', str(topic))
@@ -521,11 +562,23 @@ class EnhancedGraphRAGService:
     
     async def hybrid_search(self, query: str, search_params: dict = None) -> Dict[str, List[dict]]:
         """
-        HYBRID SEARCH: Combines vector + graph + text search
+        OPTIMIZED HYBRID SEARCH - 2025 Neo4j Graph RAG Best Practices
         
-        Vector search behavior based on env settings:
+        THREE-METHOD COMBINATION:
+        1. Vector similarity search (when embeddings available)
+        2. OPTIMIZED graph traversal with anchor nodes and multi-hop discovery
+        3. Traditional text search (fallback)
+        
+        GRAPH OPTIMIZATIONS APPLIED:
+        - Anchor node selection with high mention_count/frequency filters
+        - 2-hop entity traversal for extended discovery
+        - Topic hierarchy with authority source weighting
+        - Relationship strength scoring with path analysis
+        - Enhanced relevance calculation combining multiple signals
+        
+        Vector search behavior:
         - VECTORS_ENABLED=true: Generate query embedding + search existing embeddings
-        - VECTORS_ENABLED=false: Skip query embedding generation, but still search any existing embeddings
+        - VECTORS_ENABLED=false: Skip query embedding generation, search existing embeddings
         """
         
         if not search_params:
@@ -559,24 +612,65 @@ class EnhancedGraphRAGService:
                 else:
                     logger.info("VECTOR SEARCH: Skipped (no query embedding available)")
                 
-                # 2. Graph traversal search (relationship-based)
+                # 2. OPTIMIZED graph traversal search with intelligent relationship discovery
                 graph_query = """
-                    MATCH (a:Article)
-                    WHERE any(term IN $search_terms WHERE 
-                        toLower(a.title) CONTAINS toLower(term) OR
-                        toLower(coalesce(a.summary, '')) CONTAINS toLower(term)
-                    )
-                    OPTIONAL MATCH (a)-[:COVERS]->(t:Topic)<-[:COVERS]-(related:Article)
+                    // OPTIMIZED GRAPH SEARCH - Neo4j 2025 Best Practices
+                    CALL {
+                        // High-selectivity Entity Discovery with relationship depth
+                        MATCH (anchor_entity:Entity)
+                        WHERE any(term IN $search_terms WHERE 
+                            toLower(anchor_entity.name) CONTAINS toLower(term)
+                        )
+                        AND anchor_entity.mention_count >= 2  // Only well-connected entities
+                        
+                        // Multi-hop entity traversal for better discovery
+                        MATCH path = (anchor_entity)<-[:MENTIONS]-(a:Article)-[:MENTIONS]->(related_entity:Entity)
+                        WHERE related_entity <> anchor_entity
+                        
+                        RETURN DISTINCT a, 'entity_traversal' as match_type, 
+                               (1.0 / length(path)) as path_score,
+                               anchor_entity.mention_count as anchor_strength
+                        
+                        UNION ALL
+                        
+                        // Topic Hierarchy Discovery with authority weighting  
+                        MATCH (anchor_topic:Topic)
+                        WHERE any(term IN $search_terms WHERE 
+                            toLower(anchor_topic.name) CONTAINS toLower(term)
+                        )
+                        AND anchor_topic.frequency >= 3  // Frequently discussed topics
+                        
+                        MATCH (anchor_topic)<-[covers:COVERS]-(a:Article)-[:PUBLISHED_BY]->(s:Source)
+                        WHERE covers.weight >= 0.6  // Strong topic relationships only
+                        
+                        RETURN DISTINCT a, 'topic_authority' as match_type,
+                               covers.weight as path_score,
+                               s.authority_score as anchor_strength
+                    }
+                    
+                    // Aggregate with relationship analysis
+                    WITH a, match_type, path_score, anchor_strength
+                    OPTIONAL MATCH (a)-[:COVERS]->(t:Topic)<-[:COVERS]-(topic_related:Article)
                     OPTIONAL MATCH (a)-[:MENTIONS]->(e:Entity)<-[:MENTIONS]-(entity_related:Article)
                     
-                    WITH a, collect(DISTINCT related) as topic_related, 
-                         collect(DISTINCT entity_related) as entity_related
+                    WITH a, collect(DISTINCT match_type) as discovery_methods, 
+                         max(path_score) as best_path_score,
+                         max(anchor_strength) as strongest_anchor,
+                         count(DISTINCT topic_related) as topic_connections,
+                         count(DISTINCT entity_related) as entity_connections
+                    
+                    // Calculate enhanced relevance score
+                    WITH a, discovery_methods, 
+                         (best_path_score * 0.4 + (strongest_anchor / 100.0) * 0.3 + 
+                          (topic_connections + entity_connections) * 0.01) as graph_relevance_score,
+                         topic_connections, entity_connections
                     
                     RETURN a.id, a.title, a.source, a.url, a.summary, a.sentiment,
-                           size(topic_related) as topic_connections,
-                           size(entity_related) as entity_connections,
-                           (size(topic_related) + size(entity_related)) as total_connections
-                    ORDER BY total_connections DESC, a.sentiment DESC
+                           discovery_methods,
+                           graph_relevance_score,
+                           topic_connections, entity_connections,
+                           (topic_connections + entity_connections) as total_connections
+                    ORDER BY graph_relevance_score DESC, total_connections DESC
                     LIMIT $limit
                 """
                 
@@ -594,10 +688,12 @@ class EnhancedGraphRAGService:
                         'url': record['a.url'],
                         'summary': record['a.summary'],
                         'sentiment': record['a.sentiment'],
+                        'discovery_methods': record['discovery_methods'],
+                        'graph_relevance_score': record['graph_relevance_score'],
                         'topic_connections': record['topic_connections'],
                         'entity_connections': record['entity_connections'],
                         'total_connections': record['total_connections'],
-                        'discovery_method': 'graph_traversal'
+                        'discovery_method': 'optimized_graph_traversal'
                     })
                 
                 # 3. Text search (keyword-based)
@@ -635,8 +731,8 @@ class EnhancedGraphRAGService:
                     results, query_embedding
                 )
                 
-                logger.info(f"Hybrid search completed: {len(results['vector_results'])} vector, "
-                          f"{len(results['graph_results'])} graph, {len(results['text_results'])} text")
+                logger.info(f"OPTIMIZED Hybrid search completed: {len(results['vector_results'])} vector, "
+                          f"{len(results['graph_results'])} graph (2025 best practices), {len(results['text_results'])} text")
                 
                 return results
                 
@@ -678,9 +774,9 @@ class EnhancedGraphRAGService:
                     all_articles[article_id]['scores']['text'] = article.get('quality_score', 50) / 100
                     all_articles[article_id]['ranks']['text'] = i + 1
         
-        # Calculate hybrid scores with weighted combination
+        # Calculate hybrid scores with optimized weighting for 2025 Graph RAG
         hybrid_results = []
-        weights = {'vector': 0.4, 'graph': 0.35, 'text': 0.25}  # Prioritize semantic similarity
+        weights = {'vector': 0.35, 'graph': 0.45, 'text': 0.20}  # Prioritize optimized graph relationships
         
         for article_id, article_data in all_articles.items():
             # Weighted score combination
@@ -770,32 +866,54 @@ class EnhancedGraphRAGService:
                 raise
     
     async def enhanced_search(self, query: str, search_type: str = "hybrid") -> Dict[str, Any]:
-        """Main search interface with all enhanced capabilities"""
+        """
+        OPTIMIZED Two-tier search architecture - 2025 Neo4j Graph RAG Best Practices
         
-        logger.info(f"Enhanced Graph RAG search: '{query}' (type: {search_type})")
+        TIER 1 (Neo4j): Intelligent relationship discovery with:
+        - Anchor node optimization (high mention_count entities, high frequency topics)
+        - Multi-hop traversal (2-hop entity chains, topic hierarchy)
+        - Authority weighting (high-authority sources boost relevance)
+        - Selectivity filters (minimum thresholds for relationship strength)
+        
+        TIER 2 (Elasticsearch): Full article content retrieval with:
+        - Complete article data enrichment
+        - Graph discovery metadata attachment
+        - Relevance score calculation and ranking
+        
+        This is the core architecture where optimized Graph RAG does intelligent discovery,
+        then routes to Elasticsearch for complete article data
+        """
+        
+        logger.info(f"OPTIMIZED Graph RAG search (2025 best practices): '{query}' (type: {search_type})")
         
         try:
-            if search_type == "vector":
+            if search_type == "graph_to_elasticsearch":
+                # NEW: Two-tier architecture - Graph RAG finds relationships, ES gets articles
+                return await self.graph_to_elasticsearch_search(query)
+            
+            elif search_type == "vector":
                 query_embedding = await self.get_embedding(query)
                 results = await self.vector_similarity_search(query_embedding)
                 return {'results': results, 'method': 'vector_only'}
             
             elif search_type == "graph":
-                # Traditional graph traversal
+                # Traditional graph traversal (lightweight - relationship discovery only)
                 graph_results = await self.search_graph({'key_terms': query.split()})
                 return {'results': graph_results, 'method': 'graph_only'}
             
             elif search_type == "hybrid":
-                # Full hybrid search with all methods
-                hybrid_results = await self.hybrid_search(query)
+                # Optimized hybrid search with 2025 best practices + Elasticsearch integration
+                hybrid_results = await self.graph_to_elasticsearch_search(query)
                 return {
                     'results': hybrid_results,
-                    'method': 'hybrid_search',
-                    'component_results': {
-                        'vector_count': len(hybrid_results.get('vector_results', [])),
-                        'graph_count': len(hybrid_results.get('graph_results', [])),
-                        'text_count': len(hybrid_results.get('text_results', []))
-                    }
+                    'method': 'optimized_hybrid_with_elasticsearch_2025',
+                    'two_tier_architecture': True,
+                    'optimizations_applied': [
+                        'anchor_node_selection',
+                        'multi_hop_traversal',
+                        'authority_weighting',
+                        'selectivity_filtering'
+                    ]
                 }
             
             elif search_type == "community":
@@ -809,12 +927,201 @@ class EnhancedGraphRAGService:
                 }
             
             else:
-                # Default to hybrid
-                return await self.enhanced_search(query, "hybrid")
+                # Default to optimized two-tier architecture (2025 best practices)
+                return await self.graph_to_elasticsearch_search(query)
                 
         except Exception as e:
             logger.error(f"Enhanced search failed: {e}")
             raise
+    
+    async def graph_to_elasticsearch_search(self, query: str) -> Dict[str, Any]:
+        """
+        OPTIMIZED Two-tier search architecture based on 2025 Neo4j Graph RAG best practices:
+        1. Neo4j finds article IDs through intelligent relationship discovery with anchor nodes
+        2. Elasticsearch retrieves full article data for those discovered IDs
+        """
+        
+        search_terms = query.lower().split()
+        
+        # TIER 1: Neo4j relationship discovery with anchor node optimization
+        graph_query = """
+            // OPTIMIZED RELATIONSHIP DISCOVERY - 2025 Neo4j Graph RAG Best Practices
+            CALL {
+                // ENTITY-BASED DISCOVERY: 2-hop traversal with anchor nodes
+                MATCH (anchor_entity:Entity)
+                WHERE any(term IN $search_terms WHERE 
+                    toLower(anchor_entity.name) CONTAINS toLower(term)
+                )
+                AND anchor_entity.mention_count >= 2  // High-selectivity anchor
+                
+                // 2-hop traversal: anchor_entity <- article -> related_entities -> more_articles
+                MATCH (anchor_entity)<-[:MENTIONS]-(article:Article)
+                OPTIONAL MATCH (article)-[:MENTIONS]->(related_entity:Entity)<-[:MENTIONS]-(related_article:Article)
+                WHERE related_article <> article
+                
+                RETURN DISTINCT 
+                    article.id as article_id, 
+                    article.elasticsearch_id as es_id,
+                    'entity_2hop' as discovery_method, 
+                    anchor_entity.name as anchor_reason,
+                    count(related_article) as relationship_strength
+                ORDER BY relationship_strength DESC
+                
+                UNION ALL
+                
+                // TOPIC-BASED DISCOVERY: Topic hierarchy with authority weighting
+                MATCH (anchor_topic:Topic)
+                WHERE any(term IN $search_terms WHERE 
+                    toLower(anchor_topic.name) CONTAINS toLower(term)
+                )
+                AND anchor_topic.frequency >= 3  // High-frequency topics for better results
+                
+                // Find articles covering this topic and related topics
+                MATCH (anchor_topic)<-[covers:COVERS]-(article:Article)
+                OPTIONAL MATCH (article)-[:COVERS]->(related_topic:Topic)<-[:COVERS]-(related_article:Article)
+                WHERE related_article <> article
+                AND covers.weight >= 0.5  // Only strong topic relationships
+                
+                RETURN DISTINCT 
+                    article.id as article_id, 
+                    article.elasticsearch_id as es_id,
+                    'topic_hierarchy' as discovery_method,
+                    anchor_topic.name as anchor_reason,
+                    count(related_article) as relationship_strength
+                ORDER BY relationship_strength DESC
+                
+                UNION ALL
+                
+                // AUTHORITY-BASED DISCOVERY: High-authority sources with entity overlap
+                MATCH (high_auth_source:Source)
+                WHERE high_auth_source.authority_score >= 80  // Only high-authority sources
+                
+                MATCH (high_auth_source)<-[:PUBLISHED_BY]-(auth_article:Article)
+                MATCH (auth_article)-[:MENTIONS]->(entity:Entity)
+                WHERE any(term IN $search_terms WHERE 
+                    toLower(entity.name) CONTAINS toLower(term)
+                )
+                
+                // Find related articles through shared entities
+                OPTIONAL MATCH (entity)<-[:MENTIONS]-(related_article:Article)
+                WHERE related_article <> auth_article
+                
+                RETURN DISTINCT 
+                    auth_article.id as article_id,
+                    auth_article.elasticsearch_id as es_id,
+                    'authority_entity' as discovery_method,
+                    high_auth_source.name as anchor_reason,
+                    count(related_article) as relationship_strength
+                ORDER BY relationship_strength DESC
+            }
+            
+            // Aggregate and rank discovered articles
+            WITH article_id, es_id, discovery_method, anchor_reason, relationship_strength
+            ORDER BY 
+                CASE discovery_method 
+                    WHEN 'authority_entity' THEN 1
+                    WHEN 'entity_2hop' THEN 2  
+                    WHEN 'topic_hierarchy' THEN 3
+                    ELSE 4
+                END,
+                relationship_strength DESC
+            
+            RETURN DISTINCT article_id, es_id, discovery_method, anchor_reason, relationship_strength
+            LIMIT 25  // Smaller, higher-quality result set
+        """
+        
+        try:
+            async with self.driver.session() as session:
+                result = await session.run(graph_query, search_terms=search_terms)
+                records = await result.data()
+                
+                logger.info(f"Neo4j discovered {len(records)} articles through optimized relationship traversal with anchor nodes")
+                logger.debug(f"Discovery methods: {[r['discovery_method'] for r in records]}")
+                
+                # TIER 2: Elasticsearch full article retrieval
+                if self.elasticsearch_storage and records:
+                    full_articles = []
+                    
+                    for record in records:
+                        es_id = record.get('es_id') or record.get('article_id')
+                        
+                        if es_id:
+                            # Get full article from Elasticsearch
+                            article = await self.elasticsearch_storage.get_article(es_id)
+                            
+                            if article:
+                                # Enhance with optimized Graph RAG discovery metadata
+                                article['graph_discovery'] = {
+                                    'method': record['discovery_method'],
+                                    'anchor_reason': record['anchor_reason'],
+                                    'relationship_strength': record['relationship_strength'],
+                                    'neo4j_id': record['article_id'],
+                                    'relevance_score': self._calculate_graph_relevance(
+                                        record['discovery_method'], 
+                                        record['relationship_strength']
+                                    )
+                                }
+                                full_articles.append(article)
+                    
+                    # Sort by Graph RAG relevance for better results
+                    full_articles.sort(
+                        key=lambda x: x['graph_discovery']['relevance_score'], 
+                        reverse=True
+                    )
+                    
+                    logger.info(f"Elasticsearch retrieved {len(full_articles)} full articles")
+                    
+                    return {
+                        'graph_results': full_articles,
+                        'discovery_count': len(records),
+                        'retrieved_count': len(full_articles),
+                        'two_tier_success': True
+                    }
+                
+                else:
+                    # Fallback: return Neo4j data only if Elasticsearch unavailable
+                    return {
+                        'graph_results': [
+                            {
+                                'id': record['article_id'],
+                                'discovery_method': record['discovery_method'],
+                                'match_reason': record['match_reason'],
+                                'elasticsearch_fallback': True
+                            } for record in records
+                        ],
+                        'discovery_count': len(records),
+                        'two_tier_success': False,
+                        'fallback_reason': 'elasticsearch_unavailable'
+                    }
+                    
+        except Exception as e:
+            logger.error(f"Graph to Elasticsearch search failed: {e}")
+            return {
+                'graph_results': [],
+                'discovery_count': 0,
+                'retrieved_count': 0,
+                'two_tier_success': False,
+                'error': str(e)
+            }
+    
+    def _calculate_graph_relevance(self, discovery_method: str, relationship_strength: int) -> float:
+        """
+        Calculate relevance score based on Neo4j Graph RAG discovery method and relationship strength
+        Higher scores = better relevance for augmenting Elasticsearch results
+        """
+        method_weights = {
+            'authority_entity': 1.0,    # Highest: authority sources with entity matches
+            'entity_2hop': 0.85,        # High: 2-hop entity traversal  
+            'topic_hierarchy': 0.7,     # Medium: topic-based discovery
+            'direct_match': 0.5         # Lower: direct keyword matches
+        }
+        
+        base_score = method_weights.get(discovery_method, 0.3)
+        
+        # Boost based on relationship strength (0-10 connections typical)
+        strength_multiplier = min(1.0 + (relationship_strength * 0.1), 2.0)
+        
+        return base_score * strength_multiplier
     
     # Keep existing methods for backward compatibility
     async def search_graph(self, query_params: dict) -> List[dict]:
@@ -886,14 +1193,16 @@ class EnhancedGraphRAGService:
                 raise
     
     async def find_related_articles(self, article_id: str) -> Dict[str, List[dict]]:
-        """Enhanced related articles using vector similarity + graph relationships"""
+        """OPTIMIZED related articles using 2025 Neo4j Graph RAG best practices + vector similarity"""
         
         async with self.driver.session() as session:
             try:
-                # Get the target article with its embedding
+                # Get the target article with its context
                 target_result = await session.run("""
                     MATCH (a:Article {id: $id})
-                    RETURN a.title, a.embedding, a.summary
+                    OPTIONAL MATCH (a)-[:PUBLISHED_BY]->(s:Source)
+                    RETURN a.title, a.embedding, a.summary, a.sentiment, 
+                           s.authority_score as source_authority
                 """, id=article_id)
                 
                 target_record = await target_result.single()
@@ -901,40 +1210,40 @@ class EnhancedGraphRAGService:
                     return {"error": "Article not found"}
                 
                 target_embedding = target_record['a.embedding']
+                source_authority = target_record['source_authority'] or 50
                 
-                # 1. Vector similarity if embeddings available
+                # 1. Vector similarity (if embeddings available)
                 vector_related = []
                 if target_embedding:
                     vector_related = await self.vector_similarity_search(target_embedding, limit=5)
-                    # Remove the target article itself
                     vector_related = [a for a in vector_related if a['id'] != article_id]
                 
-                # 2. Traditional graph relationships (enhanced)
-                topic_related = await session.run("""
-                    MATCH (a1:Article {id: $id})-[r1:COVERS]->(t:Topic)<-[r2:COVERS]-(a2:Article)
-                    WHERE a1 <> a2
-                    RETURN a2.id, a2.title, a2.source, a2.sentiment,
-                           count(t) as shared_topics,
-                           avg(r1.weight * r2.weight) as topic_strength
-                    ORDER BY shared_topics DESC, topic_strength DESC 
-                    LIMIT 8
-                """, id=article_id)
-                
-                topic_results = []
-                async for record in topic_related:
-                    topic_results.append({
-                        **dict(record),
-                        'discovery_method': 'topic_similarity'
-                    })
-                
-                # 3. Entity-based relationships (enhanced)
+                # 2. OPTIMIZED Entity-based discovery with 2-hop traversal
                 entity_related = await session.run("""
-                    MATCH (a1:Article {id: $id})-[r1:MENTIONS]->(e:Entity)<-[r2:MENTIONS]-(a2:Article)
-                    WHERE a1 <> a2
-                    RETURN a2.id, a2.title, a2.source, a2.sentiment,
-                           count(e) as shared_entities,
-                           avg(r1.confidence * r2.confidence) as entity_strength
-                    ORDER BY shared_entities DESC, entity_strength DESC
+                    // Find articles through shared high-value entities with 2-hop discovery
+                    MATCH (source:Article {id: $id})-[:MENTIONS]->(shared_entity:Entity)
+                    WHERE shared_entity.mention_count >= 2  // Only well-connected entities
+                    
+                    // Direct entity matches
+                    MATCH (shared_entity)<-[:MENTIONS]-(related:Article)-[:PUBLISHED_BY]->(s:Source)
+                    WHERE source <> related
+                    
+                    // 2-hop: find articles mentioning entities that co-occur with our shared entities
+                    OPTIONAL MATCH (related)-[:MENTIONS]->(co_entity:Entity)<-[:MENTIONS]-(extended:Article)
+                    WHERE extended <> related AND extended <> source
+                    
+                    WITH related, s, shared_entity, 
+                         count(DISTINCT co_entity) as entity_depth,
+                         count(DISTINCT extended) as extended_reach
+                    
+                    RETURN DISTINCT related.id, related.title, related.source, related.sentiment,
+                           collect(DISTINCT shared_entity.name)[0..3] as shared_entities,
+                           count(DISTINCT shared_entity) as shared_entity_count,
+                           entity_depth, extended_reach,
+                           s.authority_score as source_authority,
+                           (count(DISTINCT shared_entity) * 2.0 + entity_depth * 0.5 + 
+                            (s.authority_score / 100.0) * 1.5) as entity_relevance_score
+                    ORDER BY entity_relevance_score DESC, shared_entity_count DESC
                     LIMIT 8
                 """, id=article_id)
                 
@@ -942,18 +1251,91 @@ class EnhancedGraphRAGService:
                 async for record in entity_related:
                     entity_results.append({
                         **dict(record),
-                        'discovery_method': 'entity_similarity'
+                        'discovery_method': 'optimized_entity_traversal'
+                    })
+                
+                # 3. OPTIMIZED Topic-based discovery with hierarchy and authority
+                topic_related = await session.run("""
+                    // Find articles through topic hierarchy with authority weighting
+                    MATCH (source:Article {id: $id})-[source_covers:COVERS]->(shared_topic:Topic)
+                    WHERE shared_topic.frequency >= 3 AND source_covers.weight >= 0.5
+                    
+                    // Find articles covering the same topics
+                    MATCH (shared_topic)<-[covers:COVERS]-(related:Article)-[:PUBLISHED_BY]->(s:Source)
+                    WHERE source <> related AND covers.weight >= 0.4
+                    
+                    // Look for topic clustering (articles covering related topics)
+                    OPTIONAL MATCH (related)-[:COVERS]->(related_topic:Topic)
+                    WHERE related_topic <> shared_topic
+                    OPTIONAL MATCH (related_topic)<-[:COVERS]-(cluster_article:Article)
+                    WHERE cluster_article <> related AND cluster_article <> source
+                    
+                    WITH related, s, shared_topic, covers,
+                         count(DISTINCT related_topic) as topic_breadth,
+                         count(DISTINCT cluster_article) as topic_cluster_size
+                    
+                    RETURN DISTINCT related.id, related.title, related.source, related.sentiment,
+                           collect(DISTINCT shared_topic.name)[0..3] as shared_topics,
+                           count(DISTINCT shared_topic) as shared_topic_count,
+                           topic_breadth, topic_cluster_size,
+                           s.authority_score as source_authority,
+                           avg(covers.weight) as avg_topic_weight,
+                           (avg(covers.weight) * 3.0 + topic_breadth * 0.3 + 
+                            (s.authority_score / 100.0) * 1.2) as topic_relevance_score
+                    ORDER BY topic_relevance_score DESC, shared_topic_count DESC
+                    LIMIT 8
+                """, id=article_id)
+                
+                topic_results = []
+                async for record in topic_related:
+                    topic_results.append({
+                        **dict(record),
+                        'discovery_method': 'optimized_topic_hierarchy'
+                    })
+                
+                # 4. NEW: Authority-based discovery (high-quality sources covering similar themes)
+                authority_related = await session.run("""
+                    // Find articles from high-authority sources covering similar themes
+                    MATCH (source:Article {id: $id})
+                    MATCH (source)-[:MENTIONS|COVERS]->(source_concept)
+                    
+                    // Find high-authority articles covering the same concepts
+                    MATCH (source_concept)<-[:MENTIONS|COVERS]-(authority_article:Article)
+                    MATCH (authority_article)-[:PUBLISHED_BY]->(authority_source:Source)
+                    WHERE authority_source.authority_score >= $min_authority
+                    AND source <> authority_article
+                    
+                    WITH authority_article, authority_source, 
+                         count(DISTINCT source_concept) as concept_overlap
+                    WHERE concept_overlap >= 2  // Minimum concept overlap
+                    
+                    RETURN DISTINCT authority_article.id, authority_article.title, 
+                           authority_article.source, authority_article.sentiment,
+                           authority_source.authority_score,
+                           concept_overlap,
+                           (concept_overlap * 1.5 + (authority_source.authority_score / 100.0) * 2.0) as authority_score
+                    ORDER BY authority_score DESC, concept_overlap DESC
+                    LIMIT 6
+                """, id=article_id, min_authority=max(70, source_authority * 0.8))
+                
+                authority_results = []
+                async for record in authority_related:
+                    authority_results.append({
+                        **dict(record),
+                        'discovery_method': 'authority_based_discovery'
                     })
                 
                 return {
                     "vector_related": vector_related,
-                    "topic_related": topic_results,
                     "entity_related": entity_results,
-                    "total_found": len(vector_related) + len(topic_results) + len(entity_results)
+                    "topic_related": topic_results,
+                    "authority_related": authority_results,
+                    "total_found": len(vector_related) + len(entity_results) + len(topic_results) + len(authority_results),
+                    "optimization_applied": "neo4j_2025_best_practices"
                 }
                 
             except Exception as e:
-                logger.error(f"Enhanced related articles search failed: {e}")
+                logger.error(f"Optimized related articles search failed: {e}")
                 raise
     
     async def get_trending_topics_with_communities(self, hours: int = 24) -> dict:

@@ -26,6 +26,7 @@ from services.intelligence import LocalIntelligenceService
 from services.data_acquisition.master import DataAcquisitionMaster
 from services.data_acquisition.sources import DataAcquisitionSources
 from services.graph_rag import EnhancedGraphRAGService
+from services.elasticsearch_storage import ElasticsearchContentStorage
 from agents.comprehensive_news_agent import ComprehensiveNewsAgent
 
 # Setup logging
@@ -49,16 +50,26 @@ async def lifespan(app: FastAPI):
     
     # Initialize services
     source_storage = LocalSourceStorage()
-    content_storage = LocalContentStorage()
+    
+    # Initialize Elasticsearch content storage (replaces SQLite)
+    try:
+        content_storage = ElasticsearchContentStorage()
+        logger.info("Elasticsearch content storage initialized")
+    except Exception as e:
+        logger.error(f"Failed to initialize Elasticsearch: {e}")
+        # Fallback to LocalContentStorage (which will now be Elasticsearch or error)
+        content_storage = LocalContentStorage()
+    
     intelligence_service = LocalIntelligenceService(os.getenv("ANTHROPIC_API_KEY"))
     
-    # Initialize Enhanced Neo4j Graph RAG service with vector embeddings
+    # Initialize Enhanced Neo4j Graph RAG service with Elasticsearch integration
     try:
         graph_service = EnhancedGraphRAGService(
-            openai_api_key=os.getenv("OPENAI_API_KEY")
+            openai_api_key=os.getenv("OPENAI_API_KEY"),
+            elasticsearch_storage=content_storage  # Two-tier integration
         )
         await graph_service.connect()
-        logger.info("Enhanced Graph RAG service connected with vector embeddings")
+        logger.info("Enhanced Graph RAG service connected with Elasticsearch integration")
     except Exception as e:
         logger.warning(f"Enhanced Graph RAG service not available: {e}")
         graph_service = None
@@ -94,6 +105,9 @@ async def lifespan(app: FastAPI):
     if graph_service:
         await graph_service.close()
     
+    if content_storage and hasattr(content_storage, 'close'):
+        await content_storage.close()
+    
     logger.info("=== Bullion Agents MVP Shutdown ===")
 
 app = FastAPI(
@@ -128,72 +142,184 @@ class SearchQuery(BaseModel):
 api_router = APIRouter(prefix="/api")
 
 # Add frontend-compatible endpoints
+@api_router.get("/elasticsearch-articles")
+async def api_elasticsearch_articles():
+    """Get recent Elasticsearch articles for tab display"""
+    try:
+        # Get articles from actual Elasticsearch service
+        articles = await content_storage.list_articles({"limit": 20})
+        return articles
+    except Exception as e:
+        logger.error(f"Failed to get Elasticsearch articles: {e}")
+        # Fallback to empty list if Elasticsearch is unavailable
+        return []
+
+@api_router.get("/neo4j-graph-test")
+async def api_neo4j_graph_test():
+    """Get Neo4j graph data showing REAL article relationships (not test data)"""
+    # Use the same logic as the working /neo4j-graph endpoint
+    if not graph_service:
+        return {"error": "Neo4j service not available", "nodes": [], "relationships": []}
+    
+    try:
+        # Use the debug endpoint data to get all nodes and relationships in the expected format
+        async with graph_service.driver.session() as session:
+            # Get all nodes with proper format for GraphTab
+            nodes_result = await session.run("""
+                MATCH (n) 
+                RETURN labels(n) as labels, properties(n) as props, id(n) as node_id 
+                LIMIT 50
+            """)
+            nodes_data = await nodes_result.data()
+            
+            # Get relationships
+            rels_result = await session.run("""
+                MATCH (a)-[r]->(b) 
+                RETURN id(a) as source, id(b) as target, type(r) as type, 
+                       properties(a).title as source_label, properties(b).title as target_label
+                LIMIT 100
+            """)
+            rels_data = await rels_result.data()
+            
+            # Format nodes for GraphTab component
+            nodes = []
+            for node_data in nodes_data:
+                node = {
+                    "labels": node_data["labels"],
+                    "props": node_data["props"],
+                    "node_id": node_data["node_id"]
+                }
+                nodes.append(node)
+            
+            # Format relationships for GraphTab component  
+            relationships = []
+            for rel_data in rels_data:
+                rel = {
+                    "source": rel_data["source"],
+                    "target": rel_data["target"], 
+                    "type": rel_data["type"],
+                    "source_label": rel_data["source_label"],
+                    "target_label": rel_data["target_label"]
+                }
+                relationships.append(rel)
+            
+            return {
+                "nodes": nodes,
+                "relationships": relationships,
+                "total_nodes": len(nodes),
+                "total_relationships": len(relationships)
+            }
+    except Exception as e:
+        return {"error": str(e), "nodes": [], "relationships": []}
+
+@api_router.get("/search-test")
+async def api_search_test(q: str = "gold"):
+    """Test search endpoint with mock data for frontend validation"""
+    return {
+        "query": q,
+        "results": {
+            "sqlite_articles": [
+                {
+                    "title": "Gold Prices Surge to Record Highs",
+                    "content": "Gold prices have reached new record levels as investors flock to precious metals amid global economic uncertainty.",
+                    "source": "Financial Times", 
+                    "published_date": "2025-08-21T10:30:00Z",
+                    "url": "https://ft.com/gold-surge-2025",
+                    "content_summary": "Gold hits record highs due to economic uncertainty and investor demand for safe haven assets.",
+                    "llm_analysis": {
+                        "topics": ["gold", "precious metals", "economic uncertainty", "safe haven"],
+                        "sentiment": 0.2,
+                        "quality_score": 85
+                    },
+                    "_score": 1.5
+                },
+                {
+                    "title": "Silver Market Shows Strong Performance",
+                    "content": "Silver prices have followed gold higher, with industrial demand supporting the precious metal sector.",
+                    "source": "Reuters",
+                    "published_date": "2025-08-21T11:15:00Z", 
+                    "url": "https://reuters.com/silver-performance",
+                    "content_summary": "Silver prices rise supported by industrial demand and precious metals sector strength.",
+                    "llm_analysis": {
+                        "topics": ["silver", "precious metals", "industrial demand"],
+                        "sentiment": 0.4,
+                        "quality_score": 78
+                    },
+                    "_score": 1.3
+                }
+            ],
+            "neo4j_results": {"nodes": [], "relationships": []}
+        }
+    }
+
 @api_router.get("/search")
 async def api_search(q: str, limit: int = 20):
-    """Search endpoint for React frontend"""
-    # Call the existing search function
+    """OPTIMIZED Dual-tier search for frontend: Elasticsearch primary + Neo4j Graph RAG augmentation"""
     try:
         # Step 1: Claude interprets the query
         query_analysis = await intelligence_service.interpret_query(q)
         
-        # Step 2: Multi-source search
-        sqlite_articles = await content_storage.search_articles({"q": q, "limit": limit})
+        # Step 2: Generate query embedding for vector search (if possible)
+        query_embedding = None
+        if graph_service and hasattr(graph_service, '_get_embedding_for_storage'):
+            try:
+                query_embedding = await graph_service._get_embedding_for_storage(q)
+                logger.info(f"Generated query embedding for vector search: {len(query_embedding) if query_embedding else 0}D")
+            except Exception as e:
+                logger.warning(f"Query embedding generation failed: {e}")
         
-        # Step 3: Graph search (if available)
-        neo4j_results = {"nodes": [], "relationships": []}
+        # Step 3: Search local Elasticsearch content  
+        local_articles = await content_storage.search_articles({"q": q, "limit": limit})
+        
+        # Step 4: OPTIMIZED Two-Tier Architecture: Neo4j → Elasticsearch
+        graph_results = []
         if graph_service:
             try:
-                search_result = await graph_service.enhanced_search(q)
-                
-                # Extract articles from all search results and convert to node format
-                nodes = []
-                all_articles = []
-                
-                # Combine results from different search methods
-                if search_result.get("results"):
-                    results = search_result["results"]
-                    all_articles.extend(results.get("graph_results", []))
-                    all_articles.extend(results.get("text_results", []))
-                    all_articles.extend(results.get("hybrid_score_results", []))
-                
-                # Remove duplicates by ID
-                seen_ids = set()
-                for article in all_articles:
-                    if article.get("id") not in seen_ids:
-                        seen_ids.add(article["id"])
-                        # Convert to node format expected by frontend
-                        node = {
-                            "labels": ["Article"],
-                            "props": {
-                                "title": article.get("title", ""),
-                                "summary": article.get("summary", ""),
-                                "source": article.get("source", ""),
-                                "url": article.get("url", ""),
-                                "id": article.get("id", ""),
-                                "sentiment": article.get("sentiment", 0)
-                            },
-                            "node_id": len(nodes)
-                        }
-                        nodes.append(node)
-                
-                neo4j_results = {
-                    "nodes": nodes,
-                    "relationships": [],
-                    "total_nodes": len(nodes)
-                }
+                # Use the clean two-tier approach: Neo4j discovers relationships → Elasticsearch retrieves articles
+                tier_result = await graph_service.graph_to_elasticsearch_search(q)
+                graph_results = tier_result.get('graph_results', [])
+                logger.info(f"🕸️ OPTIMIZED Graph RAG: Found {len(graph_results)} articles via two-tier architecture")
+                    
             except Exception as e:
-                logger.warning(f"Graph search failed: {e}")
-                neo4j_results = {"error": str(e), "nodes": [], "relationships": []}
+                logger.warning(f"Two-tier Graph RAG search failed: {e}")
         
-        return {
+        # Step 5: Deduplicate results (remove Graph RAG articles that are already in Elasticsearch results)
+        local_ids = {article.get('id') for article in local_articles if article.get('id')}
+        deduplicated_graph_results = []
+        
+        for article in graph_results:
+            article_id = article.get('id')
+            if article_id and article_id not in local_ids:
+                deduplicated_graph_results.append(article)
+                logger.info(f"✅ Keeping unique Graph RAG discovery: {article.get('title', 'Unknown')[:50]}...")
+            else:
+                logger.info(f"🔄 Removing duplicate: {article.get('title', 'Unknown')[:50]}...")
+        
+        logger.info(f"🔍 DEDUPLICATION: {len(graph_results)} → {len(deduplicated_graph_results)} unique Graph RAG results")
+        
+        # Step 6: Format response for frontend SearchResults component
+        response = {
             "query": q,
-            "results": {
-                "sqlite_articles": sqlite_articles,
-                "neo4j_results": neo4j_results
-            }
+            "query_analysis": {
+                "search_intent": query_analysis.get("search_intent", ""),
+                "key_terms": query_analysis.get("key_terms", []),
+                "entity_filters": query_analysis.get("entity_filters", []),
+                "time_range": query_analysis.get("time_range"),
+                "source_preferences": query_analysis.get("source_preferences", []),
+                "content_type": query_analysis.get("content_type", "news"),
+                "graph_query_strategy": query_analysis.get("graph_query_strategy", "")
+            },
+            "local_results": local_articles,  # 🎯 Direct Elasticsearch matches
+            "graph_results": deduplicated_graph_results,   # 🕸️ OPTIMIZED Neo4j Graph RAG discoveries (deduplicated)
+            "vector_search_enabled": query_embedding is not None,
+            "total_results": len(local_articles) + len(deduplicated_graph_results)
         }
+        
+        logger.info(f"🔍 FRONTEND SEARCH COMPLETE: {len(local_articles)} local + {len(deduplicated_graph_results)} graph = {response['total_results']} total results")
+        return response
+        
     except Exception as e:
-        logger.error(f"Search failed: {e}")
+        logger.error(f"Frontend search failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @api_router.get("/sqlite-articles") 
@@ -632,70 +758,7 @@ async def get_metal_daily_sources():
         logger.error(f"Failed to get Metal Daily sources: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-# Search Endpoints
-
-@app.get("/search")
-async def intelligent_search(q: str, limit: int = 20, source: Optional[str] = None):
-    """LLM-powered intelligent search with vector and graph capabilities"""
-    
-    try:
-        # Step 1: Claude interprets the query
-        query_analysis = await intelligence_service.interpret_query(q)
-        
-        # Step 2: Generate query embedding for vector search (if possible)
-        query_embedding = None
-        if graph_service and hasattr(graph_service, '_get_embedding_for_storage'):
-            try:
-                # Use the internal embedding method for query processing
-                query_embedding = await graph_service._get_embedding_for_storage(q)
-                logger.info(f"Generated query embedding for vector search: {len(query_embedding) if query_embedding else 0}D")
-            except Exception as e:
-                logger.warning(f"Query embedding generation failed: {e}")
-        
-        # Step 3: Search local content
-        search_filters = {
-            "q": q,
-            "limit": limit
-        }
-        if source:
-            search_filters["source"] = source
-        
-        articles = await content_storage.search_articles(search_filters)
-        
-        # Step 4: Try graph search if available
-        graph_results = []
-        if graph_service and query_analysis:
-            try:
-                # Prepare search parameters including query embedding
-                search_params = {
-                    "query_embedding": query_embedding,
-                    "vector_limit": limit // 2,
-                    "graph_limit": limit // 2,
-                    "text_limit": limit
-                }
-                
-                # Use hybrid search if available, otherwise fallback to basic graph search
-                if hasattr(graph_service, 'hybrid_search'):
-                    hybrid_results = await graph_service.hybrid_search(q, search_params)
-                    graph_results = hybrid_results.get('hybrid_score_results', [])
-                else:
-                    graph_results = await graph_service.search_graph(query_analysis)
-                    
-            except Exception as e:
-                logger.warning(f"Graph search failed: {e}")
-        
-        return {
-            "query": q,
-            "query_analysis": query_analysis,
-            "local_results": articles,
-            "graph_results": graph_results,
-            "vector_search_enabled": query_embedding is not None,
-            "total_results": len(articles) + len(graph_results)
-        }
-        
-    except Exception as e:
-        logger.error(f"Search failed for query '{q}': {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+# Search Endpoints - Now unified under /api/search
 
 @app.get("/articles/{article_id}")
 async def get_article(article_id: str):
@@ -1085,6 +1148,72 @@ async def get_system_stats():
         
     except Exception as e:
         logger.error(f"Failed to get stats: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/dev/clear-neo4j")
+async def clear_neo4j_database():
+    """Development endpoint to clear Neo4j database and rebuild schema"""
+    
+    if not graph_service:
+        raise HTTPException(status_code=503, detail="Neo4j service not available")
+    
+    try:
+        await graph_service.clear_all_data()
+        
+        return {
+            "status": "success",
+            "message": "Neo4j database cleared successfully",
+            "actions": [
+                "Deleted all relationships",
+                "Deleted all nodes", 
+                "Rebuilt schema and indexes"
+            ]
+        }
+        
+    except Exception as e:
+        logger.error(f"Failed to clear Neo4j: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/dev/reprocess-articles")
+async def reprocess_articles_to_graph():
+    """Development endpoint to reprocess existing articles into Graph RAG"""
+    
+    if not graph_service:
+        raise HTTPException(status_code=503, detail="Neo4j service not available")
+    
+    try:
+        # Get all articles from SQLite
+        articles = await content_storage.list_articles({"limit": 1000})
+        
+        processed_count = 0
+        for article_meta in articles:
+            try:
+                # Get full article data
+                full_article = await content_storage.get_article(article_meta['id'])
+                if full_article:
+                    # Extract analysis from stored data
+                    analysis = full_article.get('analysis', full_article)
+                    
+                    # Store in Graph RAG with enhanced relationships
+                    await graph_service.store_article_with_enhanced_relationships(
+                        article=full_article,
+                        analysis=analysis
+                    )
+                    processed_count += 1
+                    
+            except Exception as e:
+                logger.warning(f"Failed to reprocess article {article_meta['id']}: {e}")
+                continue
+        
+        return {
+            "status": "success",
+            "message": f"Reprocessed {processed_count} articles into Graph RAG",
+            "total_articles": len(articles),
+            "processed_articles": processed_count
+        }
+        
+    except Exception as e:
+        logger.error(f"Failed to reprocess articles: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 if __name__ == "__main__":
