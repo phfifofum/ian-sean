@@ -344,8 +344,14 @@ class WebsiteCrawlerProcessor:
                         logger.info(f"Paywall detected for {candidate.url} - skipping")
                         return None
                     
+                    # Generate UUID with timestamp for consistent ID across all systems
+                    import uuid
+                    import time
+                    article_uuid = f"{int(time.time())}-{str(uuid.uuid4())}"
+                    
                     # Create full article dict
                     article = {
+                        "id": article_uuid,  # Consistent ID for both Elasticsearch and Neo4j
                         "title": extraction_result.get("title", candidate.title),
                         "content": extraction_result.get("content", ""),
                         "url": candidate.url,

@@ -99,25 +99,45 @@ class RSSFeedProcessor:
             else:
                 logger.info(f"WITHIN LIMIT: Processing {len(articles)} RSS articles (limit: {RSS_FEED_ARTICLE_LIMIT})")
             
-            # Process each article
-            logger.info(f"🔄 Processing {len(articles)} articles from RSS feed...")
-            for i, article_data in enumerate(articles, 1):
+            # Simple in-memory deduplication by URL and title
+            seen_urls = set()
+            seen_titles = set()
+            unique_articles = []
+            
+            for article in articles:
+                url = article.get('url', '')
+                title = article.get('title', '')
+                
+                if url in seen_urls or title in seen_titles:
+                    logger.info(f"   ⏭️  Skipping duplicate: {title[:50]}...")
+                    continue
+                    
+                seen_urls.add(url)
+                seen_titles.add(title)
+                unique_articles.append(article)
+            
+            logger.info(f"After deduplication: {len(unique_articles)} unique articles")
+            
+            # Process each unique article
+            logger.info(f"🔄 Processing {len(unique_articles)} articles from RSS feed...")
+            for i, article_data in enumerate(unique_articles, 1):
                 try:
                     url = article_data.get('url', '')
                     title = article_data.get('title', 'No title')[:50]
-                    logger.info(f"   📰 {i}/{len(articles)}: {title}...")
-                    
-                    # Check if URL already exists to avoid expensive LLM processing
-                    if await self.storage.url_exists(url):
-                        logger.info(f"   ⏭️  Skipping duplicate URL: {title}...")
-                        continue
+                    logger.info(f"   📰 {i}/{len(unique_articles)}: {title}...")
                     
                     # Extract full content from article URL
                     full_content = await self._extract_full_article(url)
                     
                     if full_content:
+                        # Generate UUID with timestamp for consistent ID across all systems
+                        import uuid
+                        import time
+                        article_uuid = f"{int(time.time())}-{str(uuid.uuid4())}"
+                        
                         # Combine RSS metadata with extracted content
                         complete_article = {
+                            'id': article_uuid,  # Consistent ID for both Elasticsearch and Neo4j
                             **article_data,
                             **full_content,
                             'source': source_domain,

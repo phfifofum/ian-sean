@@ -340,14 +340,29 @@ class MetalDailyProcessor:
         """
         logger.info(f"Extracting content from {len(metal_daily_articles)} original sources")
         
+        # Simple in-memory deduplication by URL and title
+        seen_urls = set()
+        seen_titles = set()
+        unique_articles = []
+        
+        for article in metal_daily_articles:
+            url = article.original_source_url
+            title = article.title
+            
+            if url in seen_urls or title in seen_titles:
+                logger.info(f"⏭️  Skipping duplicate: {title[:50]}... from {article.original_domain}")
+                continue
+                
+            seen_urls.add(url)
+            seen_titles.add(title)
+            unique_articles.append(article)
+        
+        logger.info(f"After deduplication: {len(unique_articles)} unique Metal Daily articles")
+        
         extracted_articles = []
         
-        for md_article in metal_daily_articles:
+        for md_article in unique_articles:
             try:
-                # Check if URL already exists to avoid expensive LLM processing
-                if await self.storage.url_exists(md_article.original_source_url):
-                    logger.info(f"⏭️  Skipping duplicate URL: {md_article.title[:50]}... from {md_article.original_domain}")
-                    continue
                 
                 # Extract content from original source with longer timeout for financial sites
                 async with self.session.get(md_article.original_source_url, timeout=30) as response:
@@ -365,8 +380,14 @@ class MetalDailyProcessor:
                         )
                         
                         if extraction:
+                            # Generate UUID with timestamp for consistent ID across all systems
+                            import uuid
+                            import time
+                            article_uuid = f"{int(time.time())}-{str(uuid.uuid4())}"
+                            
                             # Create complete article with Metal Daily attribution
                             article = {
+                                "id": article_uuid,  # Consistent ID for both Elasticsearch and Neo4j
                                 "title": extraction.get("title", md_article.title),
                                 "content": extraction.get("content", ""),
                                 "url": md_article.original_source_url,
