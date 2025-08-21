@@ -21,7 +21,7 @@ sys.path.append(str(Path(__file__).parent))
 # Load environment variables from .env file
 load_dotenv()
 
-from services.base import LocalSourceStorage, LocalContentStorage
+from services.base import LocalSourceStorage
 from services.intelligence import LocalIntelligenceService
 from services.data_acquisition.master import DataAcquisitionMaster
 from services.data_acquisition.sources import DataAcquisitionSources
@@ -51,14 +51,13 @@ async def lifespan(app: FastAPI):
     # Initialize services
     source_storage = LocalSourceStorage()
     
-    # Initialize Elasticsearch content storage (replaces SQLite)
+    # Initialize Elasticsearch content storage (ONLY search backend)
     try:
         content_storage = ElasticsearchContentStorage()
-        logger.info("Elasticsearch content storage initialized")
+        logger.info("Elasticsearch content storage initialized successfully")
     except Exception as e:
-        logger.error(f"Failed to initialize Elasticsearch: {e}")
-        # Fallback to LocalContentStorage (which will now be Elasticsearch or error)
-        content_storage = LocalContentStorage()
+        logger.error(f"CRITICAL: Failed to initialize Elasticsearch content storage: {e}")
+        raise RuntimeError(f"Cannot start without Elasticsearch: {e}")
     
     intelligence_service = LocalIntelligenceService(os.getenv("ANTHROPIC_API_KEY"))
     
@@ -212,45 +211,7 @@ async def api_neo4j_graph_test():
     except Exception as e:
         return {"error": str(e), "nodes": [], "relationships": []}
 
-@api_router.get("/search-test")
-async def api_search_test(q: str = "gold"):
-    """Test search endpoint with mock data for frontend validation"""
-    return {
-        "query": q,
-        "results": {
-            "sqlite_articles": [
-                {
-                    "title": "Gold Prices Surge to Record Highs",
-                    "content": "Gold prices have reached new record levels as investors flock to precious metals amid global economic uncertainty.",
-                    "source": "Financial Times", 
-                    "published_date": "2025-08-21T10:30:00Z",
-                    "url": "https://ft.com/gold-surge-2025",
-                    "content_summary": "Gold hits record highs due to economic uncertainty and investor demand for safe haven assets.",
-                    "llm_analysis": {
-                        "topics": ["gold", "precious metals", "economic uncertainty", "safe haven"],
-                        "sentiment": 0.2,
-                        "quality_score": 85
-                    },
-                    "_score": 1.5
-                },
-                {
-                    "title": "Silver Market Shows Strong Performance",
-                    "content": "Silver prices have followed gold higher, with industrial demand supporting the precious metal sector.",
-                    "source": "Reuters",
-                    "published_date": "2025-08-21T11:15:00Z", 
-                    "url": "https://reuters.com/silver-performance",
-                    "content_summary": "Silver prices rise supported by industrial demand and precious metals sector strength.",
-                    "llm_analysis": {
-                        "topics": ["silver", "precious metals", "industrial demand"],
-                        "sentiment": 0.4,
-                        "quality_score": 78
-                    },
-                    "_score": 1.3
-                }
-            ],
-            "neo4j_results": {"nodes": [], "relationships": []}
-        }
-    }
+# Removed legacy search-test endpoint - using real /search endpoint
 
 @api_router.get("/search")
 async def api_search(q: str, limit: int = 20):
@@ -322,14 +283,7 @@ async def api_search(q: str, limit: int = 20):
         logger.error(f"Frontend search failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-@api_router.get("/sqlite-articles") 
-async def api_sqlite_articles(q: str = None):
-    """Get SQLite articles for React frontend"""
-    try:
-        articles = await content_storage.search_articles({"q": q or "", "limit": 100})
-        return articles
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+# Removed duplicate elasticsearch-articles endpoint - using the one above
 
 @api_router.get("/neo4j-graph")
 async def api_neo4j_graph(q: str = None):
@@ -340,11 +294,10 @@ async def api_neo4j_graph(q: str = None):
     try:
         # Use the debug endpoint data to get all nodes and relationships in the expected format
         async with graph_service.driver.session() as session:
-            # Get all nodes with proper format for GraphTab
+            # Get ALL nodes with proper format for GraphTab (no limit)
             nodes_result = await session.run("""
                 MATCH (n) 
-                RETURN labels(n) as labels, properties(n) as props, id(n) as node_id 
-                LIMIT 50
+                RETURN labels(n) as labels, properties(n) as props, id(n) as node_id
             """)
             nodes_data = await nodes_result.data()
             
@@ -445,9 +398,9 @@ async def root():
         "version": "0.1.0",
         "components": {
             "sources": "LocalSourceStorage",
-            "content": "LocalContentStorage", 
+            "content": "ElasticsearchContentStorage", 
             "intelligence": "Claude Sonnet 4",
-            "graph": "Neo4j" if graph_service else "Disabled"
+            "graph": "Enhanced Neo4j Graph RAG" if graph_service else "Disabled"
         }
     }
 
@@ -566,12 +519,18 @@ async def process_article(article: ArticleInput):
         # Add analysis to article
         article_dict['llm_analysis'] = analysis
         
-        # Store article
+        # Generate UUID for consistent ID across all systems
+        import uuid
+        article_dict['id'] = str(uuid.uuid4())
+        
+        # Store article with the unified ID
         article_id = await content_storage.store_article(article_dict)
         
         # Store in enhanced graph with vector embeddings if available
         if graph_service:
             try:
+                # Use the same UUID for Neo4j
+                article_dict['elasticsearch_id'] = article_dict['id']
                 await graph_service.store_article_with_enhanced_relationships(article_dict, analysis)
                 logger.info(f"Article stored in enhanced Graph RAG with vector embeddings")
             except Exception as e:
@@ -854,25 +813,7 @@ async def research_news(query: str, time_range: str = "24h"):
         logger.error(f"News research failed for query '{query}': {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/sync/elasticsearch")
-async def sync_elasticsearch():
-    """Sync all articles from SQLite to Elasticsearch for search"""
-    
-    if not news_agent:
-        raise HTTPException(status_code=503, detail="News research agent not available (requires Neo4j)")
-    
-    try:
-        async with news_agent.agent:
-            await news_agent.agent.sync_articles_to_elasticsearch()
-        
-        return {
-            "status": "sync_complete",
-            "message": "Articles synced to Elasticsearch successfully"
-        }
-        
-    except Exception as e:
-        logger.error(f"Elasticsearch sync failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+# Removed legacy sync/elasticsearch endpoint - Elasticsearch is now the primary storage
 
 @app.get("/research/trending")
 async def get_trending_analysis(hours: int = 24):
@@ -1005,6 +946,10 @@ async def run_website_crawling(source: dict, hours_back: int = 24):
                     # Store in graph if available
                     if graph_service:
                         try:
+                                    # Generate UUID for consistent ID across systems
+                            import uuid
+                            article['id'] = str(uuid.uuid4())
+                            article['elasticsearch_id'] = article['id']
                             await graph_service.store_article_with_enhanced_relationships(
                                 article, article.get('llm_analysis', {})
                             )
@@ -1048,6 +993,10 @@ async def run_metal_daily_ingestion(max_articles: int = 10):
                     # Store in graph if available
                     if graph_service:
                         try:
+                                    # Generate UUID for consistent ID across systems
+                            import uuid
+                            article['id'] = str(uuid.uuid4())
+                            article['elasticsearch_id'] = article['id']
                             await graph_service.store_article_with_enhanced_relationships(
                                 article, article.get('llm_analysis', {})
                             )
@@ -1182,7 +1131,7 @@ async def reprocess_articles_to_graph():
         raise HTTPException(status_code=503, detail="Neo4j service not available")
     
     try:
-        # Get all articles from SQLite
+        # Get all articles from Elasticsearch
         articles = await content_storage.list_articles({"limit": 1000})
         
         processed_count = 0

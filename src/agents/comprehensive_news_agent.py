@@ -48,17 +48,17 @@ class ComprehensiveNewsAgent:
             query_analysis = await self.intelligence_service.interpret_query(query)
             processing_log.append(f"🧠 Query interpreted by Claude: {query_analysis['search_intent'][:100]}...")
             
-            # Step 1b: Get SQLite direct matches
-            sqlite_limit = os.getenv('NEWS_AGENT_SQLITE_LIMIT', '')
-            sqlite_limit = int(sqlite_limit) if sqlite_limit.strip() else 50
+            # Step 1b: Get Elasticsearch direct matches
+            elasticsearch_limit = os.getenv('NEWS_AGENT_ELASTICSEARCH_LIMIT', '')
+            elasticsearch_limit = int(elasticsearch_limit) if elasticsearch_limit.strip() else 50
             
-            sqlite_results = await self.content_storage.search_articles({"q": query, "limit": sqlite_limit})
+            elasticsearch_results = await self.content_storage.search_articles({"q": query, "limit": elasticsearch_limit})
             # Mark these as direct matches
-            for article in sqlite_results:
+            for article in elasticsearch_results:
                 article['result_type'] = 'direct_match'
                 article['match_reason'] = 'Title/content contains search terms'
-            direct_matches.extend(sqlite_results)
-            processing_log.append(f"📊 Found {len(sqlite_results)} direct matches from SQLite")
+            direct_matches.extend(elasticsearch_results)
+            processing_log.append(f"📊 Found {len(elasticsearch_results)} direct matches from Elasticsearch")
             
             # Step 1c: Get Graph RAG related articles if available
             graph_related = []
@@ -178,9 +178,9 @@ class ComprehensiveNewsAgent:
         """Prepare detailed article information for report generation"""
         detailed_articles = []
         for i, article in enumerate(search_results, 1):
-            # Handle both SQLite and Neo4j article formats
+            # Handle both Elasticsearch and Neo4j article formats
             if 'llm_analysis' in article and article['llm_analysis']:
-                # SQLite format - parse LLM analysis
+                # Elasticsearch format - parse LLM analysis
                 try:
                     llm_analysis = article['llm_analysis'] if isinstance(article['llm_analysis'], dict) else {}
                 except:

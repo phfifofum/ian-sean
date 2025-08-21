@@ -159,8 +159,10 @@ class ElasticsearchContentStorage(ContentStorageService):
         """Store article in Elasticsearch with rich indexing"""
         await self._ensure_index()
         
-        # Generate consistent article ID
-        article_id = f"{article['source']}_{abs(hash(article['url']))}"
+        # Use provided UUID or generate new one for consistent ID across all systems
+        import uuid
+        article_id = article.get('id') or str(uuid.uuid4())
+        article['id'] = article_id
         
         # Prepare document for Elasticsearch
         doc = self._prepare_elasticsearch_document(article, article_id)

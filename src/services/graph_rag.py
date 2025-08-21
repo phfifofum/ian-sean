@@ -248,8 +248,9 @@ class EnhancedGraphRAGService:
         5. Add embedding properties to nodes: Article.embedding, Topic.embedding, etc.
         """
         
-        article_id = article.get('id', f"article_{abs(hash(article.get('url', '')))}")
-        elasticsearch_id = article.get('elasticsearch_id', article_id)  # Link to Elasticsearch document
+        # CRITICAL FIX: Use elasticsearch_id as the primary ID for consistent retrieval
+        elasticsearch_id = article.get('elasticsearch_id')  # This should always be set by main.py
+        article_id = elasticsearch_id or article.get('id', f"article_{abs(hash(article.get('url', '')))}")
         
         logger.info(f"=== GRAPH RAG STORAGE ===")
         logger.info(f"Article: {article.get('title', 'No title')[:100]}...")
@@ -952,20 +953,22 @@ class EnhancedGraphRAGService:
                 WHERE any(term IN $search_terms WHERE 
                     toLower(anchor_entity.name) CONTAINS toLower(term)
                 )
-                AND anchor_entity.mention_count >= 2  // High-selectivity anchor
+                AND anchor_entity.mention_count >= 1  // Allow single mentions for testing
                 
                 // 2-hop traversal: anchor_entity <- article -> related_entities -> more_articles
                 MATCH (anchor_entity)<-[:MENTIONS]-(article:Article)
                 OPTIONAL MATCH (article)-[:MENTIONS]->(related_entity:Entity)<-[:MENTIONS]-(related_article:Article)
                 WHERE related_article <> article
                 
+                WITH related_article, anchor_entity
+                WHERE related_article IS NOT NULL
+                
                 RETURN DISTINCT 
-                    article.id as article_id, 
-                    article.elasticsearch_id as es_id,
+                    related_article.id as article_id, 
+                    related_article.elasticsearch_id as es_id,
                     'entity_2hop' as discovery_method, 
                     anchor_entity.name as anchor_reason,
-                    count(related_article) as relationship_strength
-                ORDER BY relationship_strength DESC
+                    1 as relationship_strength
                 
                 UNION ALL
                 
@@ -982,13 +985,15 @@ class EnhancedGraphRAGService:
                 WHERE related_article <> article
                 AND covers.weight >= 0.5  // Only strong topic relationships
                 
+                WITH related_article, anchor_topic
+                WHERE related_article IS NOT NULL
+                
                 RETURN DISTINCT 
-                    article.id as article_id, 
-                    article.elasticsearch_id as es_id,
+                    related_article.id as article_id, 
+                    related_article.elasticsearch_id as es_id,
                     'topic_hierarchy' as discovery_method,
                     anchor_topic.name as anchor_reason,
-                    count(related_article) as relationship_strength
-                ORDER BY relationship_strength DESC
+                    1 as relationship_strength
                 
                 UNION ALL
                 
@@ -1006,13 +1011,15 @@ class EnhancedGraphRAGService:
                 OPTIONAL MATCH (entity)<-[:MENTIONS]-(related_article:Article)
                 WHERE related_article <> auth_article
                 
+                WITH related_article, high_auth_source
+                WHERE related_article IS NOT NULL
+                
                 RETURN DISTINCT 
-                    auth_article.id as article_id,
-                    auth_article.elasticsearch_id as es_id,
+                    related_article.id as article_id,
+                    related_article.elasticsearch_id as es_id,
                     'authority_entity' as discovery_method,
                     high_auth_source.name as anchor_reason,
-                    count(related_article) as relationship_strength
-                ORDER BY relationship_strength DESC
+                    1 as relationship_strength
             }
             
             // Aggregate and rank discovered articles
