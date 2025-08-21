@@ -854,6 +854,28 @@ async def run_full_ingestion_pipeline(hours_back: int = 24):
                         articles = await data_acquisition.process_source(source)
                         rss_count += len(articles)
                         logger.info(f"RSS: {source['domain']} -> {len(articles)} articles")
+                        
+                        # Store RSS articles in Graph RAG (they're already in Elasticsearch)
+                        if graph_service and articles:
+                            logger.info(f"📊 Storing {len(articles)} RSS articles from {source['domain']} in Graph RAG...")
+                            for article_id in articles:
+                                try:
+                                    # Get the full article from Elasticsearch
+                                    article = await content_storage.get_article(article_id)
+                                    if article and article.get('llm_analysis'):
+                                        # Generate UUID for consistent ID across systems
+                                        import uuid
+                                        article['id'] = str(uuid.uuid4()) 
+                                        article['elasticsearch_id'] = article_id  # Keep reference to ES ID
+                                        
+                                        await graph_service.store_article_with_enhanced_relationships(
+                                            article, article.get('llm_analysis', {})
+                                        )
+                                        logger.debug(f"✅ Stored in Graph RAG: {article.get('title', 'Unknown')[:50]}...")
+                                    
+                                except Exception as e:
+                                    logger.warning(f"Failed to store RSS article {article_id} in Graph RAG: {e}")
+                        
                     except Exception as e:
                         logger.error(f"RSS ingestion failed for {source['domain']}: {e}")
             
@@ -910,6 +932,27 @@ async def run_source_ingestion(source: dict):
                     logger.error(f"Failed to process feed {feed_url}: {e}")
             
             logger.info(f"Ingestion complete for {source['domain']}: {len(article_ids)} articles")
+            
+            # Store RSS articles in Graph RAG (they're already in Elasticsearch)
+            if graph_service and article_ids:
+                logger.info(f"📊 Storing {len(article_ids)} RSS articles in Graph RAG...")
+                for article_id in article_ids:
+                    try:
+                        # Get the full article from Elasticsearch
+                        article = await content_storage.get_article(article_id)
+                        if article and article.get('llm_analysis'):
+                            # Generate UUID for consistent ID across systems
+                            import uuid
+                            article['id'] = str(uuid.uuid4()) 
+                            article['elasticsearch_id'] = article_id  # Keep reference to ES ID
+                            
+                            await graph_service.store_article_with_enhanced_relationships(
+                                article, article.get('llm_analysis', {})
+                            )
+                            logger.debug(f"✅ Stored in Graph RAG: {article.get('title', 'Unknown')[:50]}...")
+                        
+                    except Exception as e:
+                        logger.warning(f"Failed to store RSS article {article_id} in Graph RAG: {e}")
             
             # Update source statistics
             await source_storage.update_source(str(source['id']), {

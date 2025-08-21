@@ -1092,7 +1092,7 @@ class EnhancedGraphRAGService:
                             {
                                 'id': record['article_id'],
                                 'discovery_method': record['discovery_method'],
-                                'match_reason': record['match_reason'],
+                                'anchor_reason': record['anchor_reason'],
                                 'elasticsearch_fallback': True
                             } for record in records
                         ],
