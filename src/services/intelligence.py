@@ -4,6 +4,7 @@ Replaces ALL traditional NLP libraries as specified in project plans
 """
 import json
 import logging
+import os
 from typing import Dict, List, Optional
 from pydantic import BaseModel, Field
 from langchain_anthropic import ChatAnthropic
@@ -92,6 +93,9 @@ class LocalIntelligenceService(NewsIntelligenceService):
     """Claude Sonnet 4 with structured output for local development"""
     
     def __init__(self, anthropic_api_key: str = None):
+        if anthropic_api_key is None:
+            anthropic_api_key = os.getenv('ANTHROPIC_API_KEY')
+        
         self.llm = ChatAnthropic(
             model="claude-sonnet-4-20250514",
             api_key=anthropic_api_key,

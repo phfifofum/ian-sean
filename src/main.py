@@ -419,12 +419,13 @@ async def daily_crawl(
         }
     
     try:
-        # Start background crawl job
-        background_tasks.add_task(run_daily_crawl_job, request.urls)
+        # Run crawl job synchronously so we can see logs
+        logger.info("Starting synchronous daily crawl job")
+        await run_daily_crawl_job(request.urls)
         
         return {
-            "status": "daily_crawl_started", 
-            "message": "Daily crawl job started in background",
+            "status": "daily_crawl_completed", 
+            "message": "Daily crawl job completed successfully",
             "sources": ["BBC News", "Metal Daily"],
             "additional_urls": len(request.urls) if request.urls else 0,
             "timestamp": datetime.now().isoformat()
