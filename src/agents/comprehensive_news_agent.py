@@ -48,11 +48,30 @@ class ComprehensiveNewsAgent:
             query_analysis = await self.intelligence_service.interpret_query(query)
             processing_log.append(f"🧠 Query interpreted by Claude: {query_analysis['search_intent'][:100]}...")
             
-            # Step 1b: Get Elasticsearch direct matches
+            # Step 1b: Get Elasticsearch direct matches with enhanced search
             elasticsearch_limit = os.getenv('NEWS_AGENT_ELASTICSEARCH_LIMIT', '')
             elasticsearch_limit = int(elasticsearch_limit) if elasticsearch_limit.strip() else 50
             
-            elasticsearch_results = await self.content_storage.search_articles({"q": query, "limit": elasticsearch_limit})
+            # Use centralized search utility for enhanced search
+            from utils.db_search import SearchUtil
+            
+            search_util = SearchUtil(self.content_storage, self.intelligence_service)
+            search_result = await search_util.db_search(
+                query=query,
+                agent_type="comprehensive",
+                limit=elasticsearch_limit
+            )
+            
+            if not search_result.get("success"):
+                processing_log.append(f"❌ Search failed: {search_result.get('error', 'Unknown error')}")
+                return {
+                    "success": False,
+                    "error": f"Search failed: {search_result.get('error', 'Unknown error')}",
+                    "processing_log": processing_log
+                }
+            
+            elasticsearch_results = search_result.get("articles", [])
+            processing_log.append(search_result.get("search_summary", "Search completed"))
             # Mark these as direct matches
             for article in elasticsearch_results:
                 article['result_type'] = 'direct_match'

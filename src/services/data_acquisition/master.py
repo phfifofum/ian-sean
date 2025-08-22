@@ -24,13 +24,8 @@ from .sources import DataAcquisitionSources
 from utils.image_analyzer import ImageAnalyzer
 from utils.pdf_analyzer import PDFAnalyzer
 
-# Import video transcription service with error handling
-try:
-except ImportError:
-    # Fallback for when running tests
-    import sys
-    import os
-    sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
+# Video transcription now handled directly by intelligence service
+# No separate imports needed
 
 # Load environment variables
 load_dotenv()

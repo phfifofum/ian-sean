@@ -149,8 +149,39 @@ async def health_check():
         )
 
 @app.get("/api/search")
-async def api_search(q: str, limit: int = 20):
-    """OPTIMIZED Dual-tier search for frontend: Elasticsearch primary + Neo4j Graph RAG augmentation"""
+async def api_search(
+    q: str, 
+    limit: int = 20,
+    days_back: Optional[int] = None,
+    hours_back: Optional[int] = None, 
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    search_mode: str = "term",
+    sort_by: str = "relevance",
+    sentiment_filter: Optional[str] = None,
+    topics: Optional[str] = None,
+    source: Optional[str] = None
+):
+    """Enhanced dual-tier search with date filtering, multiple modes, and advanced options
+    
+    Parameters:
+    - q: Search term (required)
+    - limit: Result limit (default: 20)
+    - days_back: Filter to articles from last N days (e.g., 2 for last 2 days)
+    - hours_back: Filter to articles from last N hours
+    - date_from: Start date (YYYY-MM-DD format)
+    - date_to: End date (YYYY-MM-DD format) 
+    - search_mode: 'term', 'semantic', 'topics', 'sentiment' (default: 'term')
+    - sort_by: 'relevance', 'date', 'quality' (default: 'relevance')
+    - sentiment_filter: 'positive', 'negative', 'neutral'
+    - topics: Filter by topics (comma-separated)
+    - source: Filter by source domain
+    
+    Examples:
+    - /api/search?q=gold&days_back=2 (gold articles from last 2 days)
+    - /api/search?q=bitcoin&sentiment_filter=positive (positive bitcoin articles)
+    - /api/search?q=fed&sort_by=date (Fed articles by date)
+    """
     try:
         # Step 1: Claude interprets the query
         query_analysis = await intelligence_service.interpret_query(q)
@@ -164,8 +195,31 @@ async def api_search(q: str, limit: int = 20):
             except Exception as e:
                 logger.warning(f"Query embedding generation failed: {e}")
         
-        # Step 3: Search local Elasticsearch content  
-        local_articles = await content_storage.search_articles({"q": q, "limit": limit})
+        # Step 3: Search local Elasticsearch content with enhanced parameters
+        search_params = {
+            "q": q,
+            "limit": limit,
+            "search_mode": search_mode,
+            "sort_by": sort_by
+        }
+        
+        # Add optional parameters if provided
+        if days_back is not None:
+            search_params["days_back"] = days_back
+        if hours_back is not None:
+            search_params["hours_back"] = hours_back
+        if date_from:
+            search_params["date_from"] = date_from
+        if date_to:
+            search_params["date_to"] = date_to
+        if sentiment_filter:
+            search_params["sentiment_filter"] = sentiment_filter
+        if topics:
+            search_params["topics"] = topics
+        if source:
+            search_params["source"] = source
+        
+        local_articles = await content_storage.search_articles(search_params)
         
         # Step 4: OPTIMIZED Two-Tier Architecture: Neo4j → Elasticsearch
         graph_results = []
@@ -284,9 +338,9 @@ async def get_elasticsearch_articles():
         logger.error(f"Failed to get Elasticsearch articles: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.get("/api/neo4j-graph-test")
+@app.get("/api/neo4j-graph")
 async def get_neo4j_graph_data():
-    """Get ALL Neo4j nodes and relationships - no search, just dump everything"""
+    """Get Neo4j graph visualization data - all nodes and relationships"""
     try:
         if not graph_service:
             return {
@@ -435,223 +489,56 @@ async def daily_crawl(
         logger.error(f"Daily crawl failed to start: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/api/news-report")
-async def generate_news_report(query: str):
-    """Generate comprehensive LangGraph news broadcast report"""
+@app.post("/api/agents/run")
+async def run_agent(
+    query: str,
+    agent_type: str,  # "comprehensive", "linkedin_short", "linkedin_long"
+    days_back: int = 2,
+    style: str = "professional"
+):
+    """
+    Run different types of agents - simple routing to agent classes
+    
+    Parameters:
+    - query: Search query or content request
+    - agent_type: Type of agent to run
+    - days_back: Days to look back for articles
+    - style: Style for LinkedIn agents
+    """
     try:
-        logger.info(f"🎬 News Agent: Starting broadcast generation for '{query}'")
+        logger.info(f"🤖 Running {agent_type} agent with query: '{query}', days_back: {days_back}, style: {style}")
         
-        # Initialize Claude LLM
-        llm = ChatAnthropic(
-            model="claude-3-5-sonnet-20241022", 
-            api_key=os.getenv('ANTHROPIC_API_KEY'),
-            temperature=0.1
-        )
-        
-        processing_log = [f"🚀 Starting broadcast generation for: {query}"]
-        
-        # Step 1: Use our existing search system
-        search_response = await api_search(query, limit=10)
-        all_results = search_response["local_results"] + search_response["graph_results"] 
-        
-        # Deduplicate by URL
-        seen_urls = set()
-        search_results = []
-        for article in all_results:
-            url = article.get('url', '')
-            if url and url not in seen_urls:
-                seen_urls.add(url)
-                search_results.append(article)
-        
-        processing_log.append(f"📊 Found {len(search_results)} unique articles using existing search system")
-        
-        if not search_results:
-            return {"success": False, "error": "No articles found", "processing_log": processing_log}
-        
-        # Step 2: Classify stories using Claude
-        article_summaries = []
-        for i, article in enumerate(search_results):
-            summary = {
-                "index": i,
-                "title": article.get('title', 'No title'),
-                "source": article.get('source', 'Unknown'),
-                "content_preview": (article.get('content', '') or article.get('summary', ''))[:200]
-            }
-            article_summaries.append(summary)
-        
-        classification_prompt = f"""
-You are a professional news director classifying stories about "{query}" for a broadcast report.
-
-Here are {len(article_summaries)} articles to classify:
-
-{json.dumps(article_summaries, indent=2)}
-
-Classify each article into one of three categories:
-- BREAKING: Urgent, recent developments that should lead the broadcast
-- MAJOR: Important stories that deserve significant coverage  
-- MINOR: Relevant but less critical stories for brief mention
-
-Respond with ONLY a JSON object in this format:
-{{
-  "breaking": [list of article indices],
-  "major": [list of article indices],
-  "minor": [list of article indices]
-}}
-
-Focus on recency, impact, and relevance to "{query}".
-"""
-        
-        messages = [
-            SystemMessage(content="You are a professional news director. Classify news stories by importance for broadcast."),
-            HumanMessage(content=classification_prompt)
-        ]
-        response = await llm.ainvoke(messages)
-        
-        classification_text = response.content.strip()
-        if classification_text.startswith('```json'):
-            classification_text = classification_text.replace('```json', '').replace('```', '').strip()
-        
-        try:
-            classification = json.loads(classification_text)
-            # Build classified articles
-            classified = {"breaking": [], "major": [], "minor": []}
-            for category in ["breaking", "major", "minor"]:
-                indices = classification.get(category, [])
-                for idx in indices:
-                    if 0 <= idx < len(search_results):
-                        classified[category].append(search_results[idx])
+        if agent_type == "comprehensive":
+            from agents.comprehensive_news_agent import ComprehensiveNewsAgent
+            agent = ComprehensiveNewsAgent(content_storage, intelligence_service, graph_service)
+            result = await agent.generate_news_report(query)
             
-            processing_log.append(f"📊 Classification: {len(classified['breaking'])} breaking, {len(classified['major'])} major, {len(classified['minor'])} minor stories")
+        elif agent_type == "linkedin_short":
+            from agents.linkedin_short_form_agent import LinkedInShortFormAgent
+            agent = LinkedInShortFormAgent(intelligence_service)
+            result = await agent.generate_short_post_from_search(query, content_storage, style, days_back)
+            
+        elif agent_type == "linkedin_long":
+            from agents.linkedin_long_form_agent import LinkedInLongFormAgent
+            agent = LinkedInLongFormAgent(intelligence_service)
+            result = await agent.generate_article_from_search(query, content_storage, style=style, days_back=days_back)
+            
+        else:
+            raise HTTPException(status_code=400, detail=f"Unknown agent type: {agent_type}")
         
-        except Exception as e:
-            processing_log.append(f"❌ Classification error: {e}")
-            # Default classification - put all in major
-            classified = {
-                "breaking": [],
-                "major": search_results[:5],
-                "minor": search_results[5:]
-            }
-        
-        # Step 3: Generate comprehensive broadcast report using Claude
-        detailed_articles = []
-        for i, article in enumerate(search_results, 1):
-            detailed_articles.append({
-                'order': i,
-                'title': article.get('title', 'Unknown'),
-                'source_domain': article.get('source', 'Unknown'),
-                'url': article.get('url', ''),
-                'content_summary': (article.get('content', '') or article.get('summary', ''))[:500],
-                'published_date': article.get('published_date', article.get('created_at', 'Unknown'))
-            })
-        
-        report_prompt = f"""
-Create a comprehensive news broadcast analysis report for "{query.upper()}" from {len(detailed_articles)} articles:
-
-DETAILED ARTICLE DATA (in order of relevance):
-{json.dumps(detailed_articles, indent=2)}
-
-STORY CLASSIFICATION:
-- Breaking Stories: {len(classified['breaking'])}
-- Major Stories: {len(classified['major'])}
-- Minor Stories: {len(classified['minor'])}
-
-Generate a structured broadcast-style report with clickable sources:
-
-## 1. EXECUTIVE SUMMARY
-Brief overview of key developments regarding {query}
-
-## 2. LEAD STORY ANALYSIS
-Detailed analysis of the most important development with full context
-
-## 3. ARTICLE-BY-ARTICLE BREAKDOWN (maintain order)
-For each article, include:
-- **[Source Title](URL)** format for clickable links
-- Key insights and developments
-- Relevance to {query}
-- Impact assessment
-
-## 4. CROSS-STORY INSIGHTS
-- Common themes across all sources
-- Timeline of developments
-- Geographic and political implications
-
-## 5. MARKET AND POLITICAL IMPLICATIONS
-- Economic impact analysis
-- Policy implications  
-- Future outlook
-
-IMPORTANT:
-- Use EXACT URLs from the article data for all clickable links
-- Use professional broadcast news tone
-- Focus on factual analysis and context
-- Make every source title clickable using [Title](URL) format
-"""
-        
-        messages = [
-            SystemMessage(content="You are a professional news analyst creating comprehensive broadcast reports."),
-            HumanMessage(content=report_prompt)
-        ]
-        response = await llm.ainvoke(messages)
-        
-        claude_analysis = response.content.strip()
-        processing_log.append(f"✅ Comprehensive Claude analysis generated: {len(claude_analysis)} characters")
-        
-        # Build final report
-        timestamp = datetime.now().strftime("%B %d, %Y at %I:%M %p")
-        total_articles = len(classified["breaking"]) + len(classified["major"]) + len(classified["minor"])
-        
-        broadcast_report = f"""# Comprehensive News Broadcast Analysis Report - {query.upper()}
-*Generated: {timestamp}*
-
-**Query**: {query}  
-**Articles Analyzed**: {total_articles} from multiple sources  
-**Story Classification**: {len(classified['breaking'])} breaking, {len(classified['major'])} major, {len(classified['minor'])} minor  
-
----
-
-{claude_analysis}
-
----
-
-## REFERENCES
-
-"""
-        
-        # Add clickable references
-        for i, article in enumerate(detailed_articles, 1):
-            article_url = article.get('url', '')
-            if article_url:
-                broadcast_report += f"{i}. [{article['title']}]({article_url}) - {article['source_domain']}\n"
-            else:
-                broadcast_report += f"{i}. {article['title']} - {article['source_domain']} (No URL available)\n"
-        
-        broadcast_report += f"""
-*Report generated using comprehensive news analysis including multi-source search, AI-powered story classification, and professional broadcast formatting.*
-"""
-        
-        processing_log.append("🎉 Broadcast report completed!")
-        
+        # Return standardized response
         return {
-            "success": True,
+            "success": result.get("success", False),
+            "agent_type": agent_type,
             "query": query,
-            "report": broadcast_report,
-            "processing_log": processing_log,
-            "statistics": {
-                "total_articles": len(search_results),
-                "sources_analyzed": len(set(article.get('source', 'Unknown') for article in search_results)),
-                "breaking_stories": len(classified["breaking"]),
-                "major_stories": len(classified["major"]),
-                "minor_stories": len(classified["minor"])
-            }
+            "days_back": days_back,
+            "style": style,
+            "result": result
         }
-        
+            
     except Exception as e:
-        logger.error(f"News agent failed: {e}")
-        return {
-            "success": False,
-            "error": str(e),
-            "processing_log": [f"❌ News agent error: {e}"]
-        }
+        logger.error(f"❌ Agent execution failed: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 async def run_daily_crawl_job(direct_urls: Optional[List[str]] = None):
     """Background task that runs the daily crawl job using existing services"""

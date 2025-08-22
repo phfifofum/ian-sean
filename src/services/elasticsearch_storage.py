@@ -294,21 +294,52 @@ class ElasticsearchContentStorage(ContentStorageService):
     
     async def search_articles(self, query: dict) -> List[dict]:
         """
-        Advanced Elasticsearch search replacing SQLite functionality
-        Supports all current search patterns with much better performance
+        Enhanced Elasticsearch search with date filtering, multiple search modes, and advanced options
+        
+        Query Parameters:
+        - q: Search term (required)
+        - limit: Result limit (default: 20)
+        - source: Filter by source domain
+        - days_back: Filter articles from last N days (e.g., 2 for last 2 days)
+        - hours_back: Filter articles from last N hours  
+        - date_from: Start date (YYYY-MM-DD format)
+        - date_to: End date (YYYY-MM-DD format)
+        - search_mode: 'term', 'semantic', 'topics', 'sentiment' (default: 'term')
+        - sort_by: 'relevance', 'date', 'quality' (default: 'relevance')
+        - sentiment_filter: 'positive', 'negative', 'neutral'
+        - topics: Filter by topics (comma-separated)
         """
         await self._ensure_index()
         
         search_term = query.get('q', '').strip()
         limit = query.get('limit', 20)
         source_filter = query.get('source')
+        search_mode = query.get('search_mode', 'term')
+        sort_by = query.get('sort_by', 'relevance')
+        
+        # Date filtering parameters
+        days_back = query.get('days_back')
+        hours_back = query.get('hours_back')
+        date_from = query.get('date_from')
+        date_to = query.get('date_to')
+        
+        # Advanced filtering parameters
+        sentiment_filter = query.get('sentiment_filter')
+        topics_filter = query.get('topics')
         
         if not search_term:
             # Return recent articles when no query
-            return await self._get_recent_articles(limit, source_filter)
+            return await self._get_recent_articles(limit, source_filter, days_back, hours_back, date_from, date_to)
         
-        # Build comprehensive Elasticsearch query
-        es_query = self._build_search_query(search_term, source_filter)
+        # Build comprehensive Elasticsearch query with all filters
+        es_query = self._build_enhanced_search_query(
+            search_term, source_filter, search_mode, 
+            days_back, hours_back, date_from, date_to,
+            sentiment_filter, topics_filter
+        )
+        
+        # Build sort configuration
+        sort_config = self._build_sort_config(sort_by)
         
         try:
             response = await self.es.search(
@@ -316,15 +347,22 @@ class ElasticsearchContentStorage(ContentStorageService):
                 body={
                     "query": es_query,
                     "size": limit,
-                    "sort": [
-                        {"_score": {"order": "desc"}},  # Relevance first
-                        {"created_at": {"order": "desc"}}  # Then recency
-                    ],
+                    "sort": sort_config,
                     "highlight": {
                         "fields": {
                             "title": {},
                             "summary": {},
                             "all_searchable_text": {"fragment_size": 150}
+                        }
+                    },
+                    "aggs": {
+                        "sources": {"terms": {"field": "source", "size": 10}},
+                        "topics": {"terms": {"field": "topics.keyword", "size": 10}},
+                        "date_histogram": {
+                            "date_histogram": {
+                                "field": "created_at",
+                                "calendar_interval": "day"
+                            }
                         }
                     }
                 }
@@ -335,11 +373,14 @@ class ElasticsearchContentStorage(ContentStorageService):
                 article = self._format_search_result(hit)
                 articles.append(article)
             
-            logger.info(f"Elasticsearch search for '{search_term}' found {len(articles)} results")
+            # Add aggregation metadata
+            aggregations = response.get('aggregations', {})
+            
+            logger.info(f"Enhanced search for '{search_term}' (mode: {search_mode}, filters: {self._describe_filters(query)}) found {len(articles)} results")
             return articles
             
         except Exception as e:
-            logger.error(f"Elasticsearch search failed: {e}")
+            logger.error(f"Enhanced Elasticsearch search failed: {e}")
             return []
     
     def _build_search_query(self, search_term: str, source_filter: Optional[str] = None) -> dict:
@@ -401,7 +442,146 @@ class ElasticsearchContentStorage(ContentStorageService):
         
         return query
     
-    async def _get_recent_articles(self, limit: int, source_filter: Optional[str] = None) -> List[dict]:
+    def _build_enhanced_search_query(self, search_term: str, source_filter: Optional[str], search_mode: str,
+                                   days_back: Optional[int], hours_back: Optional[int], 
+                                   date_from: Optional[str], date_to: Optional[str],
+                                   sentiment_filter: Optional[str], topics_filter: Optional[str]) -> dict:
+        """Build comprehensive Elasticsearch query with all filters"""
+        from datetime import datetime, timedelta
+        
+        # Base query based on search mode
+        if search_mode == 'term':
+            base_query = {
+                "multi_match": {
+                    "query": search_term,
+                    "fields": [
+                        "title^3",      # Title most important
+                        "summary^2",    # Summary second
+                        "all_searchable_text^1",  # Full content baseline
+                        "topics^1.5",   # Topics important
+                        "source^0.5"    # Source less important
+                    ],
+                    "type": "best_fields",
+                    "fuzziness": "AUTO",
+                    "operator": "or"
+                }
+            }
+        elif search_mode == 'semantic':
+            base_query = {
+                "multi_match": {
+                    "query": search_term,
+                    "fields": ["summary^2", "all_searchable_text"],
+                    "type": "phrase",
+                    "slop": 2
+                }
+            }
+        elif search_mode == 'topics':
+            base_query = {
+                "match": {
+                    "topics": {
+                        "query": search_term,
+                        "operator": "or"
+                    }
+                }
+            }
+        elif search_mode == 'sentiment':
+            # Search in sentiment-related content
+            base_query = {
+                "multi_match": {
+                    "query": search_term,
+                    "fields": ["bias_indicators", "summary", "title"]
+                }
+            }
+        else:
+            base_query = {"match_all": {}}
+        
+        # Build filters
+        filters = []
+        
+        # Source filter
+        if source_filter:
+            filters.append({"term": {"source": source_filter}})
+        
+        # Date filters
+        date_range = {}
+        if days_back:
+            from_date = datetime.now() - timedelta(days=int(days_back))
+            date_range["gte"] = from_date.isoformat()
+        elif hours_back:
+            from_date = datetime.now() - timedelta(hours=int(hours_back))
+            date_range["gte"] = from_date.isoformat()
+        elif date_from:
+            date_range["gte"] = f"{date_from}T00:00:00"
+        if date_to:
+            date_range["lte"] = f"{date_to}T23:59:59"
+        
+        if date_range:
+            filters.append({"range": {"created_at": date_range}})
+        
+        # Sentiment filter
+        if sentiment_filter:
+            if sentiment_filter == 'positive':
+                filters.append({"range": {"sentiment": {"gte": 0.1}}})
+            elif sentiment_filter == 'negative':
+                filters.append({"range": {"sentiment": {"lte": -0.1}}})
+            elif sentiment_filter == 'neutral':
+                filters.append({"range": {"sentiment": {"gte": -0.1, "lte": 0.1}}})
+        
+        # Topics filter
+        if topics_filter:
+            topic_list = [topic.strip() for topic in topics_filter.split(',')]
+            filters.append({"terms": {"topics.keyword": topic_list}})
+        
+        # Combine query and filters
+        if filters:
+            return {
+                "bool": {
+                    "must": [base_query],
+                    "filter": filters
+                }
+            }
+        else:
+            return base_query
+    
+    def _build_sort_config(self, sort_by: str) -> List[dict]:
+        """Build sort configuration based on sort_by parameter"""
+        if sort_by == 'date':
+            return [{"created_at": {"order": "desc"}}]
+        elif sort_by == 'quality':
+            return [
+                {"content_quality": {"order": "desc"}},
+                {"_score": {"order": "desc"}},
+                {"created_at": {"order": "desc"}}
+            ]
+        else:  # relevance (default)
+            return [
+                {"_score": {"order": "desc"}},
+                {"created_at": {"order": "desc"}}
+            ]
+    
+    def _describe_filters(self, query: dict) -> str:
+        """Create human-readable description of applied filters"""
+        filters = []
+        
+        if query.get('source'):
+            filters.append(f"source:{query['source']}")
+        if query.get('days_back'):
+            filters.append(f"last_{query['days_back']}_days")
+        if query.get('hours_back'):
+            filters.append(f"last_{query['hours_back']}_hours")
+        if query.get('date_from') or query.get('date_to'):
+            date_range = f"{query.get('date_from', 'start')}_to_{query.get('date_to', 'now')}"
+            filters.append(f"dates:{date_range}")
+        if query.get('sentiment_filter'):
+            filters.append(f"sentiment:{query['sentiment_filter']}")
+        if query.get('topics'):
+            filters.append(f"topics:{query['topics']}")
+        
+        return ', '.join(filters) if filters else 'none'
+
+    async def _get_recent_articles(self, limit: int, source_filter: Optional[str] = None, 
+                                 days_back: Optional[int] = None, hours_back: Optional[int] = None,
+                                 date_from: Optional[str] = None, date_to: Optional[str] = None) -> List[dict]:
         """Get recent articles when no search query provided"""
         
         query = {"match_all": {}}

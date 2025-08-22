@@ -50,7 +50,7 @@ const DatabaseViewer = () => {
     setIsLoading(true);
     setError(null);
     try {
-      const response = await axios.get('/api/neo4j-graph-test');
+      const response = await axios.get('/api/neo4j-graph');
       setGraphData(response.data);
     } catch (error) {
       console.error('Failed to load graph data:', error);
@@ -86,9 +86,9 @@ const DatabaseViewer = () => {
   return (
     <div className="app-container">
       <div className="header">
-        <h1>🗃️ Database Viewer Dashboard</h1>
-        <p className="header-text">Intelligent search across processed article database and graph relationships</p>
-        <p className="header-text">✨ Enhanced with PDF processing, image analysis, and stealth mode</p>
+        <h1>🤖 Bullion Agents Dashboard</h1>
+        <p className="header-text">Intelligent AI agents for comprehensive news analysis and LinkedIn content creation</p>
+        <p className="header-text">✨ Enhanced with multi-source search, Graph RAG, and professional content generation</p>
       </div>
       
       
@@ -98,7 +98,7 @@ const DatabaseViewer = () => {
             className={`tab-button ${activeTab === 'newsagent' ? 'active' : ''}`}
             onClick={() => setActiveTab('newsagent')}
           >
-            📰 News Agent
+            🤖 AI Agents
           </button>
           <button 
             className={`tab-button ${activeTab === 'sqlite' ? 'active' : ''}`}
