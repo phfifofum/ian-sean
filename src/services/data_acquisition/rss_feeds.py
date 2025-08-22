@@ -127,6 +127,11 @@ class RSSFeedProcessor:
                     title = article_data.get('title', 'No title')[:50]
                     logger.info(f"   📰 {i}/{len(unique_articles)}: {title}...")
                     
+                    # Check if URL already exists in database to avoid reprocessing
+                    if await self.storage.url_exists(url):
+                        logger.info(f"   ⏭️  Skipping existing URL in database: {title}...")
+                        continue
+                    
                     # Extract full content from article URL
                     full_content = await self._extract_full_article(url)
                     

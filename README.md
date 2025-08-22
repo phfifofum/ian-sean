@@ -41,14 +41,14 @@ A comprehensive **LLM-first news intelligence system** built with **Claude Sonne
                     │              │                            │
                     ▼              ▼                            ▼
 ┌─────────────────────────────────────────────────────────────────────────────────────┐
-│                          🔍 INTELLIGENT SEARCH                                      │
+│                          🔍 UNIFIED SEARCH ARCHITECTURE                             │
 ├──────────────────────┬──────────────────────┬─────────────────────────────────────┤
-│   Multi-Method Search│   LangGraph Agent    │      Claude Reports                 │
+│   Dual-Tier Search  │   LangGraph Agent    │      Claude Reports                 │
 │   ──────────────────  │   ────────────────   │    ──────────────────────           │
-│   • SQLite FTS       │   • Broadcast-style  │    • Clickable URLs                 │
-│   • Graph RAG        │     reports          │    • Comprehensive analysis         │
+│   • Elasticsearch   │   • Broadcast-style  │    • Clickable URLs                 │
+│   • Neo4j Graph RAG │     reports          │    • Comprehensive analysis         │
 │   • LLM interpret    │   • Story classify   │    • Executive summaries            │
-│   • Raw DB + Files   │   • Market insights  │    • Multimedia transcripts         │
+│   • Unified utilities│   • Market insights  │    • Multimedia transcripts         │
 └──────────────────────┴──────────────────────┴─────────────────────────────────────┘
 ```
 
@@ -146,7 +146,38 @@ LocalIntelligenceService() # Claude Sonnet 4 wrapper with structured output
 - **Service abstractions** ready for cloud scaling (SQLite → PostgreSQL)
 - **Fast local development** with full functionality
 - **Metadata storage** in SQLite with full content in JSON files
-- **Search capabilities** with SQLite FTS (Full-Text Search) and Graph RAG integration
+- **Unified search architecture** with dedicated search utilities
+
+### 🔍 **Search Architecture** (`/src/utils/`)
+
+#### 🔎 **`elasticsearch_search.py`** - Elasticsearch Search Utility
+**Purpose**: Dedicated Elasticsearch search operations
+```python
+# Key Features:
+ElasticsearchSearch()     # Clean Elasticsearch interface
+search_articles()         # Comprehensive article search
+get_article_stats()       # Database statistics
+```
+
+#### 🕸️ **`neo4j_search.py`** - Graph RAG Search Utility  
+**Purpose**: Neo4j Graph RAG discovery operations
+```python
+# Graph Discovery:
+Neo4jGraphSearch()        # Graph relationship search
+graph_discover_articles() # Multi-strategy discovery
+```
+
+#### 🔄 **`elastic_and_neo_search.py`** - Unified Search Orchestrator
+**Purpose**: Orchestrates both Elasticsearch and Neo4j search for comprehensive results
+```python
+# Unified Search:
+db_search()              # Combined search across both databases
+```
+**Unified Search Features**:
+- **Pass-through architecture**: API routes orchestrate utility calls only
+- **Dual-database search**: Elasticsearch primary + Neo4j Graph RAG augmentation  
+- **Intelligent deduplication**: Merges results from both search systems
+- **Agent optimization**: Centralized SearchUtil pattern for all agents
 
 #### 🧠 **`intelligence.py`** - LLM Intelligence Engine  
 **Purpose**: Claude Sonnet 4 integration with structured output schemas
@@ -283,17 +314,31 @@ GET  /sources             # List configured sources
 POST /sources/refresh     # Refresh source data
 GET  /sources/{domain}    # Get specific source info
 
+# Unified Search System
+GET  /api/search          # Unified search across Elasticsearch + Neo4j
+GET  /api/elasticsearch-articles # Direct Elasticsearch access
+GET  /api/graph-stats     # Neo4j graph statistics
+
 # Content Processing
 POST /articles/process    # Process new content
 GET  /articles           # List processed articles
 GET  /articles/{id}      # Get specific article
-GET  /articles/search    # Search articles
 
-# Intelligence & Analytics
-POST /analyze/content     # Analyze raw content
-GET  /analytics/trends    # Trending topics
-GET  /analytics/sources   # Source authority scores
+# Agent System
+POST /agent/query         # LangGraph agent reports with comprehensive analysis
+GET  /agent/linkedin-short # LinkedIn short-form content generation
+GET  /agent/linkedin-long  # LinkedIn long-form content generation
+
+# Development & Monitoring
+POST /dev/ingest-sample   # Development ingestion testing
+GET  /monitor/metal-daily # Metal Daily redirect monitoring
 ```
+
+#### **Unified Search Architecture**:
+- **Pass-through design**: API routes only orchestrate calls to utilities
+- **Centralized search logic**: All functionality in `/src/utils/` directory
+- **Dual-tier search**: Elasticsearch primary + Neo4j Graph RAG augmentation
+- **Agent integration**: All agents use the same unified search utilities
 
 ## 🎯 Key System Features
 
@@ -421,7 +466,8 @@ LOG_LEVEL=INFO                               # Logging verbosity
 
 # Database Configuration
 NEO4J_URI=bolt://localhost:7687              # Neo4j Graph RAG connection
-NEO4J_AUTH=neo4j:devpassword                # Neo4j authentication
+NEO4J_USER=neo4j                            # Neo4j username
+NEO4J_PASSWORD=devpassword                   # Neo4j password
 REDIS_URL=redis://localhost:6379            # Redis cache (optional)
 
 # Acquisition Limits (TEST_MODE=true)

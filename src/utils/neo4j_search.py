@@ -42,7 +42,8 @@ class Neo4jGraphSearch:
             strategies = [
                 self._entity_based_discovery,
                 self._topic_based_discovery,
-                self._source_based_discovery
+                self._source_based_discovery,
+                self._relationship_based_discovery  # New: Find related articles through shared entities
             ]
             
             for strategy in strategies:
@@ -75,17 +76,17 @@ class Neo4jGraphSearch:
         """Discover articles through entity relationships"""
         query_cypher = """
         MATCH (e:Entity)
-        WHERE toLower(e.name) CONTAINS toLower($query)
-        MATCH (e)-[:MENTIONED_IN]->(a:Article)
+        WHERE toLower(e.name) CONTAINS toLower($search_term)
+        MATCH (a:Article)-[:MENTIONS]->(e:Entity)
         RETURN a.id as id, a.title as title, a.url as url, a.source as source,
                a.published_date as published_date, a.summary as summary,
                a.sentiment as sentiment, a.quality_score as quality_score,
                "entity_match" as discovery_method, e.name as anchor_entity
-        LIMIT $limit
+        LIMIT $result_limit
         """
         
         async with self.driver.session() as session:
-            result = await session.run(query_cypher, query=query, limit=limit)
+            result = await session.run(query_cypher, search_term=query, result_limit=limit)
             articles = []
             async for record in result:
                 article = self._format_graph_result(record, "Entity Match")
@@ -96,17 +97,17 @@ class Neo4jGraphSearch:
         """Discover articles through topic relationships"""
         query_cypher = """
         MATCH (t:Topic)
-        WHERE toLower(t.name) CONTAINS toLower($query)
-        MATCH (t)-[:COVERS]->(a:Article)
+        WHERE toLower(t.name) CONTAINS toLower($search_term)
+        MATCH (a:Article)-[:COVERS]->(t:Topic)
         RETURN a.id as id, a.title as title, a.url as url, a.source as source,
                a.published_date as published_date, a.summary as summary,
                a.sentiment as sentiment, a.quality_score as quality_score,
                "topic_match" as discovery_method, t.name as anchor_topic
-        LIMIT $limit
+        LIMIT $result_limit
         """
         
         async with self.driver.session() as session:
-            result = await session.run(query_cypher, query=query, limit=limit)
+            result = await session.run(query_cypher, search_term=query, result_limit=limit)
             articles = []
             async for record in result:
                 article = self._format_graph_result(record, "Topic Match")
@@ -117,20 +118,60 @@ class Neo4jGraphSearch:
         """Discover articles from relevant sources"""
         query_cypher = """
         MATCH (s:Source)
-        WHERE toLower(s.domain) CONTAINS toLower($query) OR toLower(s.name) CONTAINS toLower($query)
-        MATCH (s)-[:PUBLISHED]->(a:Article)
+        WHERE toLower(s.domain) CONTAINS toLower($search_term) OR toLower(s.name) CONTAINS toLower($search_term)
+        MATCH (a:Article)-[:PUBLISHED_BY]->(s:Source)
         RETURN a.id as id, a.title as title, a.url as url, a.source as source,
                a.published_date as published_date, a.summary as summary,
                a.sentiment as sentiment, a.quality_score as quality_score,
                "source_match" as discovery_method, s.domain as anchor_source
-        LIMIT $limit
+        LIMIT $result_limit
         """
         
         async with self.driver.session() as session:
-            result = await session.run(query_cypher, query=query, limit=limit)
+            result = await session.run(query_cypher, search_term=query, result_limit=limit)
             articles = []
             async for record in result:
                 article = self._format_graph_result(record, "Source Match")
+                articles.append(article)
+            return articles
+    
+    async def _relationship_based_discovery(self, query: str, limit: int) -> List[Dict]:
+        """Discover related articles through shared entity/topic relationships (2-hop discovery)"""
+        query_cypher = """
+        // First find articles that directly match the query
+        MATCH (e:Entity)
+        WHERE toLower(e.name) CONTAINS toLower($search_term)
+        MATCH (primary:Article)-[:MENTIONS]->(e:Entity)
+        
+        // Then find other articles that share entities with those primary articles
+        MATCH (primary)-[:MENTIONS]->(shared:Entity)<-[:MENTIONS]-(related:Article)
+        WHERE related.id <> primary.id  // Exclude the original articles
+        AND NOT toLower(related.title) CONTAINS toLower($search_term)  // Exclude direct matches
+        
+        // Count shared entities to rank by relationship strength
+        WITH related, count(DISTINCT shared) as shared_entity_count, 
+             collect(DISTINCT shared.name)[0..3] as sample_shared_entities
+        WHERE shared_entity_count >= 2  // Only articles with multiple shared entities
+        
+        RETURN related.id as id, related.title as title, related.url as url, 
+               related.source as source, related.published_date as published_date,
+               related.summary as summary, related.sentiment as sentiment, 
+               related.quality_score as quality_score,
+               "relationship_discovery" as discovery_method,
+               shared_entity_count as relationship_strength,
+               sample_shared_entities as shared_entities
+        ORDER BY shared_entity_count DESC
+        LIMIT $result_limit
+        """
+        
+        async with self.driver.session() as session:
+            result = await session.run(query_cypher, search_term=query, result_limit=limit)
+            articles = []
+            async for record in result:
+                article = self._format_graph_result(record, "Related Articles")
+                # Add relationship metadata
+                article["relationship_strength"] = record.get("relationship_strength", 0)
+                article["shared_entities"] = record.get("shared_entities", [])
                 articles.append(article)
             return articles
     

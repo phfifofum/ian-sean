@@ -260,6 +260,8 @@ class EnhancedGraphRAGService:
         
         logger.info(f"=== GRAPH RAG STORAGE ===")
         logger.info(f"Article: {article.get('title', 'No title')[:100]}...")
+        logger.info(f"DEBUG: Analysis keys: {list(analysis.keys())}")
+        logger.info(f"DEBUG: Analysis structure: {json.dumps(analysis, indent=2)[:500]}...")
         
         # STEP 1: Generate embeddings for article storage (only if vectors enabled for storage)
         comprehensive_content = self._build_comprehensive_content(article, analysis)
@@ -341,12 +343,19 @@ class EnhancedGraphRAGService:
                 if analysis.get('people') or analysis.get('organizations') or analysis.get('locations'):
                     # ContentAnalysis schema
                     entities = analysis.get('people', []) + analysis.get('organizations', []) + analysis.get('locations', [])
+                    logger.info(f"DEBUG: Using ContentAnalysis schema - People: {len(analysis.get('people', []))}, Orgs: {len(analysis.get('organizations', []))}, Locations: {len(analysis.get('locations', []))}")
                 elif analysis.get('key_entities'):
                     # ArticleExtraction schema - use key_entities as generic entities
                     entities = analysis.get('key_entities', [])
+                    logger.info(f"DEBUG: Using ArticleExtraction schema - Key entities: {len(entities)}")
                 else:
                     # Fallback to empty
                     entities = []
+                    logger.warning("DEBUG: No entities found in analysis - check LLM output format")
+                
+                logger.info(f"DEBUG: Total entities to process: {len(entities)}")
+                if entities:
+                    logger.info(f"DEBUG: Sample entities: {entities[:3]}")
                 
                 for i, entity in enumerate(entities):
                     if isinstance(entity, str):
@@ -392,12 +401,19 @@ class EnhancedGraphRAGService:
                 if analysis.get('topics'):
                     # ContentAnalysis schema
                     topics = analysis.get('topics', [])
+                    logger.info(f"DEBUG: Using ContentAnalysis schema - Topics: {len(topics)}")
                 elif analysis.get('main_topics'):
                     # ArticleExtraction schema
                     topics = analysis.get('main_topics', [])
+                    logger.info(f"DEBUG: Using ArticleExtraction schema - Main topics: {len(topics)}")
                 else:
                     # Fallback to empty
                     topics = []
+                    logger.warning("DEBUG: No topics found in analysis - check LLM output format")
+                
+                logger.info(f"DEBUG: Total topics to process: {len(topics)}")
+                if topics:
+                    logger.info(f"DEBUG: Sample topics: {topics[:3]}")
                 
                 for topic in topics:
                     topic_name = topic if isinstance(topic, str) else topic.get('name', str(topic))

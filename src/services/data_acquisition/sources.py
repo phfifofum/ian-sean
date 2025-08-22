@@ -12,7 +12,6 @@ class DataAcquisitionSources:
             "domain": "bbc.com", 
             "name": "BBC News",
             "rss_feeds": [
-                "https://feeds.bbci.co.uk/news/world/rss.xml",
                 "https://feeds.bbci.co.uk/news/business/rss.xml"
             ],
             "category": "mainstream_news",

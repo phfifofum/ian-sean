@@ -2,8 +2,25 @@
 
 # Daily News Crawl Job Wrapper Script
 # Simple wrapper for running the daily crawl job with proper environment setup
+# Usage: ./run_daily_job.sh [--clear]
+# Default behavior: preserve existing data (incremental crawl)
+# Use --clear flag to start fresh
 
 set -e
+
+# Parse command line arguments
+CLEAR_DB="false"  # Default: preserve existing data
+for arg in "$@"; do
+    case $arg in
+        --clear)
+            CLEAR_DB="true"
+            shift
+            ;;
+        *)
+            # Unknown option
+            ;;
+    esac
+done
 
 # Get script directory
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -134,12 +151,16 @@ else
     exit 1
 fi
 
-# Clear databases before starting fresh crawl
-print_status "info" "Clearing databases for fresh crawl..."
-if curl -X DELETE http://localhost:8000/dev/clear-databases > /dev/null 2>&1; then
-    print_status "success" "Databases cleared"
+# Conditionally clear databases based on command line argument
+if [ "$CLEAR_DB" = "true" ]; then
+    print_status "info" "Clearing databases for fresh crawl..."
+    if curl -X DELETE http://localhost:8000/dev/clear-databases > /dev/null 2>&1; then
+        print_status "success" "Databases cleared"
+    else
+        print_status "warning" "Database clearing failed (may not exist yet)"
+    fi
 else
-    print_status "warning" "Database clearing failed (may not exist yet)"
+    print_status "info" "Preserving existing database content for incremental crawl..."
 fi
 
 print_status "info" "Environment configured, starting crawl job..."
@@ -149,10 +170,36 @@ mkdir -p "$SCRIPT_DIR/logs"
 
 # Run the daily crawl job using the FastAPI endpoint (synchronous)
 print_status "info" "Running daily crawl via API (with full logs)..."
-if curl -X POST http://localhost:8000/crawl/daily; then
+
+# Create timestamped log file
+TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
+LOG_FILE="$SCRIPT_DIR/logs/daily_crawl_$TIMESTAMP.log"
+
+print_status "info" "Full logs will be saved to: $LOG_FILE"
+
+# Run crawl with comprehensive logging
+if curl -v -X POST http://localhost:8000/crawl/daily 2>&1 | tee "$LOG_FILE"; then
     print_status "success" "Daily crawl job completed successfully"
+    
+    # Show summary from logs
+    print_status "info" "Crawl Summary:"
+    echo "=== Articles Processed ==="
+    grep -E "(Storing article|✅ Stored article)" "$LOG_FILE" | tail -10
+    echo "=== Neo4j Storage ==="
+    grep -E "(GRAPH RAG STORAGE|Relations:|entities|topics)" "$LOG_FILE" | tail -10
+    echo "=== Any Errors ==="
+    grep -i "error\|failed\|exception" "$LOG_FILE" | tail -5
+    
 else
     print_status "error" "Daily crawl job failed"
+    print_status "error" "Check logs at: $LOG_FILE"
+    
+    # Show recent errors
+    if [ -f "$LOG_FILE" ]; then
+        echo "=== Recent Errors ==="
+        grep -i "error\|failed\|exception" "$LOG_FILE" | tail -10
+    fi
+    
     kill $SERVER_PID 2>/dev/null || true
     exit 1
 fi

@@ -20,10 +20,19 @@ This is a **comprehensive LLM-first news intelligence system** built with FastAP
 - **Channel 2**: Website Monitoring with direct URL extraction and stealth mode capabilities
 - **Channel 3**: Metal Daily Processor with JavaScript redirect resolution for precious metals aggregation
 
+### Unified Search Architecture
+- **Dedicated Search Utilities**: `/src/utils/elasticsearch_search.py` and `/src/utils/neo4j_search.py`
+- **Unified Search Orchestrator**: `/src/utils/elastic_and_neo_search.py` combines both systems
+- **Pass-Through API Design**: FastAPI routes only orchestrate calls to utilities
+- **Agent Integration**: All agents use centralized SearchUtil pattern
+- **Dual-Tier Search**: Elasticsearch primary + Neo4j Graph RAG augmentation
+
 ### Multi-Layer Storage Systems
 - **Local Development**: SQLite + JSON File System for rapid development and full content storage
 - **Enhanced Graph RAG**: Neo4j with symbolic relationships (vectors disabled for cost optimization)
+- **Environment-Based Configuration**: Neo4j credentials centralized in .env file
 - **Service Abstractions**: Production-ready interfaces for scaling (SQLite → PostgreSQL, File System → S3)
+- **Database Synchronization**: Automated sync between Elasticsearch and Neo4j with UUID tracking
 - **Multi-Modal Storage**: Images, videos, and charts stored with AI analysis
 
 ### LangGraph News Agent System
@@ -153,12 +162,17 @@ This is a **comprehensive LLM-first news intelligence system** built with FastAP
 │                                                                             │
 │  User Query → Claude Query Interpretation → Hybrid Search:                 │
 │                                                                             │
-│  ┌─ Local SQLite Search          ┌─ Neo4j Graph Traversal                   │
+│  ┌─ Elasticsearch Search         ┌─ Neo4j Graph Traversal                   │
 │  │  ├─ Title/content matching    │  ├─ Entity-based discovery               │
 │  │  ├─ Source filtering          │  ├─ Topic relationship mapping           │
 │  │  └─ Time range queries        │  ├─ Article similarity chains            │
 │  │                               │  └─ Trending topic analysis              │
 │  └─ Results merging ─────────────┴─ Enhanced with graph insights            │
+│                                                                             │
+│  🔗 UNIFIED SEARCH UTILITIES:                                               │
+│  • elasticsearch_search.py - Dedicated Elasticsearch operations            │
+│  • neo4j_search.py - Graph RAG relationship discovery                      │
+│  • elastic_and_neo_search.py - Orchestrates both for comprehensive results │
 │                                                                             │
 │  Final Results:                                                             │
 │  ├─ Ranked article matches with relevance scores                           │
@@ -464,13 +478,16 @@ Remember: This is a **comprehensive LLM-first news intelligence system** that:
 
 1. **Completely replaces traditional NLP** with Claude Sonnet 4 for ALL text processing
 2. **Implements triple ingestion channels** (RSS feeds, website crawling, Metal Daily redirects)  
-3. **Provides multi-method search system** with Graph RAG, SQLite FTS, LLM interpretation, raw database, and file system search
-4. **Features LangGraph news broadcast agent** with professional story classification and comprehensive reporting
-5. **Includes multimedia processing** with Claude Vision for images and Whisper for video transcription
-6. **Uses cost-optimized Graph RAG** with symbolic relationships (vectors disabled by default)
-7. **Provides complete test suite** with separate acquisition and search/agent testing (test_acquisition_only.py, test_search_and_agent.py)
-8. **Ready for production scaling** with service abstractions, modern UV package management, and FastAPI architecture
-9. **Features comprehensive content cleaning** with site-specific rules and quality assessment
-10. **Supports stealth mode processing** with Playwright anti-bot protection for restricted content access
+3. **Features unified search architecture** with dedicated utilities for Elasticsearch and Neo4j Graph RAG
+4. **Uses pass-through API design** where FastAPI routes only orchestrate calls to utilities
+5. **Features LangGraph news broadcast agent** with professional story classification and comprehensive reporting
+6. **Includes multimedia processing** with Claude Vision for images and Whisper for video transcription
+7. **Uses cost-optimized Graph RAG** with symbolic relationships (vectors disabled by default)
+8. **Provides environment-based configuration** with Neo4j credentials centralized in .env file
+9. **Includes database synchronization** with automated sync between Elasticsearch and Neo4j using UUID tracking
+10. **Provides complete test suite** with separate acquisition and search/agent testing (test_acquisition_only.py, test_search_and_agent.py)
+11. **Ready for production scaling** with service abstractions, modern UV package management, and FastAPI architecture
+12. **Features comprehensive content cleaning** with site-specific rules and quality assessment
+13. **Supports stealth mode processing** with Playwright anti-bot protection for restricted content access
 
-The system is designed as a **professional news intelligence platform** that can understand, analyze, and synthesize financial news from multiple sources into actionable insights with clickable references and comprehensive multimedia analysis.
+The system is designed as a **professional news intelligence platform** that can understand, analyze, and synthesize financial news from multiple sources into actionable insights with clickable references, comprehensive multimedia analysis, and a unified search architecture that combines the best of both traditional search and Graph RAG capabilities.

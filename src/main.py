@@ -21,6 +21,7 @@ from dotenv import load_dotenv
 # LangGraph News Agent imports
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import SystemMessage, HumanMessage
+from utils.database_sync import sync_specific_articles
 import json
 
 # Load environment variables
@@ -184,10 +185,10 @@ async def api_search(
     """
     try:
         # Use the existing unified search utility
-        from utils.elastic_and_neo_search import SearchUtil
+        from utils.elastic_and_neo_search import ElasticAndNeoSearch
         
         # Pass-through to utils with minimal orchestration
-        search_util = SearchUtil(content_storage, intelligence_service, graph_service)
+        search_util = ElasticAndNeoSearch(content_storage, intelligence_service, graph_service)
         search_result = await search_util.db_search(
             query=q,
             agent_type="api",
@@ -487,15 +488,92 @@ async def run_agent(
         logger.error(f"❌ Agent execution failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.get("/api/prompt-suggestions")
+async def get_prompt_suggestions(max_suggestions: int = 6):
+    """Get dynamic prompt suggestions based on latest articles from all channels"""
+    try:
+        logger.info("🎯 Generating dynamic prompt suggestions...")
+        
+        from agents.prompt_suggestion_agent import PromptSuggestionAgent
+        
+        agent = PromptSuggestionAgent(intelligence_service=intelligence_service)
+        suggestions = await agent.generate_prompt_suggestions(max_suggestions=max_suggestions)
+        
+        # Convert to dict format for JSON response
+        suggestions_data = [
+            {
+                "prompt": s.prompt,
+                "category": s.category,
+                "relevance_score": s.relevance_score,
+                "source_channel": s.source_channel,
+                "article_count": s.article_count
+            }
+            for s in suggestions
+        ]
+        
+        return {
+            "success": True,
+            "suggestions": suggestions_data,
+            "count": len(suggestions_data),
+            "generated_at": datetime.now().isoformat()
+        }
+        
+    except Exception as e:
+        logger.error(f"❌ Error getting prompt suggestions: {e}")
+        return {
+            "success": False,
+            "error": str(e),
+            "suggestions": [],
+            "count": 0
+        }
+
+@app.post("/dev/test-sync")
+async def test_sync():
+    """Test the database sync function directly"""
+    try:
+        logger.info("🧪 Testing database sync function directly")
+        
+        # First get all article IDs from Elasticsearch
+        from utils.elasticsearch_search import ElasticsearchSearch
+        es_search = ElasticsearchSearch()
+        try:
+            articles = await es_search.search_articles({"q": "", "limit": 100})
+            article_ids = [article.get('id') for article in articles if article.get('id')]
+            logger.info(f"🔍 Found {len(article_ids)} articles in Elasticsearch to sync")
+            
+            if not article_ids:
+                return {"status": "no_articles", "message": "No articles found in Elasticsearch to sync"}
+            
+            # Now test the sync function
+            logger.info(f"🔄 Testing sync of {len(article_ids)} articles to Neo4j")
+            sync_result = await sync_specific_articles(article_ids)
+            logger.info(f"✅ Test sync result: {sync_result}")
+            
+            return {
+                "status": "sync_tested", 
+                "elasticsearch_articles": len(article_ids),
+                "sync_result": sync_result
+            }
+            
+        finally:
+            await es_search.close()
+            
+    except Exception as e:
+        logger.error(f"❌ Test sync failed: {e}")
+        return {"status": "sync_failed", "error": str(e)}
+
 async def run_daily_crawl_job(direct_urls: Optional[List[str]] = None):
     """Background task that runs the daily crawl job using existing services"""
     
     try:
-        logger.info(f"Starting daily crawl job with {len(direct_urls) if direct_urls else 0} additional URLs")
+        logger.info(f"🚀 Starting daily crawl job with {len(direct_urls) if direct_urls else 0} additional URLs")
         
-        # Use the already initialized services from the main app
+        # Use the existing services from the main app
         from services.data_acquisition.master import DataAcquisitionMaster
         from services.data_acquisition.sources import DataAcquisitionSources
+        
+        # Track processed articles for Neo4j sync
+        all_processed_ids = []
         
         # Initialize data acquisition with existing services
         async with DataAcquisitionMaster(
@@ -506,52 +584,45 @@ async def run_daily_crawl_job(direct_urls: Optional[List[str]] = None):
             # Get source configurations
             sources = DataAcquisitionSources.get_sources()
             
-            # Process BBC RSS feeds
+            # Process BBC RSS feeds (limit 3 per feed)
             bbc_articles = 0
             for source in sources:
                 if source["domain"] == "bbc.com":
                     logger.info("📺 Processing BBC News...")
                     article_ids = await data_acquisition.process_rss_source(source)
                     bbc_articles += len(article_ids)
-                    
-                    # Store in Neo4j if available
-                    if graph_service:
-                        for article_id in article_ids:
-                            try:
-                                article = await content_storage.get_article(article_id)
-                                if article and article.get('llm_analysis'):
-                                    await graph_service.store_article_with_enhanced_relationships(
-                                        article, article.get('llm_analysis', {})
-                                    )
-                            except Exception as e:
-                                logger.warning(f"Failed to store article {article_id} in Neo4j: {e}")
+                    all_processed_ids.extend(article_ids)
+                    logger.info(f"✅ BBC: {len(article_ids)} articles processed")
             
-            # Process Metal Daily
+            # Process Metal Daily (limit 3 articles)
             metal_articles = 0
             for source in sources:
                 if source["domain"] == "metalsdaily.com":
                     logger.info("🥇 Processing Metal Daily...")
                     article_ids = await data_acquisition.process_metal_daily_source(source)
                     metal_articles += len(article_ids)
-                    
-                    # Store in Neo4j if available  
-                    if graph_service:
-                        for article_id in article_ids:
-                            try:
-                                article = await content_storage.get_article(article_id)
-                                if article and article.get('llm_analysis'):
-                                    await graph_service.store_article_with_enhanced_relationships(
-                                        article, article.get('llm_analysis', {})
-                                    )
-                            except Exception as e:
-                                logger.warning(f"Failed to store article {article_id} in Neo4j: {e}")
+                    all_processed_ids.extend(article_ids)
+                    logger.info(f"✅ Metal Daily: {len(article_ids)} articles processed")
             
             total_articles = bbc_articles + metal_articles
-            logger.info(f"✅ Daily crawl completed: {total_articles} total articles")
-            logger.info(f"📊 Results: BBC: {bbc_articles}, Metal Daily: {metal_articles}")
+            logger.info(f"📊 Total articles in Elasticsearch: {total_articles}")
+        
+        # Now sync all processed articles to Neo4j using the sync service
+        if all_processed_ids:
+            logger.info(f"🔄 Syncing {len(all_processed_ids)} articles to Neo4j...")
+            sync_result = await sync_specific_articles(all_processed_ids)
+            logger.info(f"✅ Neo4j sync: {sync_result.get('synced_count', 0)}/{len(all_processed_ids)} articles")
+            
+            if sync_result.get('failed_count', 0) > 0:
+                logger.warning(f"⚠️ Neo4j sync failed for {sync_result['failed_count']} articles")
+        else:
+            logger.warning("⚠️ No articles to sync to Neo4j")
+        
+        logger.info(f"✅ Daily crawl completed: {total_articles} articles processed and synced")
         
     except Exception as e:
         logger.error(f"Daily crawl job failed: {e}")
+        raise
 
 if __name__ == "__main__":
     # Configure logging

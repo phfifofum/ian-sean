@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 
 const NewsAgent = () => {
@@ -9,9 +9,12 @@ const NewsAgent = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
+  const [dynamicPrompts, setDynamicPrompts] = useState([]);
+  const [isLoadingPrompts, setIsLoadingPrompts] = useState(false);
+  const [lastPromptUpdate, setLastPromptUpdate] = useState(null);
 
-  // Example prompts for different agent types
-  const examplePrompts = {
+  // Fallback prompts for different agent types (used when dynamic prompts fail)
+  const fallbackPrompts = {
     comprehensive: [
       'Gold prices in the last 2 days',
       'Federal Reserve policy changes this week',
@@ -33,6 +36,53 @@ const NewsAgent = () => {
       'ESG investing trends in commodities sector',
       'Geopolitical tensions affecting gold prices'
     ]
+  };
+
+  // Don't load dynamic prompts automatically - only when refresh button is clicked
+
+  const loadDynamicPrompts = async () => {
+    setIsLoadingPrompts(true);
+    try {
+      const response = await axios.get('/api/prompt-suggestions', {
+        params: { max_suggestions: 6 }
+      });
+      
+      if (response.data.success && response.data.suggestions) {
+        setDynamicPrompts(response.data.suggestions);
+        setLastPromptUpdate(new Date(response.data.generated_at));
+        setError(null);
+      } else {
+        console.warn('Failed to load dynamic prompts, using fallbacks');
+        setDynamicPrompts([]);
+      }
+    } catch (error) {
+      console.error('Error loading dynamic prompts:', error);
+      setDynamicPrompts([]);
+    } finally {
+      setIsLoadingPrompts(false);
+    }
+  };
+
+  // Get prompts for current agent type
+  const getPrompts = () => {
+    if (dynamicPrompts.length > 0) {
+      // Filter dynamic prompts by agent type or use all if none match
+      let filteredPrompts = dynamicPrompts;
+      
+      // For LinkedIn agents, prefer certain categories
+      if (agentType === 'linkedin_short' || agentType === 'linkedin_long') {
+        const preferredCategories = ['trending', 'breaking', 'market_focus'];
+        const preferred = dynamicPrompts.filter(p => preferredCategories.includes(p.category));
+        if (preferred.length > 0) {
+          filteredPrompts = preferred;
+        }
+      }
+      
+      return filteredPrompts.slice(0, 5).map(p => p.prompt);
+    }
+    
+    // Fallback to static prompts
+    return fallbackPrompts[agentType] || fallbackPrompts.comprehensive;
   };
 
   const generateReport = async () => {
@@ -160,6 +210,32 @@ const NewsAgent = () => {
           </div>
         </div>
         
+        {/* Refresh Prompts Button */}
+        <div className="refresh-prompts-container" style={{marginBottom: '10px', textAlign: 'left'}}>
+          <button
+            className={`refresh-prompts-btn ${isLoadingPrompts ? 'loading' : ''}`}
+            onClick={loadDynamicPrompts}
+            disabled={isLoadingPrompts || isLoading}
+            title="Refresh prompts based on latest articles"
+          >
+            {isLoadingPrompts ? (
+              <>
+                <div className="mini-spinner"></div>
+                Loading...
+              </>
+            ) : (
+              <>
+                🔄 Refresh Prompts
+              </>
+            )}
+          </button>
+          {lastPromptUpdate && (
+            <span className="prompt-update-info" style={{marginLeft: '10px', fontSize: '12px', color: '#666'}}>
+              Last updated: {lastPromptUpdate.toLocaleTimeString()}
+            </span>
+          )}
+        </div>
+
         {/* Search Input */}
         <div className="news-input-container">
           <input
@@ -187,21 +263,62 @@ const NewsAgent = () => {
           </button>
         </div>
         
-        {/* Example Prompts */}
+        {/* Dynamic Prompt Suggestions */}
         <div className="example-prompts">
-          <h4>Example Prompts:</h4>
-          <div className="prompt-buttons">
-            {examplePrompts[agentType].map((prompt, index) => (
-              <button
-                key={index}
-                className="prompt-btn"
-                onClick={() => handleExampleClick(prompt)}
-                disabled={isLoading}
-              >
-                {prompt}
-              </button>
-            ))}
+          <div className="prompts-header">
+            <h4>
+              {dynamicPrompts.length > 0 ? '🎯 Smart Prompts (Based on Latest Articles):' : 'Example Prompts:'}
+            </h4>
           </div>
+          
+          <div className="prompt-buttons">
+            {getPrompts().map((prompt, index) => {
+              // Find the dynamic prompt data for enhanced display
+              const dynamicPrompt = dynamicPrompts.find(p => p.prompt === prompt);
+              
+              return (
+                <button
+                  key={`${prompt}-${index}`}
+                  className={`prompt-btn ${dynamicPrompt ? `category-${dynamicPrompt.category}` : 'fallback'}`}
+                  onClick={() => handleExampleClick(prompt)}
+                  disabled={isLoading || isLoadingPrompts}
+                  title={dynamicPrompt ? 
+                    `Category: ${dynamicPrompt.category} | Source: ${dynamicPrompt.source_channel} | ${dynamicPrompt.article_count} articles` : 
+                    'Fallback prompt'
+                  }
+                >
+                  <span className="prompt-text">{prompt}</span>
+                  {dynamicPrompt && (
+                    <span className="prompt-metadata">
+                      <span className="category-tag">{dynamicPrompt.category}</span>
+                      <span className="channel-tag">{dynamicPrompt.source_channel.replace('_', ' ')}</span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          
+          {dynamicPrompts.length > 0 && (
+            <div className="prompt-legend">
+              <span className="legend-item">
+                <span className="legend-color category-trending"></span>
+                Trending
+              </span>
+              <span className="legend-item">
+                <span className="legend-color category-breaking"></span>
+                Breaking
+              </span>
+              <span className="legend-item">
+                <span className="legend-color category-market_focus"></span>
+                Market Focus
+              </span>
+              <span className="legend-item">
+                <span className="legend-color category-analysis"></span>
+                Analysis
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -244,7 +361,7 @@ const NewsAgent = () => {
             <div 
               className="report-text"
               dangerouslySetInnerHTML={{ 
-                __html: `<div>${formatMarkdown(report.result?.report || report.result?.post_content || report.result?.article_content || report.report || 'No content generated')}</div>` 
+                __html: `<div>${formatMarkdown(report.result?.report || report.result?.post_content || report.result?.content || report.result?.article_content || report.report || 'No content generated')}</div>` 
               }}
             />
             
@@ -373,31 +490,143 @@ const NewsAgent = () => {
           margin-top: 20px;
         }
         
+        .prompts-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-bottom: 10px;
+        }
+        
         .example-prompts h4 {
-          margin-bottom: 15px;
+          margin: 0;
           color: #495057;
           font-size: 16px;
           font-weight: 600;
         }
         
+        .refresh-prompts-btn {
+          padding: 8px 16px;
+          background: #28a745;
+          color: white;
+          border: none;
+          border-radius: 6px;
+          font-size: 12px;
+          cursor: pointer;
+          transition: all 0.3s ease;
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          font-weight: 500;
+        }
+        
+        .refresh-prompts-btn:hover:not(:disabled) {
+          background: #218838;
+          transform: translateY(-1px);
+        }
+        
+        .refresh-prompts-btn:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+          transform: none;
+        }
+        
+        .refresh-prompts-btn.loading {
+          background: #ffc107;
+          color: #212529;
+        }
+        
+        .mini-spinner {
+          width: 12px;
+          height: 12px;
+          border: 2px solid transparent;
+          border-top: 2px solid currentColor;
+          border-radius: 50%;
+          animation: spin 1s linear infinite;
+        }
+        
+        .prompt-update-info {
+          font-size: 12px;
+          color: #6c757d;
+          margin-bottom: 15px;
+          font-style: italic;
+        }
+        
+        .prompt-count {
+          color: #28a745;
+          font-weight: 500;
+        }
+        
         .prompt-buttons {
           display: flex;
           flex-wrap: wrap;
-          gap: 10px;
+          gap: 12px;
+          margin-bottom: 15px;
         }
         
         .prompt-btn {
-          padding: 8px 16px;
+          padding: 10px 16px;
           background: #e9ecef;
           border: 1px solid #dee2e6;
-          border-radius: 20px;
+          border-radius: 8px;
           font-size: 13px;
           cursor: pointer;
           transition: all 0.3s ease;
           color: #495057;
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 4px;
+          min-height: 50px;
+        }
+        
+        .prompt-btn.fallback {
+          background: #f8f9fa;
+          border-color: #e9ecef;
+        }
+        
+        .prompt-btn.category-trending {
+          background: linear-gradient(135deg, #ff6b6b, #feca57);
+          color: white;
+          border-color: #ff6b6b;
+        }
+        
+        .prompt-btn.category-breaking {
+          background: linear-gradient(135deg, #ff3838, #ff6348);
+          color: white;
+          border-color: #ff3838;
+        }
+        
+        .prompt-btn.category-market_focus {
+          background: linear-gradient(135deg, #5f27cd, #a55eea);
+          color: white;
+          border-color: #5f27cd;
+        }
+        
+        .prompt-btn.category-analysis {
+          background: linear-gradient(135deg, #0abde3, #006ba6);
+          color: white;
+          border-color: #0abde3;
+        }
+        
+        .prompt-btn.category-geopolitical {
+          background: linear-gradient(135deg, #fd79a8, #e84393);
+          color: white;
+          border-color: #fd79a8;
+        }
+        
+        .prompt-btn.category-technology {
+          background: linear-gradient(135deg, #00cec9, #55a3ff);
+          color: white;
+          border-color: #00cec9;
         }
         
         .prompt-btn:hover:not(:disabled) {
+          transform: translateY(-2px);
+          box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+        
+        .prompt-btn.fallback:hover:not(:disabled) {
           background: #667eea;
           color: white;
           border-color: #667eea;
@@ -406,6 +635,74 @@ const NewsAgent = () => {
         .prompt-btn:disabled {
           opacity: 0.6;
           cursor: not-allowed;
+          transform: none;
+        }
+        
+        .prompt-text {
+          font-weight: 500;
+          line-height: 1.2;
+        }
+        
+        .prompt-metadata {
+          display: flex;
+          gap: 6px;
+          font-size: 10px;
+          opacity: 0.9;
+        }
+        
+        .category-tag, .channel-tag {
+          background: rgba(255,255,255,0.2);
+          padding: 2px 6px;
+          border-radius: 3px;
+          font-weight: 600;
+          text-transform: uppercase;
+          letter-spacing: 0.5px;
+        }
+        
+        .prompt-legend {
+          display: flex;
+          gap: 15px;
+          flex-wrap: wrap;
+          margin-top: 10px;
+          padding-top: 10px;
+          border-top: 1px solid #e9ecef;
+        }
+        
+        .legend-item {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          font-size: 11px;
+          color: #6c757d;
+          font-weight: 500;
+        }
+        
+        .legend-color {
+          width: 12px;
+          height: 12px;
+          border-radius: 3px;
+          display: inline-block;
+        }
+        
+        .legend-color.category-trending {
+          background: linear-gradient(135deg, #ff6b6b, #feca57);
+        }
+        
+        .legend-color.category-breaking {
+          background: linear-gradient(135deg, #ff3838, #ff6348);
+        }
+        
+        .legend-color.category-market_focus {
+          background: linear-gradient(135deg, #5f27cd, #a55eea);
+        }
+        
+        .legend-color.category-analysis {
+          background: linear-gradient(135deg, #0abde3, #006ba6);
+        }
+        
+        @keyframes spin {
+          0% { transform: rotate(0deg); }
+          100% { transform: rotate(360deg); }
         }
         
         .linkedin-extras {

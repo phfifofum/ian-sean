@@ -10,7 +10,7 @@ from .neo4j_search import Neo4jGraphSearch
 
 logger = logging.getLogger(__name__)
 
-class SearchUtil:
+class ElasticAndNeoSearch:
     """
     Centralized search utility with enhanced filtering and intelligent query processing
     Provides consistent search functionality for agents, UI, and direct API usage
@@ -103,7 +103,7 @@ class SearchUtil:
                 search_params["date_to"] = date_to
             
             # Step 3: Search Elasticsearch using dedicated utility
-            logger.info(f"DEBUG: SearchUtil calling ES with params: {search_params}")
+            logger.info(f"DEBUG: ElasticAndNeoSearch calling ES with params: {search_params}")
             es_search = ElasticsearchSearch()
             try:
                 local_articles = await es_search.search_articles(search_params)
@@ -531,5 +531,5 @@ async def db_search(content_storage, intelligence_service, query: str, search_ty
     """
     Convenience function for dual-tier database searches
     """
-    search_util = SearchUtil(content_storage, intelligence_service, graph_service)
+    search_util = ElasticAndNeoSearch(content_storage, intelligence_service, graph_service)
     return await search_util.db_search(query, search_type, graph_service=graph_service, **kwargs)

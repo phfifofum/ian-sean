@@ -7,6 +7,8 @@ import asyncio
 import logging
 import re
 import os
+import time
+import uuid
 from typing import List, Dict, Optional
 from urllib.parse import urljoin, urlparse
 from datetime import datetime, timedelta
@@ -333,7 +335,7 @@ class MetalDailyProcessor:
             logger.error(f"Failed to resolve JavaScript redirect {redirect_url}: {e}")
             return None
     
-    async def extract_original_articles(self, metal_daily_articles: List[MetalDailyArticle]) -> List[Dict]:
+    async def extract_original_articles(self, metal_daily_articles: List[MetalDailyArticle], max_successful: int = None) -> List[Dict]:
         """
         Extract article content from original publisher sources
         Uses centralized content cleaner and comprehensive analysis
@@ -360,9 +362,20 @@ class MetalDailyProcessor:
         logger.info(f"After deduplication: {len(unique_articles)} unique Metal Daily articles")
         
         extracted_articles = []
+        failed_articles = []  # Track failed extractions for database storage
+        successful_count = 0
         
         for md_article in unique_articles:
+            # Stop if we've reached the maximum successful extractions
+            if max_successful and successful_count >= max_successful:
+                logger.info(f"✅ Reached target of {max_successful} successful extractions, stopping")
+                break
             try:
+                # Check if URL already exists in database to avoid reprocessing
+                if hasattr(self, 'storage') and await self.storage.url_exists(md_article.original_source_url):
+                    logger.info(f"⏭️  Skipping existing URL in database: {md_article.title[:50]}... from {md_article.original_domain}")
+                    continue
+                
                 extraction = None
                 
                 # Use stealth crawler as the primary method
@@ -415,18 +428,68 @@ class MetalDailyProcessor:
                     
                     if content_length > min_length:
                         extracted_articles.append(article)
-                        logger.info(f"✅ Extracted: {article['title'][:50]}... from {md_article.original_domain}")
+                        successful_count += 1
+                        logger.info(f"✅ Extracted ({successful_count}): {article['title'][:50]}... from {md_article.original_domain}")
                     else:
+                        # Create failed article entry for database storage
+                        failed_article = {
+                            "id": article["id"],
+                            "title": f"Content Too Short - {article.get('title', md_article.title)[:100]}",
+                            "content": f"Article content too short for processing: {content_length} chars < {min_length} minimum",
+                            "url": md_article.original_source_url,
+                            "source": md_article.original_domain,
+                            "extraction_status": "failed",
+                            "failure_reason": f"content_too_short_{content_length}_chars",
+                            "quality_score": 10,  # Low quality marker
+                            "extraction_method": "metal_daily_failed",
+                            "metal_daily_url": md_article.metal_daily_url
+                        }
+                        failed_articles.append(failed_article)
                         logger.info(f"❌ Article too short ({content_length} < {min_length}): {md_article.original_source_url}")
+                else:
+                    # Extraction failed (no content)
+                    failed_article = {
+                        "id": f"{int(time.time())}-{str(uuid.uuid4())}",
+                        "title": f"Extraction Failed - {md_article.title[:100]}",
+                        "content": "Failed to extract article content from original source",
+                        "url": md_article.original_source_url,
+                        "source": md_article.original_domain,
+                        "extraction_status": "failed", 
+                        "failure_reason": "content_extraction_failed",
+                        "quality_score": 5,  # Very low quality marker
+                        "extraction_method": "metal_daily_failed",
+                        "metal_daily_url": md_article.metal_daily_url
+                    }
+                    failed_articles.append(failed_article)
+                    logger.info(f"❌ No content extracted from: {md_article.original_source_url}")
                 
                 # Rate limiting
                 await asyncio.sleep(2)
                 
             except Exception as e:
+                # Create failed article entry for exceptions
+                failed_article = {
+                    "id": f"{int(time.time())}-{str(uuid.uuid4())}",
+                    "title": f"Processing Error - {md_article.title[:100]}",
+                    "content": f"Error during article processing: {type(e).__name__}: {str(e)}",
+                    "url": md_article.original_source_url,
+                    "source": md_article.original_domain,
+                    "extraction_status": "failed",
+                    "failure_reason": f"processing_error_{type(e).__name__}",
+                    "quality_score": 0,  # Zero quality for errors
+                    "extraction_method": "metal_daily_failed",
+                    "metal_daily_url": md_article.metal_daily_url
+                }
+                failed_articles.append(failed_article)
                 logger.warning(f"Failed to extract from {md_article.original_source_url}: {type(e).__name__}: {e}")
         
-        logger.info(f"Successfully extracted {len(extracted_articles)} articles from original sources")
-        return extracted_articles
+        # Combine successful and failed articles for database storage
+        all_articles = extracted_articles + failed_articles
+        
+        logger.info(f"Processing complete: {len(extracted_articles)} successful, {len(failed_articles)} failed")
+        logger.info(f"Total articles for database storage: {len(all_articles)}")
+        
+        return all_articles
     
     async def get_latest_precious_metals_news(self, max_articles: int = 10) -> List[Dict]:
         """
@@ -444,9 +507,9 @@ class MetalDailyProcessor:
         
         logger.info(f"✅ Step 1 complete: Found {len(metal_daily_articles)} redirect links")
         
-        # Step 2: Extract content from original sources
-        logger.info(f"🔗 Step 2: Resolving redirects to original sources...")
-        extracted_articles = await self.extract_original_articles(metal_daily_articles[:max_articles])
+        # Step 2: Extract content from original sources (limit successful extractions, not attempts)
+        logger.info(f"🔗 Step 2: Extracting content (target: {max_articles} successful)...")
+        extracted_articles = await self.extract_original_articles(metal_daily_articles, max_successful=max_articles)
         
         logger.info(f"Metal Daily processing complete: {len(extracted_articles)} articles from original sources")
         return extracted_articles
