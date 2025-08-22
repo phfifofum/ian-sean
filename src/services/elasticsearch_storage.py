@@ -110,13 +110,13 @@ class ElasticsearchContentStorage(ContentStorageService):
                         "created_at": {"type": "date"},
                         "language": {"type": "keyword"},
                         
-                        # LLM Analysis fields (stored but not searchable - for display only)
-                        "key_entities": {"type": "keyword", "index": False},
-                        "people": {"type": "keyword", "index": False},
-                        "organizations": {"type": "keyword", "index": False},
-                        "locations": {"type": "keyword", "index": False},
-                        "main_topics": {"type": "keyword", "index": False},
-                        "topics": {"type": "keyword", "index": False},
+                        # LLM Analysis fields (now searchable for aggregations and filtering)
+                        "key_entities": {"type": "keyword"},
+                        "people": {"type": "keyword"},
+                        "organizations": {"type": "keyword"},
+                        "locations": {"type": "keyword"},
+                        "main_topics": {"type": "keyword"},
+                        "topics": {"type": "keyword"},
                         "related_topics": {"type": "keyword", "index": False},
                         "entity_connections": {"type": "object", "enabled": False},
                         
@@ -357,7 +357,6 @@ class ElasticsearchContentStorage(ContentStorageService):
                     },
                     "aggs": {
                         "sources": {"terms": {"field": "source", "size": 10}},
-                        "topics": {"terms": {"field": "topics.keyword", "size": 10}},
                         "date_histogram": {
                             "date_histogram": {
                                 "field": "created_at",
@@ -812,8 +811,6 @@ class ElasticsearchContentStorage(ContentStorageService):
                         "sources": {"terms": {"field": "source", "size": 20}},
                         "article_types": {"terms": {"field": "article_type", "size": 10}},
                         "sentiment_avg": {"avg": {"field": "sentiment"}},
-                        "top_entities": {"terms": {"field": "key_entities", "size": 20}},
-                        "top_topics": {"terms": {"field": "main_topics", "size": 20}},
                         "recent_articles": {
                             "date_histogram": {
                                 "field": "created_at",

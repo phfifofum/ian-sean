@@ -33,9 +33,9 @@ class LinkedInShortFormAgent:
         """
         try:
             # Use centralized search utility
-            from utils.db_search import SearchUtil
+            from utils.elastic_and_neo_search import SearchUtil
             
-            search_util = SearchUtil(content_storage, self.intelligence_service)
+            search_util = SearchUtil(content_storage, self.intelligence_service, graph_service=None)  # LinkedIn agents don't need graph for now
             search_result = await search_util.db_search(
                 query=query,
                 agent_type="linkedin_short",
@@ -123,17 +123,10 @@ Requirements:
 Generate the LinkedIn post:
 """
             
-            response = await self.intelligence_service.client.messages.create(
-                model="claude-sonnet-4-20250514",
-                max_tokens=800,
-                temperature=0.7,
-                messages=[{
-                    "role": "user",
-                    "content": prompt
-                }]
-            )
+            # Use the intelligence service's LLM directly (temporary fix)
+            response = await self.intelligence_service.llm.ainvoke(prompt)
             
-            post_content = response.content[0].text.strip()
+            post_content = response.content.strip()
             
             # Extract hashtags and clean content
             hashtags = self._extract_hashtags(post_content)

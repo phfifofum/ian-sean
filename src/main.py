@@ -183,93 +183,50 @@ async def api_search(
     - /api/search?q=fed&sort_by=date (Fed articles by date)
     """
     try:
-        # Step 1: Claude interprets the query
-        query_analysis = await intelligence_service.interpret_query(q)
+        # Use the existing unified search utility
+        from utils.elastic_and_neo_search import SearchUtil
         
-        # Step 2: Generate query embedding for vector search (if possible)
+        # Pass-through to utils with minimal orchestration
+        search_util = SearchUtil(content_storage, intelligence_service, graph_service)
+        search_result = await search_util.db_search(
+            query=q,
+            agent_type="api",
+            limit=limit,
+            days_back=days_back,
+            hours_back=hours_back,
+            search_mode=search_mode,
+            sort_by=sort_by,
+            sentiment_filter=sentiment_filter,
+            source=source
+        )
+        
+        if not search_result.get("success"):
+            raise HTTPException(status_code=500, detail=search_result.get("error", "Search failed"))
+        
+        # Generate query embedding for vector search info (if possible)
         query_embedding = None
         if graph_service and hasattr(graph_service, '_get_embedding_for_storage'):
             try:
                 query_embedding = await graph_service._get_embedding_for_storage(q)
                 logger.info(f"Generated query embedding for vector search: {len(query_embedding) if query_embedding else 0}D")
             except Exception as e:
-                logger.warning(f"Query embedding generation failed: {e}")
+                logger.debug(f"Query embedding generation failed: {e}")
         
-        # Step 3: Search local Elasticsearch content with enhanced parameters
-        search_params = {
-            "q": q,
-            "limit": limit,
-            "search_mode": search_mode,
-            "sort_by": sort_by
-        }
-        
-        # Add optional parameters if provided
-        if days_back is not None:
-            search_params["days_back"] = days_back
-        if hours_back is not None:
-            search_params["hours_back"] = hours_back
-        if date_from:
-            search_params["date_from"] = date_from
-        if date_to:
-            search_params["date_to"] = date_to
-        if sentiment_filter:
-            search_params["sentiment_filter"] = sentiment_filter
-        if topics:
-            search_params["topics"] = topics
-        if source:
-            search_params["source"] = source
-        
-        local_articles = await content_storage.search_articles(search_params)
-        
-        # Step 4: OPTIMIZED Two-Tier Architecture: Neo4j → Elasticsearch
-        graph_results = []
-        if graph_service:
-            try:
-                # Use the clean two-tier approach: Neo4j discovers relationships → Elasticsearch retrieves articles
-                tier_result = await graph_service.graph_to_elasticsearch_search(q)
-                graph_results = tier_result.get('graph_results', [])
-                logger.info(f"🕸️ OPTIMIZED Graph RAG: Found {len(graph_results)} articles via two-tier architecture")
-                    
-            except Exception as e:
-                logger.warning(f"Two-tier Graph RAG search failed: {e}")
-        
-        # Step 5: Deduplicate results (remove Graph RAG articles that are already in Elasticsearch results)
-        local_ids = {article.get('id') for article in local_articles if article.get('id')}
-        deduplicated_graph_results = []
-        
-        for article in graph_results:
-            article_id = article.get('id')
-            if article_id and article_id not in local_ids:
-                deduplicated_graph_results.append(article)
-                logger.info(f"✅ Keeping unique Graph RAG discovery: {article.get('title', 'Unknown')[:50]}...")
-            else:
-                logger.info(f"🔄 Removing duplicate: {article.get('title', 'Unknown')[:50]}...")
-        
-        logger.info(f"🔍 DEDUPLICATION: {len(graph_results)} → {len(deduplicated_graph_results)} unique Graph RAG results")
-        
-        # Step 6: Format response for frontend SearchResults component
+        # Format response for frontend SearchResults component (same as original)
         response = {
             "query": q,
-            "query_analysis": {
-                "search_intent": query_analysis.get("search_intent", ""),
-                "key_terms": query_analysis.get("key_terms", []),
-                "entity_filters": query_analysis.get("entity_filters", []),
-                "time_range": query_analysis.get("time_range"),
-                "source_preferences": query_analysis.get("source_preferences", []),
-                "content_type": query_analysis.get("content_type", "news"),
-                "graph_query_strategy": query_analysis.get("graph_query_strategy", "")
-            },
-            "local_results": local_articles,  # 🎯 Direct Elasticsearch matches
-            "graph_results": deduplicated_graph_results,   # 🕸️ OPTIMIZED Neo4j Graph RAG discoveries (deduplicated)
+            "query_analysis": search_result.get("query_analysis", {}),
+            "local_results": search_result.get("local_results", []),  # 🎯 Direct Elasticsearch matches
+            "graph_results": search_result.get("graph_results", []),   # 🕸️ OPTIMIZED Neo4j Graph RAG discoveries (deduplicated)
             "vector_search_enabled": query_embedding is not None,
-            "total_results": len(local_articles) + len(deduplicated_graph_results)
+            "total_results": search_result.get("total_found", 0)
         }
         
-        logger.info(f"🔍 FRONTEND SEARCH COMPLETE: {len(local_articles)} local + {len(deduplicated_graph_results)} graph = {response['total_results']} total results")
+        logger.info(f"🔍 API SEARCH COMPLETE: Using centralized db_search - {response['total_results']} total results")
         return response
         
     except Exception as e:
-        logger.error(f"Frontend search failed: {e}")
+        logger.error(f"API search failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/elasticsearch-articles")
@@ -281,39 +238,29 @@ async def get_elasticsearch_articles():
         # We know "Russia", "gold", "Ukraine" work - let's use them to get all articles
         all_articles = []
         
-        # Get articles using terms we know exist
-        gold_articles = await content_storage.search_articles({"q": "gold", "limit": 100})
-        russia_articles = await content_storage.search_articles({"q": "Russia", "limit": 100})
-        ukraine_articles = await content_storage.search_articles({"q": "Ukraine", "limit": 100})
-        trump_articles = await content_storage.search_articles({"q": "Trump", "limit": 100})
+        # Use our new ElasticsearchSearch utility to get ALL articles
+        from utils.elasticsearch_search import ElasticsearchSearch
         
-        # Combine and deduplicate
-        all_searches = gold_articles + russia_articles + ukraine_articles + trump_articles
-        seen_ids = set()
-        local_articles = []
+        es_search = ElasticsearchSearch()
+        try:
+            # Get ALL articles with empty query (match_all)
+            local_articles = await es_search.search_articles({"q": "", "limit": 1000})
+            
+        finally:
+            await es_search.close()
+        # Articles are already deduplicated from single query
         
-        for article in all_searches:
-            article_id = article.get('id')
-            if article_id and article_id not in seen_ids:
-                seen_ids.add(article_id)
-                local_articles.append(article)
-        
-        # Calculate basic stats from Elasticsearch results
+        # Use the ElasticsearchSearch utility's stats method for accurate counts
+        stats = await es_search.get_article_stats()
         total_articles = len(local_articles)
         sources = set(article.get('source', 'Unknown') for article in local_articles)
         
-        # Calculate average quality
+        # Calculate average quality from articles we found
         quality_scores = []
         for article in local_articles:
-            if article.get('llm_analysis'):
-                analysis = article['llm_analysis']
-                if isinstance(analysis, str):
-                    try:
-                        analysis = json.loads(analysis)
-                    except:
-                        continue
-                if isinstance(analysis, dict) and analysis.get('content_quality'):
-                    quality_scores.append(analysis['content_quality'])
+            quality = article.get('quality_score', 0)
+            if quality > 0:
+                quality_scores.append(quality)
         
         avg_quality = f"{sum(quality_scores) / len(quality_scores):.1f}" if quality_scores else "N/A"
         

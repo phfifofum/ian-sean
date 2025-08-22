@@ -1,10 +1,12 @@
 """
-Search Utility
-Centralized search functionality with enhanced filtering and intelligent query processing
+Unified Elastic and Neo4j Search Utility
+Combines Elasticsearch and Neo4j Graph RAG for comprehensive search functionality
 """
 import logging
 from typing import Dict, Any, List, Optional
 from datetime import datetime
+from .elasticsearch_search import ElasticsearchSearch
+from .neo4j_search import Neo4jGraphSearch
 
 logger = logging.getLogger(__name__)
 
@@ -14,10 +16,11 @@ class SearchUtil:
     Provides consistent search functionality for agents, UI, and direct API usage
     """
     
-    def __init__(self, content_storage, intelligence_service=None):
-        self.content_storage = content_storage
+    def __init__(self, content_storage=None, intelligence_service=None, graph_service=None):
+        # Legacy compatibility - we don't actually use content_storage anymore
         self.intelligence_service = intelligence_service
-        logger.info("Search Utility initialized")
+        self.graph_service = graph_service
+        logger.info("Unified Search Utility initialized - using dedicated search utilities")
     
     async def db_search(
         self, 
@@ -30,10 +33,15 @@ class SearchUtil:
         sort_by: str = "relevance",
         sentiment_filter: Optional[str] = None,
         source_filter: Optional[str] = None,
-        topics_filter: Optional[str] = None
+        topics_filter: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        source: Optional[str] = None,
+        topics: Optional[str] = None,
+        graph_service = None
     ) -> Dict[str, Any]:
         """
-        Enhanced database search with intelligent filtering
+        Enhanced dual-tier database search with Elasticsearch + Graph RAG (same as working api_search)
         
         Args:
             query: Search query
@@ -46,53 +54,113 @@ class SearchUtil:
             sentiment_filter: Filter by sentiment (positive, negative, neutral)
             source_filter: Filter by source domain
             topics_filter: Filter by topics (comma-separated)
+            date_from: Start date (YYYY-MM-DD format)
+            date_to: End date (YYYY-MM-DD format)
+            source: Filter by source domain (alternative param name)
+            topics: Filter by topics (alternative param name)
+            graph_service: Graph RAG service for enhanced search
             
         Returns:
             Dictionary with search results and metadata
         """
         try:
-            logger.info(f"Database search: {agent_type} requesting search for '{query}'")
+            logger.info(f"Dual-tier search: {agent_type} requesting search for '{query}'")
             
-            # Set agent-specific defaults
-            search_params = self._get_agent_search_defaults(agent_type, query, limit)
+            # Step 1: Claude interprets the query (if intelligence service available)
+            query_analysis = {}
+            if self.intelligence_service and hasattr(self.intelligence_service, 'interpret_query'):
+                try:
+                    query_analysis = await self.intelligence_service.interpret_query(query)
+                except Exception as e:
+                    logger.debug(f"Query interpretation failed: {e}")
             
-            # Override with provided parameters
+            # Step 2: Build simple search parameters (no complex defaults)
+            search_params = {
+                "q": query,
+                "limit": limit,
+                "search_mode": search_mode,
+                "sort_by": sort_by
+            }
+            
+            # Add optional parameters if provided
             if days_back is not None:
                 search_params["days_back"] = days_back
             if hours_back is not None:
                 search_params["hours_back"] = hours_back
-            if search_mode != "term":
-                search_params["search_mode"] = search_mode
-            if sort_by != "relevance":
-                search_params["sort_by"] = sort_by
             if sentiment_filter:
                 search_params["sentiment_filter"] = sentiment_filter
             if source_filter:
-                search_params["source_filter"] = source_filter
+                search_params["source"] = source_filter
+            if source:
+                search_params["source"] = source
             if topics_filter:
                 search_params["topics"] = topics_filter
+            if topics:
+                search_params["topics"] = topics
+            if date_from:
+                search_params["date_from"] = date_from
+            if date_to:
+                search_params["date_to"] = date_to
             
-            # Enhance query with intelligent processing
-            enhanced_params = await self._enhance_search_params(search_params)
+            # Step 3: Search Elasticsearch using dedicated utility
+            logger.info(f"DEBUG: SearchUtil calling ES with params: {search_params}")
+            es_search = ElasticsearchSearch()
+            try:
+                local_articles = await es_search.search_articles(search_params)
+                logger.info(f"🔍 Elasticsearch found {len(local_articles)} articles")
+                logger.info(f"DEBUG: First article title: {local_articles[0].get('title', 'N/A') if local_articles else 'No articles'}")
+            finally:
+                await es_search.close()
             
-            # Perform the search
-            articles = await self.content_storage.search_articles(enhanced_params)
+            # Step 4: DUAL-TIER ARCHITECTURE - Neo4j Graph RAG search
+            graph_results = []
+            if graph_service or self.graph_service:
+                try:
+                    neo_search = Neo4jGraphSearch()
+                    try:
+                        graph_results = await neo_search.graph_discover_articles(query, limit)
+                        logger.info(f"🕸️ Graph RAG found {len(graph_results)} articles")
+                    finally:
+                        await neo_search.close()
+                        
+                except Exception as e:
+                    logger.warning(f"Graph RAG search failed: {e}")
             
-            # Post-process results for agent type
-            processed_results = self._process_results_for_agent(articles, agent_type, query)
+            # Step 5: Deduplicate results (remove Graph RAG articles that are already in Elasticsearch results)
+            local_ids = {article.get('id') for article in local_articles if article.get('id')}
+            deduplicated_graph_results = []
+            
+            for article in graph_results:
+                article_id = article.get('id')
+                if article_id and article_id not in local_ids:
+                    deduplicated_graph_results.append(article)
+                    logger.debug(f"✅ Keeping unique Graph RAG discovery: {article.get('title', 'Unknown')[:50]}...")
+                else:
+                    logger.debug(f"🔄 Removing duplicate: {article.get('title', 'Unknown')[:50]}...")
+            
+            logger.info(f"🔍 DEDUPLICATION: {len(graph_results)} → {len(deduplicated_graph_results)} unique Graph RAG results")
+            
+            # Step 6: Combine all results
+            all_articles = local_articles + deduplicated_graph_results
+            
+            # Step 7: Return results (no complex post-processing)
+            processed_results = all_articles
             
             return {
                 "success": True,
                 "query": query,
                 "agent_type": agent_type,
                 "articles": processed_results,
-                "search_params": enhanced_params,
+                "query_analysis": query_analysis,
+                "local_results": local_articles,
+                "graph_results": deduplicated_graph_results,
+                "search_params": search_params,
                 "total_found": len(processed_results),
-                "search_summary": self._generate_search_summary(enhanced_params, len(processed_results))
+                "search_summary": f"Found {len(processed_results)} articles for '{query}'"
             }
             
         except Exception as e:
-            logger.error(f"Agent search failed: {e}")
+            logger.error(f"Dual-tier search failed: {e}")
             return {
                 "success": False,
                 "error": str(e),
@@ -459,9 +527,9 @@ class SearchUtil:
         return " ".join(summary_parts)
 
 # Convenience function for quick database searches
-async def db_search(content_storage, intelligence_service, query: str, search_type: str = "comprehensive", **kwargs) -> Dict[str, Any]:
+async def db_search(content_storage, intelligence_service, query: str, search_type: str = "comprehensive", graph_service=None, **kwargs) -> Dict[str, Any]:
     """
-    Convenience function for database searches
+    Convenience function for dual-tier database searches
     """
-    search_util = SearchUtil(content_storage, intelligence_service)
-    return await search_util.db_search(query, search_type, **kwargs)
+    search_util = SearchUtil(content_storage, intelligence_service, graph_service)
+    return await search_util.db_search(query, search_type, graph_service=graph_service, **kwargs)

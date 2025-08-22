@@ -53,9 +53,9 @@ class ComprehensiveNewsAgent:
             elasticsearch_limit = int(elasticsearch_limit) if elasticsearch_limit.strip() else 50
             
             # Use centralized search utility for enhanced search
-            from utils.db_search import SearchUtil
+            from utils.elastic_and_neo_search import SearchUtil
             
-            search_util = SearchUtil(self.content_storage, self.intelligence_service)
+            search_util = SearchUtil(self.content_storage, self.intelligence_service, self.graph_service)
             search_result = await search_util.db_search(
                 query=query,
                 agent_type="comprehensive",

@@ -34,9 +34,9 @@ class LinkedInLongFormAgent:
         """
         try:
             # Use centralized search utility
-            from utils.db_search import SearchUtil
+            from utils.elastic_and_neo_search import SearchUtil
             
-            search_util = SearchUtil(content_storage, self.intelligence_service)
+            search_util = SearchUtil(content_storage, self.intelligence_service, graph_service=None)  # LinkedIn agents don't need graph for now
             search_result = await search_util.db_search(
                 query=query,
                 agent_type="linkedin_long",
@@ -136,17 +136,10 @@ Requirements:
 Generate the complete LinkedIn article:
 """
             
-            response = await self.intelligence_service.client.messages.create(
-                model="claude-sonnet-4-20250514",
-                max_tokens=3000,
-                temperature=0.8,
-                messages=[{
-                    "role": "user",
-                    "content": prompt
-                }]
-            )
+            # Use the intelligence service's LLM directly (temporary fix)
+            response = await self.intelligence_service.llm.ainvoke(prompt)
             
-            article_content = response.content[0].text.strip()
+            article_content = response.content.strip()
             
             # Extract components
             title = self._extract_title(article_content)
@@ -226,17 +219,10 @@ Requirements:
 Generate the thought leadership post:
 """
             
-            response = await self.intelligence_service.client.messages.create(
-                model="claude-sonnet-4-20250514",
-                max_tokens=1500,
-                temperature=0.9,
-                messages=[{
-                    "role": "user",
-                    "content": prompt
-                }]
-            )
+            # Use the intelligence service's LLM directly (temporary fix)
+            response = await self.intelligence_service.llm.ainvoke(prompt)
             
-            content = response.content[0].text.strip()
+            content = response.content.strip()
             
             return {
                 "success": True,
