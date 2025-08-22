@@ -363,57 +363,61 @@ class MetalDailyProcessor:
         
         for md_article in unique_articles:
             try:
+                extraction = None
                 
-                # Extract content from original source with longer timeout for financial sites
-                async with self.session.get(md_article.original_source_url, timeout=30) as response:
-                    if response.status == 200:
-                        html_content = await response.text()
-                        
-                        # Use centralized content cleaner
-                        clean_html = ContentCleaner.clean_html_for_extraction(
-                            html_content, md_article.original_source_url
-                        )
-                        
-                        # Use Claude to extract article content
-                        extraction = await self.intelligence.extract_article_content(
-                            clean_html, md_article.original_source_url
-                        )
-                        
-                        if extraction:
-                            # Generate UUID with timestamp for consistent ID across all systems
-                            import uuid
-                            import time
-                            article_uuid = f"{int(time.time())}-{str(uuid.uuid4())}"
-                            
-                            # Create complete article with Metal Daily attribution
-                            article = {
-                                "id": article_uuid,  # Consistent ID for both Elasticsearch and Neo4j
-                                "title": extraction.get("title", md_article.title),
-                                "content": extraction.get("content", ""),
-                                "url": md_article.original_source_url,
-                                "source": md_article.original_domain,
-                                "author": extraction.get("author"),
-                                "published_date": extraction.get("published_date"),
-                                "extraction_method": "metal_daily_redirect",
-                                "metal_daily_url": md_article.metal_daily_url,
-                                "llm_analysis": extraction,
-                                "aggregator_attribution": {
-                                    "aggregator": "Metal Daily",
-                                    "aggregator_url": md_article.metal_daily_url,
-                                    "original_publisher": md_article.original_domain
-                                }
-                            }
-                            
-                            # Use centralized content length threshold
-                            min_length = ContentCleaner.get_content_length_threshold(md_article.original_domain)
-                            content_length = len(article["content"])
-                            logger.info(f"Content validation: {md_article.original_domain} - {content_length} chars (min: {min_length})")
-                            
-                            if content_length > min_length:
-                                extracted_articles.append(article)
-                                logger.info(f"✅ Extracted: {article['title'][:50]}... from {md_article.original_domain}")
-                            else:
-                                logger.info(f"❌ Article too short ({content_length} < {min_length}): {md_article.original_source_url}")
+                # Use stealth crawler as the primary method
+                from utils.stealth_crawler import StealthCrawler
+                
+                html_content = await StealthCrawler.extract_with_config(md_article.original_source_url)
+                
+                if html_content:
+                    # Use centralized content cleaner
+                    clean_html = ContentCleaner.clean_html_for_extraction(
+                        html_content, md_article.original_source_url
+                    )
+                    
+                    # Use Claude to extract article content
+                    extraction = await self.intelligence.extract_article_content(
+                        clean_html, md_article.original_source_url
+                    )
+                else:
+                    logger.warning(f"Stealth crawler failed for {md_article.original_source_url}")
+                
+                if extraction:
+                    # Generate UUID with timestamp for consistent ID across all systems
+                    import uuid
+                    import time
+                    article_uuid = f"{int(time.time())}-{str(uuid.uuid4())}"
+                    
+                    # Create complete article with Metal Daily attribution
+                    article = {
+                        "id": article_uuid,  # Consistent ID for both Elasticsearch and Neo4j
+                        "title": extraction.get("title", md_article.title),
+                        "content": extraction.get("content", ""),
+                        "url": md_article.original_source_url,
+                        "source": md_article.original_domain,
+                        "author": extraction.get("author"),
+                        "published_date": extraction.get("published_date"),
+                        "extraction_method": "metal_daily_stealth_crawler",
+                        "metal_daily_url": md_article.metal_daily_url,
+                        "llm_analysis": extraction,
+                        "aggregator_attribution": {
+                            "aggregator": "Metal Daily",
+                            "aggregator_url": md_article.metal_daily_url,
+                            "original_publisher": md_article.original_domain
+                        }
+                    }
+                    
+                    # Use centralized content length threshold
+                    min_length = ContentCleaner.get_content_length_threshold(md_article.original_domain)
+                    content_length = len(article["content"])
+                    logger.info(f"Content validation: {md_article.original_domain} - {content_length} chars (min: {min_length})")
+                    
+                    if content_length > min_length:
+                        extracted_articles.append(article)
+                        logger.info(f"✅ Extracted: {article['title'][:50]}... from {md_article.original_domain}")
+                    else:
+                        logger.info(f"❌ Article too short ({content_length} < {min_length}): {md_article.original_source_url}")
                 
                 # Rate limiting
                 await asyncio.sleep(2)

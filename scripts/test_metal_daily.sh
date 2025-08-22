@@ -115,26 +115,27 @@ async def test_metal_daily(limit: int = 5):
             print(f"⚠️  Neo4j Graph RAG service unavailable: {e}")
             graph_service = None
         
-        master = DataAcquisitionMaster(intelligence, storage)
-        
-        # Get Metal Daily source configuration
-        sources = DataAcquisitionSources.get_sources()
-        metal_daily_source = None
-        
-        for source in sources:
-            if source['domain'] == 'metalsdaily.com':
-                metal_daily_source = source
-                break
-        
-        if not metal_daily_source:
-            print("❌ Metal Daily source configuration not found")
-            return False
-        
-        print(f"📰 Found Metal Daily source: {metal_daily_source['name']}")
-        
-        # Process Metal Daily with limit
-        print(f"🔗 Processing Metal Daily with {limit} article limit...")
-        article_ids = await master.process_metal_daily_source(metal_daily_source, max_articles=limit)
+        # Use DataAcquisitionMaster as async context manager to initialize session
+        async with DataAcquisitionMaster(intelligence, storage) as master:
+            
+            # Get Metal Daily source configuration
+            sources = DataAcquisitionSources.get_sources()
+            metal_daily_source = None
+            
+            for source in sources:
+                if source['domain'] == 'metalsdaily.com':
+                    metal_daily_source = source
+                    break
+            
+            if not metal_daily_source:
+                print("❌ Metal Daily source configuration not found")
+                return False
+            
+            print(f"📰 Found Metal Daily source: {metal_daily_source['name']}")
+            
+            # Process Metal Daily with limit
+            print(f"🔗 Processing Metal Daily with {limit} article limit...")
+            article_ids = await master.process_metal_daily_source(metal_daily_source, max_articles=limit)
         
         if not article_ids:
             print("❌ No articles processed from Metal Daily")

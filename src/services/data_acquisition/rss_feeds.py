@@ -8,6 +8,7 @@ import logging
 import os
 from typing import List, Dict, Optional
 from dotenv import load_dotenv
+from utils.stealth_crawler import StealthCrawler
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -162,25 +163,25 @@ class RSSFeedProcessor:
             return []
     
     async def _extract_full_article(self, url: str) -> Optional[Dict]:
-        """Extract full article content using intelligence service"""
+        """Extract full article content using stealth crawler and intelligence service"""
         try:
-            async with self.session.get(url, timeout=15) as response:
-                if response.status == 200:
-                    html_content = await response.text()
-                    
-                    # Use Claude for content extraction
-                    extraction_result = await self.intelligence.extract_article_content(
-                        html_content, url
-                    )
-                    
-                    if len(extraction_result.get('content', '')) < 200:
-                        logger.warning(f"Article too short, skipping: {url}")
-                        return None
-                    
-                    return extraction_result
-                else:
-                    logger.warning(f"Failed to fetch article {url}: {response.status}")
+            # Use stealth crawler as primary method for article extraction
+            html_content = await StealthCrawler.extract_with_config(url)
+            
+            if html_content:
+                # Use Claude for content extraction
+                extraction_result = await self.intelligence.extract_article_content(
+                    html_content, url
+                )
+                
+                if len(extraction_result.get('content', '')) < 200:
+                    logger.warning(f"Article too short, skipping: {url}")
                     return None
+                
+                return extraction_result
+            else:
+                logger.warning(f"Stealth crawler failed to extract content from {url}")
+                return None
                     
         except Exception as e:
             logger.error(f"Failed to extract article from {url}: {e}")

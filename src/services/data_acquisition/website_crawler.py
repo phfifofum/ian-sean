@@ -17,6 +17,9 @@ from urllib.parse import urljoin, urlparse
 import aiohttp
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field
+from utils.stealth_crawler import StealthCrawler
+from utils.image_analyzer import ImageAnalyzer
+from utils.pdf_analyzer import PDFAnalyzer
 
 # Testing configuration
 TEST_MODE = os.getenv("TEST_MODE", "false").lower() == "true"
@@ -199,46 +202,49 @@ class WebsiteCrawlerProcessor:
         return candidates
     
     async def _scan_homepage_links(self, domain: str) -> List[ArticleCandidate]:
-        """Scan homepage for article links"""
+        """Scan homepage for article links using stealth crawler"""
         try:
-            async with self.session.get(f"https://{domain}", timeout=10) as response:
-                if response.status == 200:
-                    html_content = await response.text()
-                    soup = BeautifulSoup(html_content, 'html.parser')
-                    
-                    candidates = []
-                    
-                    # Look for article links
-                    article_selectors = [
-                        'a[href*="/article/"]',
-                        'a[href*="/news/"]', 
-                        'a[href*="/story/"]',
-                        'a[href*="/post/"]',
-                        'article a',
-                        '.article-link',
-                        '.news-link'
-                    ]
-                    
-                    for selector in article_selectors:
-                        links = soup.select(selector)
-                        for link in links[:20]:  # Limit to prevent overload
-                            href = link.get('href')
-                            if href:
-                                # Convert relative URLs to absolute
-                                full_url = urljoin(f"https://{domain}", href)
-                                
-                                if self._is_likely_article_url(full_url):
-                                    candidates.append(ArticleCandidate(
-                                        url=full_url,
-                                        title=link.get_text(strip=True)[:200] or None,
-                                        published_date=None,
-                                        is_paywall=False,
-                                        content_preview="",
-                                        confidence_score=0.6  # From homepage
-                                    ))
-                    
-                    logger.info(f"Found {len(candidates)} article candidates from {domain} homepage")
-                    return candidates[:10]  # Limit results
+            # Use stealth crawler for homepage scanning to bypass protection
+            html_content = await StealthCrawler.extract_with_config(f"https://{domain}")
+            
+            if html_content:
+                soup = BeautifulSoup(html_content, 'html.parser')
+                
+                candidates = []
+                
+                # Look for article links
+                article_selectors = [
+                    'a[href*="/article/"]',
+                    'a[href*="/news/"]', 
+                    'a[href*="/story/"]',
+                    'a[href*="/post/"]',
+                    'article a',
+                    '.article-link',
+                    '.news-link'
+                ]
+                
+                for selector in article_selectors:
+                    links = soup.select(selector)
+                    for link in links[:20]:  # Limit to prevent overload
+                        href = link.get('href')
+                        if href:
+                            # Convert relative URLs to absolute
+                            full_url = urljoin(f"https://{domain}", href)
+                            
+                            if self._is_likely_article_url(full_url):
+                                candidates.append(ArticleCandidate(
+                                    url=full_url,
+                                    title=link.get_text(strip=True)[:200] or None,
+                                    published_date=None,
+                                    is_paywall=False,
+                                    content_preview="",
+                                    confidence_score=0.6  # From homepage
+                                ))
+                
+                logger.info(f"Found {len(candidates)} article candidates from {domain} homepage")
+                return candidates[:10]  # Limit results
+            else:
+                logger.warning(f"Failed to extract homepage content for {domain}")
                     
         except Exception as e:
             logger.warning(f"Failed to scan homepage for {domain}: {e}")
@@ -246,7 +252,7 @@ class WebsiteCrawlerProcessor:
         return []
     
     async def _scan_archive_pages(self, domain: str) -> List[ArticleCandidate]:
-        """Scan common archive/latest pages for articles"""
+        """Scan common archive/latest pages for articles using stealth crawler"""
         archive_paths = [
             "/latest",
             "/recent", 
@@ -259,32 +265,35 @@ class WebsiteCrawlerProcessor:
         
         for path in archive_paths:
             try:
-                async with self.session.get(f"https://{domain}{path}", timeout=10) as response:
-                    if response.status == 200:
-                        html_content = await response.text()
-                        soup = BeautifulSoup(html_content, 'html.parser')
+                # Use stealth crawler for archive pages to bypass protection
+                html_content = await StealthCrawler.extract_with_config(f"https://{domain}{path}")
+                
+                if html_content:
+                    soup = BeautifulSoup(html_content, 'html.parser')
+                    
+                    # Find article links
+                    links = soup.find_all('a', href=True)
+                    for link in links[:15]:  # Limit per archive page
+                        href = link['href']
+                        full_url = urljoin(f"https://{domain}", href)
                         
-                        # Find article links
-                        links = soup.find_all('a', href=True)
-                        for link in links[:15]:  # Limit per archive page
-                            href = link['href']
-                            full_url = urljoin(f"https://{domain}", href)
-                            
-                            if self._is_likely_article_url(full_url):
-                                candidates.append(ArticleCandidate(
-                                    url=full_url,
-                                    title=link.get_text(strip=True)[:200] or None,
-                                    published_date=None,
-                                    is_paywall=False,
-                                    content_preview="",
-                                    confidence_score=0.5  # From archive page
-                                ))
+                        if self._is_likely_article_url(full_url):
+                            candidates.append(ArticleCandidate(
+                                url=full_url,
+                                title=link.get_text(strip=True)[:200] or None,
+                                published_date=None,
+                                is_paywall=False,
+                                content_preview="",
+                                confidence_score=0.5  # From archive page
+                            ))
+                    
+                    # Don't check all archive paths if we found content
+                    if candidates:
+                        logger.info(f"Found {len(candidates)} candidates from {domain}{path}")
+                        break
+                else:
+                    logger.debug(f"Failed to extract content from archive page: {domain}{path}")
                         
-                        # Don't check all archive paths if we found content
-                        if candidates:
-                            logger.info(f"Found {len(candidates)} candidates from {domain}{path}")
-                            break
-                            
             except Exception as e:
                 logger.debug(f"Archive page not accessible: {domain}{path} - {e}")
                 continue
@@ -299,6 +308,7 @@ class WebsiteCrawlerProcessor:
         article_indicators = [
             '/article/', '/news/', '/story/', '/post/', '/blog/',
             '/2024/', '/2025/',  # Year in URL often indicates articles
+            '.pdf'  # PDFs are now supported content
         ]
         
         # Negative indicators  
@@ -319,57 +329,83 @@ class WebsiteCrawlerProcessor:
     
     async def extract_and_analyze_article(self, candidate: ArticleCandidate) -> Optional[Dict]:
         """
-        Extract and analyze article using LLM (replacing newspaper3k/trafilatura)
+        Extract and analyze article using stealth crawler and LLM
         Implements NewsCatcher-style content extraction with paywall detection
         """
         try:
             # Check if URL already exists to avoid expensive LLM processing
-            if await self.content_storage.url_exists(candidate.url):
+            if hasattr(self, 'content_storage') and await self.content_storage.url_exists(candidate.url):
                 logger.info(f"⏭️  Skipping duplicate URL: {candidate.title[:50]}...")
                 return None
+            
+            # Check if URL is a PDF and handle with PDF analyzer
+            pdf_analyzer = PDFAnalyzer(self.intelligence_service)
+            if pdf_analyzer.is_pdf_url(candidate.url):
+                pdf_result = await pdf_analyzer.analyze_pdf_url(candidate.url)
+                if pdf_result:
+                    # Add website crawler specific metadata
+                    pdf_result['extraction_method'] = 'website_monitoring_pdf'
+                    pdf_result['discovery_method'] = 'website_crawler'
+                    return pdf_result
+                else:
+                    logger.warning(f"PDF analysis failed for {candidate.url}")
+                    return None
                 
-            async with self.session.get(candidate.url, timeout=15) as response:
-                if response.status == 200:
-                    html_content = await response.text()
-                    
-                    # Use Claude for content extraction (LLM-first approach)
-                    extraction_result = await self.intelligence_service.extract_article_content(
-                        html_content, candidate.url
-                    )
-                    
-                    # Detect paywall content
-                    paywall_detected = self._detect_paywall_content(html_content, extraction_result)
-                    
-                    if paywall_detected:
-                        logger.info(f"Paywall detected for {candidate.url} - skipping")
-                        return None
-                    
-                    # Generate UUID with timestamp for consistent ID across all systems
-                    import uuid
-                    import time
-                    article_uuid = f"{int(time.time())}-{str(uuid.uuid4())}"
-                    
-                    # Create full article dict
-                    article = {
-                        "id": article_uuid,  # Consistent ID for both Elasticsearch and Neo4j
-                        "title": extraction_result.get("title", candidate.title),
-                        "content": extraction_result.get("content", ""),
-                        "url": candidate.url,
-                        "source": urlparse(candidate.url).netloc,
-                        "author": extraction_result.get("author"),
-                        "published_date": extraction_result.get("published_date") or candidate.published_date,
-                        "extraction_method": "website_monitoring",
-                        "llm_analysis": extraction_result,
-                        "paywall_status": "free_access"
-                    }
-                    
-                    # Validate content quality
-                    if len(article["content"]) < 200:
-                        logger.info(f"Article too short, skipping: {candidate.url}")
-                        return None
-                    
-                    logger.info(f"Successfully extracted article: {article['title'][:50]}...")
-                    return article
+            # Use stealth crawler for content extraction
+            html_content = await StealthCrawler.extract_with_config(candidate.url)
+            
+            if html_content:
+                # Use Claude for content extraction (LLM-first approach)
+                extraction_result = await self.intelligence_service.extract_article_content(
+                    html_content, candidate.url
+                )
+                
+                # Detect paywall content
+                paywall_detected = self._detect_paywall_content(html_content, extraction_result)
+                
+                if paywall_detected:
+                    logger.info(f"Paywall detected for {candidate.url} - skipping")
+                    return None
+                
+                # Extract and analyze images
+                images = []
+                try:
+                    async with ImageAnalyzer(self.intelligence_service, getattr(self, 'session', None)) as analyzer:
+                        images = await analyzer.extract_and_analyze_images(html_content, candidate.url, extraction_result)
+                except Exception as e:
+                    logger.warning(f"Image analysis failed for {candidate.url}: {e}")
+                
+                # Generate UUID with timestamp for consistent ID across all systems
+                import uuid
+                import time
+                article_uuid = f"{int(time.time())}-{str(uuid.uuid4())}"
+                
+                # Create full article dict
+                article = {
+                    "id": article_uuid,  # Consistent ID for both Elasticsearch and Neo4j
+                    "title": extraction_result.get("title", candidate.title),
+                    "content": extraction_result.get("content", ""),
+                    "url": candidate.url,
+                    "source": urlparse(candidate.url).netloc,
+                    "author": extraction_result.get("author"),
+                    "published_date": extraction_result.get("published_date") or candidate.published_date,
+                    "extraction_method": "website_monitoring",
+                    "llm_analysis": extraction_result,
+                    "paywall_status": "free_access",
+                    "image_analyses": images,
+                    "images_found": len(images)
+                }
+                
+                # Validate content quality
+                if len(article["content"]) < 200:
+                    logger.info(f"Article too short, skipping: {candidate.url}")
+                    return None
+                
+                logger.info(f"Successfully extracted article: {article['title'][:50]}...")
+                return article
+            else:
+                logger.warning(f"Stealth crawler failed to extract content from {candidate.url}")
+                return None
                     
         except Exception as e:
             logger.error(f"Failed to extract article from {candidate.url}: {e}")
@@ -561,59 +597,59 @@ class WebsiteCrawlerProcessor:
         candidates = []
         
         try:
-            # Get Metal Daily homepage
-            async with self.session.get(f"https://www.{domain}", timeout=15) as response:
-                if response.status == 200:
-                    html_content = await response.text()
-                    soup = BeautifulSoup(html_content, 'html.parser')
-                    
-                    # Find Metal Daily /link/ URLs
-                    link_pattern_selectors = [
-                        'a[href*="/link/"]',
-                        'a[href*="metalsdaily.com/link/"]'
-                    ]
-                    
-                    redirect_urls = []
-                    for selector in link_pattern_selectors:
-                        links = soup.select(selector)
-                        for link in links[:20]:  # Limit to prevent overload
-                            href = link.get('href')
-                            if href and '/link/' in href:
-                                # Convert to absolute URL
-                                full_url = urljoin(f"https://www.{domain}", href)
-                                redirect_urls.append({
-                                    'redirect_url': full_url,
-                                    'title': link.get_text(strip=True)[:200],
-                                    'link_element': link
-                                })
-                    
-                    logger.info(f"Found {len(redirect_urls)} Metal Daily redirect links")
-                    
-                    # Resolve redirects to find original sources
-                    for redirect_info in redirect_urls:
-                        try:
-                            original_url = await self.resolve_redirect_url(redirect_info['redirect_url'])
+            # Use stealth crawler for Metal Daily homepage to bypass any protection
+            html_content = await StealthCrawler.extract_with_config(f"https://www.{domain}")
+            
+            if html_content:
+                soup = BeautifulSoup(html_content, 'html.parser')
+                
+                # Find Metal Daily /link/ URLs
+                link_pattern_selectors = [
+                    'a[href*="/link/"]',
+                    'a[href*="metalsdaily.com/link/"]'
+                ]
+                
+                redirect_urls = []
+                for selector in link_pattern_selectors:
+                    links = soup.select(selector)
+                    for link in links[:20]:  # Limit to prevent overload
+                        href = link.get('href')
+                        if href and '/link/' in href:
+                            # Convert to absolute URL
+                            full_url = urljoin(f"https://www.{domain}", href)
+                            redirect_urls.append({
+                                'redirect_url': full_url,
+                                'title': link.get_text(strip=True)[:200],
+                                'link_element': link
+                            })
+                
+                logger.info(f"Found {len(redirect_urls)} Metal Daily redirect links")
+                
+                # Resolve redirects to find original sources
+                for redirect_info in redirect_urls:
+                    try:
+                        original_url = await self.resolve_redirect_url(redirect_info['redirect_url'])
+                        
+                        if original_url:
+                            # Create candidate from original source
+                            original_domain = urlparse(original_url).netloc
                             
-                            if original_url:
-                                # Create candidate from original source
-                                original_domain = urlparse(original_url).netloc
-                                
-                                candidates.append(ArticleCandidate(
-                                    url=original_url,
-                                    title=redirect_info['title'],
-                                    published_date=None,
-                                    is_paywall=False,
-                                    content_preview="",
-                                    confidence_score=0.9  # High confidence for Metal Daily curated content
-                                ))
-                                
-                                logger.info(f"Resolved: {redirect_info['redirect_url']} -> {original_url} ({original_domain})")
+                            candidates.append(ArticleCandidate(
+                                url=original_url,
+                                title=redirect_info['title'],
+                                published_date=None,
+                                is_paywall=False,
+                                content_preview="",
+                                confidence_score=0.9  # High confidence for Metal Daily curated content
+                            ))
                             
-                            # Rate limiting
-                            await asyncio.sleep(1)
-                            
-                        except Exception as e:
-                            logger.warning(f"Failed to resolve redirect {redirect_info['redirect_url']}: {e}")
+                            logger.info(f"Resolved: {redirect_info['redirect_url']} -> {original_url} ({original_domain})")
+                        
+                        # Rate limiting
+                        await asyncio.sleep(1)
+                        
+                    except Exception as e:
+                        logger.warning(f"Failed to resolve redirect {redirect_info['redirect_url']}: {e}")
                 
         except Exception as e:
             logger.error(f"Failed to discover Metal Daily articles: {e}")

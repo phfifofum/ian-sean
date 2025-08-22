@@ -21,6 +21,8 @@ from .rss_feeds import RSSFeedProcessor
 from .website_crawler import WebsiteCrawlerProcessor  
 from .metal_daily import MetalDailyProcessor
 from .sources import DataAcquisitionSources
+from utils.image_analyzer import ImageAnalyzer
+from utils.pdf_analyzer import PDFAnalyzer
 
 # Import video transcription service with error handling
 try:
@@ -449,156 +451,25 @@ class DataAcquisitionMaster:
     async def extract_full_article(self, url: str) -> Optional[dict]:
         """Extract article content with media detection and fallback to stealth mode"""
         try:
-            # Check if URL is a PDF
-            if url.lower().endswith('.pdf'):
-                logger.info(f"📄 Detected PDF URL, using comprehensive PDF analysis: {url}")
-                pdf_analysis = await self.intelligence.extract_pdf_content(url)
-                
-                if pdf_analysis and pdf_analysis.get('content'):
-                    # Return comprehensive PDF analysis using full ContentAnalysis schema
-                    return {
-                        'content': pdf_analysis['content'],
-                        'title': pdf_analysis.get('title'),
-                        'author': pdf_analysis.get('author'),
-                        'published_date': pdf_analysis.get('published_date'),
-                        'summary': pdf_analysis.get('summary'),
-                        'language': pdf_analysis.get('language', 'en'),
-                        'reading_time': pdf_analysis.get('reading_time', 0),
-                        'word_count': pdf_analysis.get('word_count', 0),
-                        'content_quality': pdf_analysis.get('content_quality', 80),
-                        'article_type': pdf_analysis.get('article_type', 'document'),
-                        'people': pdf_analysis.get('people', []),
-                        'organizations': pdf_analysis.get('organizations', []),
-                        'locations': pdf_analysis.get('locations', []),
-                        'topics': pdf_analysis.get('topics', []),
-                        'sentiment': pdf_analysis.get('sentiment', 0.0),
-                        'bias_indicators': pdf_analysis.get('bias_indicators', []),
-                        'credibility_score': pdf_analysis.get('credibility_score', 80),
-                        'breaking_news': pdf_analysis.get('breaking_news', False),
-                        'related_topics': pdf_analysis.get('related_topics', []),
-                        'entity_connections': pdf_analysis.get('entity_connections', []),
-                        'source_fit': pdf_analysis.get('source_fit', 80),
-                        'extraction_method': 'pdf_comprehensive',
-                        'llm_analysis': pdf_analysis
-                    }
-                else:
-                    logger.warning(f"PDF extraction failed for {url}")
-                    return None
+            # Check if URL is a PDF and use centralized analyzer
+            pdf_analyzer = PDFAnalyzer(self.intelligence)
+            if pdf_analyzer.is_pdf_url(url):
+                return await pdf_analyzer.analyze_pdf_url(url)
             
-            # Check if URL is a direct image
-            image_extensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg']
-            if any(url.lower().endswith(ext) for ext in image_extensions):
-                logger.info(f"🖼️ Detected image URL, using direct image analysis: {url}")
-                
-                try:
-                    # Download and analyze the image
-                    async with self.session.get(url) as response:
-                        if response.status == 200 and response.content_type and response.content_type.startswith('image/'):
-                            image_data = await response.read()
-                            
-                            # Convert to base64 for analysis
-                            import base64
-                            image_b64 = base64.b64encode(image_data).decode('utf-8')
-                            
-                            # Create article context for the image
-                            image_context = {
-                                'title': f"Image from {url.split('/')[-1]}",
-                                'source': url.split('/')[2],
-                                'url': url
-                            }
-                            
-                            # Analyze the image
-                            image_analysis = await self.intelligence.analyze_image_content(
-                                image_b64, url, image_context
-                            )
-                            
-                            if image_analysis:
-                                # Create comprehensive analysis for direct image
-                                image_content = image_analysis.get('description', 'Direct image content')
-                                return {
-                                    'content': f"Image Analysis: {image_content}",
-                                    'title': f"Image: {url.split('/')[-1]}",
-                                    'author': None,
-                                    'published_date': None,
-                                    'summary': f"Image analysis of {url.split('/')[-1]}: {image_content[:200]}...",
-                                    'language': 'en',
-                                    'reading_time': 1,  # Minimal reading time for images
-                                    'word_count': len(image_content.split()),
-                                    'content_quality': image_analysis.get('relevance_score', 70),
-                                    'article_type': 'media',
-                                    'people': [],  # Could extract from image analysis if available
-                                    'organizations': [],
-                                    'locations': [],
-                                    'topics': ['Visual Content', 'Image Analysis'],
-                                    'sentiment': 0.0,  # Neutral for direct images
-                                    'bias_indicators': [],
-                                    'credibility_score': 70,  # Default for direct images
-                                    'breaking_news': False,
-                                    'related_topics': ['Media', 'Visual Analysis'],
-                                    'entity_connections': [],
-                                    'source_fit': 60,  # Lower for direct images
-                                    'images': [url],  # The image itself
-                                    'credibility_indicators': ['Direct Media File'],
-                                    'extraction_method': 'image_comprehensive',
-                                    'image_analysis': image_analysis,
-                                    'media_type': 'image',
-                                    'llm_analysis': {
-                                        'image_description': image_content,
-                                        'relevance_score': image_analysis.get('relevance_score', 5),
-                                        'contains_charts': image_analysis.get('contains_charts', False),
-                                        'contains_financial_data': image_analysis.get('contains_financial_data', False)
-                                    }
-                                }
-                            else:
-                                logger.warning(f"Image analysis failed for {url}")
-                                return None
-                        else:
-                            logger.warning(f"Failed to download image: {response.status}")
-                            return None
-                            
-                except Exception as e:
-                    logger.warning(f"Image processing failed for {url}: {e}")
-                    return None
+            # Check if URL is a direct image and use centralized analyzer
+            async with ImageAnalyzer(self.intelligence, self.session) as analyzer:
+                direct_image_result = await analyzer.analyze_direct_image(url)
+                if direct_image_result:
+                    return direct_image_result
             
             # Regular HTML extraction
             async with self.session.get(url, timeout=15) as response:
                 if response.status == 200:
                     # Check if response is actually a PDF (sometimes URLs don't end with .pdf)
                     content_type = response.headers.get('content-type', '').lower()
-                    if 'application/pdf' in content_type:
-                        logger.info(f"📄 Detected PDF content type, using comprehensive PDF analysis: {url}")
-                        pdf_analysis = await self.intelligence.extract_pdf_content(url)
-                        
-                        if pdf_analysis and pdf_analysis.get('content'):
-                            # Return comprehensive PDF analysis using full ContentAnalysis schema
-                            return {
-                                'content': pdf_analysis['content'],
-                                'title': pdf_analysis.get('title'),
-                                'author': pdf_analysis.get('author'),
-                                'published_date': pdf_analysis.get('published_date'),
-                                'summary': pdf_analysis.get('summary'),
-                                'language': pdf_analysis.get('language', 'en'),
-                                'reading_time': pdf_analysis.get('reading_time', 0),
-                                'word_count': pdf_analysis.get('word_count', 0),
-                                'content_quality': pdf_analysis.get('content_quality', 80),
-                                'article_type': pdf_analysis.get('article_type', 'document'),
-                                'people': pdf_analysis.get('people', []),
-                                'organizations': pdf_analysis.get('organizations', []),
-                                'locations': pdf_analysis.get('locations', []),
-                                'topics': pdf_analysis.get('topics', []),
-                                'sentiment': pdf_analysis.get('sentiment', 0.0),
-                                'bias_indicators': pdf_analysis.get('bias_indicators', []),
-                                'credibility_score': pdf_analysis.get('credibility_score', 80),
-                                'breaking_news': pdf_analysis.get('breaking_news', False),
-                                'related_topics': pdf_analysis.get('related_topics', []),
-                                'entity_connections': pdf_analysis.get('entity_connections', []),
-                                'source_fit': pdf_analysis.get('source_fit', 80),
-                                'extraction_method': 'pdf_comprehensive',
-                                'llm_analysis': pdf_analysis
-                            }
-                        else:
-                            logger.warning(f"PDF extraction failed for {url}")
-                            return None
+                    pdf_result = await pdf_analyzer.analyze_pdf_from_response(url, content_type)
+                    if pdf_result:
+                        return pdf_result
                     
                     # Regular HTML extraction
                     html_content = await response.text()
@@ -647,80 +518,14 @@ class DataAcquisitionMaster:
             return await self.extract_full_article_with_stealth(url)
     
     async def extract_full_article_with_stealth(self, url: str) -> Optional[dict]:
-        """Extract article using Playwright stealth mode for anti-bot sites"""
+        """Extract article using Playwright stealth crawler for anti-bot sites"""
         try:
-            from playwright.async_api import async_playwright
-            from playwright_stealth import Stealth
+            from utils.stealth_crawler import StealthCrawler
             
-            async with Stealth().use_async(async_playwright()) as p:
-                browser = await p.chromium.launch(headless=True)
-                context = await browser.new_context(
-                    viewport={'width': 1920, 'height': 1080},
-                    locale='en-US'
-                )
-                
-                # Pre-set consent cookies
-                domain = url.split('/')[2]
-                consent_cookies = [
-                    {'name': 'cookieconsent_status', 'value': 'dismiss', 'domain': f'.{domain}'},
-                    {'name': 'gdpr_consent', 'value': 'accepted', 'domain': f'.{domain}'},
-                    {'name': 'cookie_consent', 'value': 'accept', 'domain': f'.{domain}'},
-                    {'name': 'consent', 'value': 'yes', 'domain': f'.{domain}'},
-                    {'name': 'euconsent-v2', 'value': 'accepted', 'domain': f'.{domain}'}
-                ]
-                
-                # Yahoo-specific consent cookies  
-                if 'yahoo.com' in domain:
-                    yahoo_cookies = [
-                        {'name': 'guc', 'value': '1', 'domain': '.yahoo.com'},
-                        {'name': 'A1', 'value': 'd=AQABBJ7example', 'domain': '.yahoo.com'},
-                        {'name': 'A3', 'value': 'd=AQABBJ7example', 'domain': '.yahoo.com'},
-                        {'name': 'gpp', 'value': 'DBAA', 'domain': '.yahoo.com'},
-                        {'name': 'gpp_sid', 'value': '-1', 'domain': '.yahoo.com'},
-                        {'name': 'tbla_id', 'value': 'accepted', 'domain': '.yahoo.com'}
-                    ]
-                    consent_cookies.extend(yahoo_cookies)
-                
-                try:
-                    await context.add_cookies(consent_cookies)
-                except Exception as e:
-                    logger.debug(f"Could not set cookies for {domain}: {e}")
-                
-                page = await context.new_page()
-                
-                # Navigate with timeout
-                await page.goto(url, wait_until='domcontentloaded', timeout=30000)
-                
-                # Wait for content to load
-                await page.wait_for_timeout(3000)
-                
-                # Try to dismiss common overlays
-                overlay_selectors = [
-                    '[data-testid=\"close-button\"]',
-                    '.close-button',
-                    '.modal-close',
-                    '[aria-label=\"Close\"]',
-                    '.cookie-banner button',
-                    '.gdpr-banner button',
-                    '.consent-banner button',
-                    '.newsletter-signup .close'
-                ]
-                
-                for selector in overlay_selectors:
-                    try:
-                        element = await page.query_selector(selector)
-                        if element:
-                            await element.click()
-                            await page.wait_for_timeout(1000)
-                            break
-                    except:
-                        continue
-                
-                # Get page content
-                html_content = await page.content()
-                
-                await browser.close()
-                
+            # Use our centralized stealth crawler
+            html_content = await StealthCrawler.extract_with_config(url)
+            
+            if html_content:
                 # Use Claude for comprehensive content extraction and analysis
                 extraction = await self.intelligence.extract_article_content(html_content, url)
                 
@@ -750,107 +555,26 @@ class DataAcquisitionMaster:
                         'source_fit': extraction.get('source_fit', 75),
                         'images': extraction.get('images', []),
                         'credibility_indicators': extraction.get('credibility_indicators', []),
-                        'extraction_method': 'comprehensive_stealth',
+                        'extraction_method': 'centralized_stealth_crawler',
                         'llm_analysis': extraction
                     }
-                
-                return None
+            
+            return None
                 
         except Exception as e:
             logger.error(f"Stealth extraction failed for {url}: {e}")
             return None
     
     async def extract_and_analyze_images(self, html_content: str, page_url: str, article_data: dict) -> List[dict]:
-        """Extract images from HTML and analyze with Claude Vision"""
+        """Extract images from HTML and analyze with Claude Vision using centralized analyzer"""
         try:
-            soup = BeautifulSoup(html_content, 'html.parser')
-            
-            # Find all images
-            img_tags = soup.find_all('img')
-            logger.info(f"Found {len(img_tags)} img tags in HTML")
-            
-            if not img_tags:
-                return []
-            
-            analyzed_images = []
-            
-            for img in img_tags[:5]:  # Limit to first 5 images to manage API costs
-                try:
-                    img_src = img.get('src') or img.get('data-src') or img.get('data-lazy-src')
-                    if not img_src:
-                        continue
-                    
-                    # Convert relative URLs to absolute
-                    if img_src.startswith('//'):
-                        img_src = f"https:{img_src}"
-                    elif img_src.startswith('/'):
-                        img_src = urljoin(page_url, img_src)
-                    elif not img_src.startswith('http'):
-                        img_src = urljoin(page_url, img_src)
-                    
-                    # Skip ads and common non-content images
-                    if self._should_skip_image(img_src, img):
-                        logger.debug(f"Skipping image: {img_src}")
-                        continue
-                    
-                    # Use direct URL analysis - no download needed!
-                    image_analysis = await self.intelligence.analyze_image_content(
-                        None, img_src, article_data  # Pass None for image_b64 since we use URL directly
-                    )
-                    
-                    if image_analysis:
-                        analyzed_images.append({
-                            'url': img_src,
-                            'alt_text': img.get('alt', ''),
-                            'analysis': image_analysis,
-                            'analysis_method': 'direct_url'
-                        })
-                        
-                        logger.info(f"Analyzed image: {img_src[:100]}...")
-                    else:
-                        logger.debug(f"No analysis returned for image: {img_src}")
-                            
-                except Exception as e:
-                    logger.warning(f"Failed to analyze image {img_src}: {e}")
-                    continue
-            
-            logger.info(f"Successfully analyzed {len(analyzed_images)} images")
-            return analyzed_images
-            
+            # Use centralized image analyzer
+            async with ImageAnalyzer(self.intelligence, self.session) as analyzer:
+                return await analyzer.extract_and_analyze_images(html_content, page_url, article_data)
         except Exception as e:
             logger.error(f"Image extraction failed: {e}")
             return []
     
-    def _should_skip_image(self, img_src: str, img_tag) -> bool:
-        """Determine if image should be skipped (ads, icons, etc.)"""
-        if ad_blocker and ad_blocker.should_block(img_src):
-            return True
-            
-        # Skip very small images (likely icons)
-        width = img_tag.get('width')
-        height = img_tag.get('height')
-        if width and height:
-            try:
-                w, h = int(width), int(height)
-                if w < 100 or h < 100:  # Skip small images
-                    return True
-            except (ValueError, TypeError):
-                pass
-        
-        # Skip common ad/tracking patterns
-        skip_patterns = [
-            '/ads/', '/advertisement/', '/banner/', '/tracking/',
-            'doubleclick', 'googleads', 'facebook.com/tr',
-            'pixel.', '.gif', 'spacer.', 'blank.', '1x1',
-            'logo.', 'icon.', 'favicon.'
-        ]
-        
-        img_src_lower = img_src.lower()
-        for pattern in skip_patterns:
-            if pattern in img_src_lower:
-                return True
-        
-        return False
     
     async def extract_and_analyze_videos(self, html_content: str, page_url: str, article_data: dict) -> List[dict]:
         """Extract videos from HTML and extract transcripts for text analysis"""
@@ -1076,7 +800,11 @@ class DataAcquisitionMaster:
                 }
                 
                 # Add multimedia analysis first (skip for PDFs and direct images)
-                if not (url.lower().endswith('.pdf') or any(url.lower().endswith(ext) for ext in ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg'])):
+                pdf_analyzer = PDFAnalyzer(self.intelligence)
+                is_pdf = pdf_analyzer.is_pdf_url(url)
+                is_image = any(url.lower().endswith(ext) for ext in ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg'])
+                
+                if not (is_pdf or is_image):
                     try:
                         async with self.session.get(url) as response:
                             if response.status == 200:
