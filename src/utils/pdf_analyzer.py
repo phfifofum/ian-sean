@@ -56,10 +56,12 @@ class PDFAnalyzer:
         try:
             logger.info(f"📄 Analyzing PDF document: {pdf_url}")
             
-            # Extract content using intelligence service
+            # Try Claude direct PDF URL analysis first
+            logger.debug(f"Attempting Claude direct PDF analysis for {pdf_url}")
             pdf_analysis = await self.intelligence.extract_pdf_content(pdf_url)
             
             if pdf_analysis and pdf_analysis.get('content'):
+                logger.info(f"✅ Claude direct PDF analysis successful for {pdf_url}")
                 # Create comprehensive analysis using full ContentAnalysis schema
                 return {
                     'content': pdf_analysis['content'],
@@ -87,7 +89,7 @@ class PDFAnalyzer:
                     'source_fit': pdf_analysis.get('source_fit', 80),
                     'images': [],  # PDFs processed as text content
                     'videos': [],
-                    'extraction_method': 'pdf_comprehensive',
+                    'extraction_method': 'pdf_direct_url',
                     'llm_analysis': pdf_analysis,
                     'media_type': 'pdf',
                     'document_info': {
@@ -97,7 +99,11 @@ class PDFAnalyzer:
                     }
                 }
             else:
-                logger.warning(f"PDF analysis returned no content for {pdf_url}")
+                # Could add fallback methods here if needed:
+                # - Download PDF and analyze locally
+                # - Extract text with PyPDF2/pdfplumber
+                # - OCR with Tesseract for scanned PDFs
+                logger.warning(f"Claude direct PDF analysis failed for {pdf_url}, no fallback implemented")
                 return None
                 
         except Exception as e:

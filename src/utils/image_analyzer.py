@@ -77,9 +77,9 @@ class ImageAnalyzer:
                         logger.debug(f"Skipping image: {img_src}")
                         continue
                     
-                    # Analyze image with Claude Vision
+                    # Try Claude direct URL analysis first
                     image_analysis = await self.intelligence.analyze_image_content(
-                        None, img_src, article_data  # Pass None for image_b64 since we use URL directly
+                        None, img_src, article_data  # Direct URL analysis
                     )
                     
                     if image_analysis:
@@ -156,6 +156,60 @@ class ImageAnalyzer:
             
             logger.info(f"🖼️ Analyzing direct image: {image_url}")
             
+            # Create article context for the image
+            image_context = context or {
+                'title': f'Image: {image_url.split("/")[-1]}',
+                'url': image_url,
+                'source': urlparse(image_url).netloc,
+                'content_type': 'image'
+            }
+            
+            # Try Claude direct URL analysis first
+            logger.debug(f"Attempting Claude direct URL analysis for {image_url}")
+            image_analysis = await self.intelligence.analyze_image_content(
+                None, image_url, image_context  # Direct URL analysis
+            )
+            
+            if image_analysis:
+                logger.info(f"✅ Claude direct URL analysis successful for {image_url}")
+                # Create comprehensive analysis for direct image
+                image_content = image_analysis.get('description', 'Direct image content')
+                
+                return {
+                    'content': f"Image Analysis: {image_content}",
+                    'title': image_context['title'],
+                    'url': image_url,
+                    'source': image_context['source'],
+                    'summary': f"Image analysis of {image_url.split('/')[-1]}: {image_content[:200]}...",
+                    'author': 'System Generated',
+                    'reading_time': 1,  # Minimal reading time for images
+                    'word_count': len(image_content.split()),
+                    'content_quality': image_analysis.get('relevance_score', 70),
+                    'topics': image_analysis.get('topics', []),
+                    'people': [],  # Could extract from image analysis if available
+                    'organizations': [],
+                    'locations': [],
+                    'sentiment': 0.0,  # Neutral for direct images
+                    'bias_score': 0.0,
+                    'credibility_score': 70,  # Default for direct images
+                    'breaking_news': False,
+                    'article_type': 'image_analysis',
+                    'source_fit': 60,  # Lower for direct images
+                    'images': [image_url],  # The image itself
+                    'videos': [],
+                    'extraction_method': 'image_direct_url',
+                    'image_analysis': image_analysis,
+                    'media_type': 'image',
+                    'multimedia_context': {
+                        'image_description': image_content,
+                        'relevance_score': image_analysis.get('relevance_score', 5),
+                        'contains_charts': image_analysis.get('contains_charts', False),
+                        'contains_financial_data': image_analysis.get('contains_financial_data', False)
+                    }
+                }
+            
+            # Fallback to download and analyze
+            logger.warning(f"Claude direct URL analysis failed, falling back to download method for {image_url}")
             if not self.session:
                 async with aiohttp.ClientSession() as session:
                     return await self._download_and_analyze_image(session, image_url, context)
@@ -215,7 +269,7 @@ class ImageAnalyzer:
                             'source_fit': 60,  # Lower for direct images
                             'images': [image_url],  # The image itself
                             'videos': [],
-                            'extraction_method': 'image_comprehensive',
+                            'extraction_method': 'image_download_fallback',
                             'image_analysis': image_analysis,
                             'media_type': 'image',
                             'multimedia_context': {

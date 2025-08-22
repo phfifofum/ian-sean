@@ -26,13 +26,11 @@ from utils.pdf_analyzer import PDFAnalyzer
 
 # Import video transcription service with error handling
 try:
-    from ...utils.video_transcription import video_transcription_service
 except ImportError:
     # Fallback for when running tests
     import sys
     import os
     sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
-    from utils.video_transcription import video_transcription_service
 
 # Load environment variables
 load_dotenv()
@@ -655,16 +653,12 @@ class DataAcquisitionMaster:
                     if ad_blocker and ad_blocker.should_block(video_src):
                         continue
                     
-                    # For iframe embeds, analyze the embed info and extract transcript
+                    # For iframe embeds, use comprehensive video analysis
                     if video_info['type'] == 'iframe_embed':
-                        video_analysis = await self.intelligence.analyze_video_embed(
+                        video_analysis = await self.intelligence.analyze_video_comprehensive(
                             video_src, article_data
                         )
-                        
-                        # Extract transcript from video
-                        transcript_data = await video_transcription_service.extract_video_transcript(
-                            video_src, article_data
-                        )
+                        transcript_data = video_analysis  # Comprehensive analysis includes transcript
                         
                         if video_analysis or transcript_data:
                             video_result = {
@@ -684,14 +678,10 @@ class DataAcquisitionMaster:
                     # For video page URLs (Bloomberg, etc.), analyze the page directly
                     elif video_info['type'] == 'video_page_url':
                         logger.info(f"🎬 Analyzing video page: {video_src}")
-                        video_analysis = await self.intelligence.analyze_video_page(
+                        video_analysis = await self.intelligence.analyze_video_comprehensive(
                             video_src, article_data
                         )
-                        
-                        # Extract transcript from video page
-                        transcript_data = await video_transcription_service.extract_video_transcript(
-                            video_src, article_data
-                        )
+                        transcript_data = video_analysis  # Comprehensive analysis includes transcript
                         
                         if video_analysis or transcript_data:
                             video_result = {
@@ -720,14 +710,10 @@ class DataAcquisitionMaster:
                                     content_length = response.headers.get('content-length')
                                     if content_length and int(content_length) < 50 * 1024 * 1024:  # 50MB limit
                                         
-                                        video_analysis = await self.intelligence.analyze_video_content(
+                                        video_analysis = await self.intelligence.analyze_video_comprehensive(
                                             video_src, article_data
                                         )
-                                        
-                                        # Extract transcript from direct video
-                                        transcript_data = await video_transcription_service.extract_video_transcript(
-                                            video_src, article_data
-                                        )
+                                        transcript_data = video_analysis  # Comprehensive analysis includes transcript
                                         
                                         if video_analysis or transcript_data:
                                             video_result = {

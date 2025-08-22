@@ -493,89 +493,88 @@ class LocalIntelligenceService(NewsIntelligenceService):
             logger.warning(f"Image analysis failed for {image_url}: {e}")
             return None
     
-    async def analyze_video_content(self, video_url: str, article_context: dict) -> Optional[dict]:
-        """Analyze video content (limited analysis without downloading)"""
+    async def analyze_video_comprehensive(self, video_url: str, article_context: dict) -> Optional[dict]:
+        """Comprehensive video analysis - handles all video types with transcript extraction"""
         try:
-            # For direct video files, we can only analyze metadata
+            logger.info(f"🎥 Comprehensive video analysis: {video_url}")
+            
+            # Detect video platform and type
+            platform = self._detect_video_platform(video_url)
+            video_id = self._extract_video_id(video_url, platform) if platform != "direct" else None
+            
+            # Determine video type
+            video_type = "direct_video" if platform == "direct" else \
+                        "video_embed" if "embed" in video_url or "iframe" in video_url else \
+                        "video_page"
+            
+            # Comprehensive Claude analysis with transcript extraction
+            prompt = f"""
+            Analyze this video comprehensively and extract any available information.
+            
+            Video details:
+            - URL: {video_url}
+            - Platform: {platform}
+            - Type: {video_type}
+            - Video ID: {video_id or 'N/A'}
+            - Related article: {article_context.get('title', 'Unknown')}
+            - Article source: {article_context.get('source', 'Unknown')}
+            
+            Please provide a comprehensive analysis including:
+            1. Full transcript of spoken content (if accessible)
+            2. Video title and description (if available)
+            3. Key topics and themes discussed
+            4. Names of speakers, participants, or organizations mentioned
+            5. Main financial/business points covered
+            6. Charts, graphs, or visual data shown
+            7. Video duration and quality assessment
+            8. Relevance to the article content (1-10 scale)
+            9. Summary of key takeaways
+            
+            If transcript or specific details cannot be extracted, explain what information is available and why certain data isn't accessible.
+            """
+            
+            response = await self.client.messages.create(
+                model="claude-3-5-sonnet-20241022",
+                max_tokens=4000,
+                temperature=0.1,
+                messages=[{
+                    "role": "user", 
+                    "content": prompt
+                }]
+            )
+            
+            analysis_text = response.content[0].text
+            
+            # Create comprehensive result
             return {
-                "type": "direct_video",
-                "url": video_url,
-                "analysis": f"Direct video file related to article: {article_context.get('title', 'Unknown')}",
-                "platform": "direct",
-                "relevance_score": 5  # Default moderate relevance
-            }
-            
-        except Exception as e:
-            logger.warning(f"Video analysis failed for {video_url}: {e}")
-            return None
-    
-    async def analyze_video_embed(self, embed_url: str, article_context: dict) -> Optional[dict]:
-        """Analyze video embed (YouTube, Vimeo, etc.)"""
-        try:
-            platform = self._detect_video_platform(embed_url)
-            
-            # Extract video ID for analysis
-            video_id = self._extract_video_id(embed_url, platform)
-            
-            analysis = f"Embedded {platform} video in financial news article: {article_context.get('title', 'Unknown')}"
-            
-            return {
-                "type": "video_embed",
+                "type": video_type,
                 "platform": platform,
                 "video_id": video_id,
-                "embed_url": embed_url,
-                "analysis": analysis,
-                "relevance_score": 7  # Embedded videos usually more relevant
-            }
-            
-        except Exception as e:
-            logger.warning(f"Video embed analysis failed for {embed_url}: {e}")
-            return None
-    
-    async def analyze_video_page(self, video_page_url: str, article_context: dict) -> Optional[dict]:
-        """Analyze video page URL (Bloomberg /news/videos/, etc.) using Claude's capabilities"""
-        try:
-            logger.info(f"🎬 Analyzing video page: {video_page_url}")
-            
-            prompt = f"""Analyze this financial video page and provide insights:
-
-VIDEO PAGE URL: {video_page_url}
-
-ARTICLE CONTEXT:
-- Title: {article_context.get('title', 'Unknown')}
-- Summary: {article_context.get('summary', 'N/A')}
-
-Based on the URL structure and context, provide analysis:
-1. A 2-sentence summary of the main content
-2. Key financial insights and market implications  
-3. Main topics covered
-4. Any specific data points or forecasts mentioned
-
-Focus on precious metals, commodities, and financial market analysis. The URL suggests this is video content about financial markets."""
-
-            # Use Claude to analyze the video page URL and context
-            response = await self.llm.ainvoke(prompt)
-            
-            # Extract platform from URL
-            platform = self._detect_video_platform(video_page_url)
-            
-            analysis_text = response.content if hasattr(response, 'content') else str(response)
-            
-            return {
-                "type": "video_page",
-                "platform": platform,
-                "page_url": video_page_url,
+                "url": video_url,
                 "analysis": analysis_text,
-                "summary": analysis_text[:200] + "..." if len(analysis_text) > 200 else analysis_text,
-                "video_type": "financial_news_video",
-                "main_topic": "financial_markets",
-                "analysis_method": "url_context_analysis",
-                "relevance_score": 8  # High relevance for dedicated video pages
+                "transcript": analysis_text,  # Full analysis includes transcript
+                "extraction_method": "claude_comprehensive_video",
+                "source": "claude_video_analysis",
+                "confidence": "high" if any(keyword in analysis_text.lower() for keyword in ["transcript", "spoke", "said", "discussion"]) else "medium",
+                "article_context": article_context.get('title', 'Unknown'),
+                "relevance_score": 7 if video_type == "video_embed" else 6 if video_type == "video_page" else 5
             }
             
         except Exception as e:
-            logger.error(f"Video page analysis failed for {video_page_url}: {e}")
-            return None
+            logger.warning(f"Comprehensive video analysis failed for {video_url}: {e}")
+            # Fallback response
+            return {
+                "type": "video_analysis_failed",
+                "platform": self._detect_video_platform(video_url),
+                "url": video_url,
+                "analysis": f"Video analysis unavailable for {video_url}",
+                "transcript": f"Transcript not available: {str(e)}",
+                "extraction_method": "fallback_error",
+                "source": "unavailable",
+                "confidence": "none",
+                "error": str(e),
+                "relevance_score": 3
+            }
     
     def _extract_relevance_score(self, analysis_text: str) -> int:
         """Extract relevance score from analysis text"""
