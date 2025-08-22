@@ -738,7 +738,7 @@ class ElasticsearchContentStorage(ContentStorageService):
             response = await self.es.search(
                 index=self.index_name,
                 body={
-                    "query": {"term": {"url": url}},
+                    "query": {"match_phrase": {"url": url}},
                     "size": 0  # Only need count
                 }
             )

@@ -185,7 +185,7 @@ class ElasticsearchSearch:
                 body={
                     "size": 0,
                     "aggs": {
-                        "sources": {"terms": {"field": "source", "size": 20}},
+                        "sources": {"terms": {"field": "source.keyword", "size": 20}},
                         "latest": {"max": {"field": "created_at"}}
                     }
                 }
