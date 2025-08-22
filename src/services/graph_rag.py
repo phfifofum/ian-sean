@@ -46,12 +46,18 @@ class EnhancedGraphRAGService:
     - Only limited by whether query embedding can be generated (needs OpenAI key)
     """
     
-    def __init__(self, neo4j_uri: str = "bolt://localhost:7687", 
-                 neo4j_auth: tuple = ("neo4j", "devpassword"),
+    def __init__(self, neo4j_uri: str = None, 
+                 neo4j_auth: tuple = None,
                  openai_api_key: str = None,
                  elasticsearch_storage = None):
-        self.neo4j_uri = neo4j_uri
-        self.neo4j_auth = neo4j_auth
+        # Use environment variables with fallbacks
+        self.neo4j_uri = neo4j_uri or os.getenv("NEO4J_URI", "bolt://localhost:7687")
+        if neo4j_auth:
+            self.neo4j_auth = neo4j_auth
+        else:
+            user = os.getenv("NEO4J_USER", "neo4j")
+            password = os.getenv("NEO4J_PASSWORD", "devpassword")
+            self.neo4j_auth = (user, password)
         self.driver = None
         
         # Elasticsearch integration for article content retrieval

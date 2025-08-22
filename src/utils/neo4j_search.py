@@ -3,6 +3,7 @@ Neo4j Graph Search Utility
 Centralized Graph RAG search functionality for discovering related articles
 """
 import logging
+import os
 from typing import Dict, Any, List, Optional
 from neo4j import AsyncGraphDatabase
 
@@ -14,8 +15,13 @@ class Neo4jGraphSearch:
     Handles relationship-based article discovery
     """
     
-    def __init__(self, neo4j_uri: str = "bolt://localhost:7687", neo4j_user: str = "neo4j", neo4j_password: str = "password"):
-        self.driver = AsyncGraphDatabase.driver(neo4j_uri, auth=(neo4j_user, neo4j_password))
+    def __init__(self, neo4j_uri: str = None, neo4j_user: str = None, neo4j_password: str = None):
+        # Use environment variables with fallbacks
+        uri = neo4j_uri or os.getenv("NEO4J_URI", "bolt://localhost:7687")
+        user = neo4j_user or os.getenv("NEO4J_USER", "neo4j")
+        password = neo4j_password or os.getenv("NEO4J_PASSWORD", "devpassword")
+        
+        self.driver = AsyncGraphDatabase.driver(uri, auth=(user, password))
         logger.info("Neo4jGraphSearch initialized")
     
     async def graph_discover_articles(self, query: str, limit: int = 10) -> List[Dict]:
@@ -208,7 +214,7 @@ async def search_neo4j_graph(query: str, limit: int = 10) -> List[Dict]:
     Returns:
         List of articles discovered through graph relationships
     """
-    graph_search = Neo4jGraphSearch()
+    graph_search = Neo4jGraphSearch()  # Will use environment variables
     try:
         return await graph_search.graph_discover_articles(query, limit)
     finally:
