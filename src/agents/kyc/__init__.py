@@ -1,0 +1,37 @@
+"""
+KYC Agent System
+
+A comprehensive Know Your Customer (KYC) agent system implementing:
+- Master Supervisor with intelligent routing
+- Specialized sub-supervisors (Onboarding, Monitoring, Investigation, Communication)
+- Swarm agents for specialized tasks
+- Human-in-the-Loop (HITL) integration
+- Comprehensive state management and decision tracking
+
+Key Components:
+- kyc_workflows.py: Master workflow orchestration
+- kyc_onboarding_supervisor.py: Customer onboarding automation
+- kyc_monitoring_supervisor.py: Transaction monitoring and alerts
+- kyc_investigation_supervisor.py: Formal investigations and SAR preparation
+- kyc_swarm_agents.py: Specialized task agents
+- kyc_state_schemas.py: Comprehensive state management
+"""
+
+from .kyc_workflows import create_master_supervisor_workflow, create_kyc_request
+from .kyc_onboarding_supervisor import OnboardingSupervisorAgent
+from .kyc_monitoring_supervisor import MonitoringSupervisorAgent
+from .kyc_investigation_supervisor import InvestigationSupervisorAgent
+from .kyc_swarm_agents import KYCSwarmCoordinator
+from .kyc_state_schemas import KYCAgentState, RequestType, WorkflowStatus
+
+__all__ = [
+    'create_master_supervisor_workflow',
+    'create_kyc_request',
+    'OnboardingSupervisorAgent',
+    'MonitoringSupervisorAgent', 
+    'InvestigationSupervisorAgent',
+    'KYCSwarmCoordinator',
+    'KYCAgentState',
+    'RequestType',
+    'WorkflowStatus'
+]

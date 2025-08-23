@@ -1,0 +1,911 @@
+"""
+KYC Database Service Layer with Interactive Query Optimization
+Provides agent-optimized database operations for PostgreSQL, Neo4j, and Elasticsearch
+"""
+
+import asyncio
+from typing import Dict, List, Any, Optional, Tuple, Union
+from datetime import datetime, timedelta
+import uuid
+import json
+import logging
+from contextlib import asynccontextmanager
+
+# Database connections
+import asyncpg
+from elasticsearch import AsyncElasticsearch
+from neo4j import AsyncGraphDatabase
+
+from ..agents.kyc_state_schemas import (
+    CustomerProfile, TransactionData, KYCVerificationResult,
+    CustomerType, RiskLevel, HITLRequest
+)
+
+logger = logging.getLogger(__name__)
+
+class KYCDatabaseService:
+    """
+    Comprehensive database service for KYC agents
+    Optimized for interactive queries and agent workflows
+    """
+    
+    def __init__(
+        self,
+        postgres_dsn: str,
+        elasticsearch_url: str,
+        neo4j_uri: str,
+        neo4j_user: str,
+        neo4j_password: str
+    ):
+        self.postgres_dsn = postgres_dsn
+        self.es_client = AsyncElasticsearch([elasticsearch_url])
+        self.neo4j_driver = AsyncGraphDatabase.driver(neo4j_uri, auth=(neo4j_user, neo4j_password))
+        self.postgres_pool = None
+        
+    async def initialize(self):
+        """Initialize database connections"""
+        # Create PostgreSQL connection pool
+        self.postgres_pool = await asyncpg.create_pool(
+            self.postgres_dsn,
+            min_size=5,
+            max_size=20,
+            command_timeout=30
+        )
+        
+        logger.info("KYC Database Service initialized")
+    
+    async def close(self):
+        """Close database connections"""
+        if self.postgres_pool:
+            await self.postgres_pool.close()
+        await self.es_client.close()
+        await self.neo4j_driver.close()
+        
+    @asynccontextmanager
+    async def get_postgres_connection(self):
+        """Get PostgreSQL connection from pool"""
+        async with self.postgres_pool.acquire() as connection:
+            yield connection
+    
+    # Customer Profile Operations (Optimized for Agents)
+    
+    async def get_customer_profile(self, customer_id: str) -> Optional[CustomerProfile]:
+        """Get comprehensive customer profile for agent analysis"""
+        
+        async with self.get_postgres_connection() as conn:
+            # Get customer basic data
+            customer_row = await conn.fetchrow(
+                """
+                SELECT c.*, k.kyc_status, k.overall_risk_score, k.risk_category,
+                       k.pep_screening_result, k.sanctions_screening_result, 
+                       k.adverse_media_screening_result, k.edd_required,
+                       k.next_review_date, k.last_review_date
+                FROM customers c
+                LEFT JOIN kyc k ON c.id = k.customer_id
+                WHERE c.id = $1 OR c.customer_number = $1
+                """,
+                customer_id
+            )
+            
+            if not customer_row:
+                return None
+            
+            # Get transaction summary for risk context
+            transaction_summary = await conn.fetchrow(
+                """
+                SELECT COUNT(*) as transaction_count,
+                       COALESCE(SUM(total_amount), 0) as total_volume,
+                       MAX(sale_date) as last_transaction_date,
+                       AVG(total_amount) as avg_transaction_size
+                FROM sales
+                WHERE customer_id = $1 AND sale_date > $2
+                """,
+                customer_row['id'],
+                datetime.now() - timedelta(days=365)
+            )
+            
+            # Build customer profile
+            return CustomerProfile(
+                customer_id=str(customer_row['id']),
+                customer_type=CustomerType(customer_row['customer_type']),
+                risk_category=RiskLevel(customer_row['risk_category'] or 'medium'),
+                kyc_status=customer_row['kyc_status'] or 'pending',
+                name=f"{customer_row['first_name'] or ''} {customer_row['last_name'] or ''}".strip() 
+                      or customer_row['company_name'] or 'Unknown',
+                email=customer_row['email'],
+                phone=customer_row['phone'],
+                address={
+                    "line1": customer_row['address_line1'],
+                    "city": customer_row['city'],
+                    "postal_code": customer_row['postal_code'],
+                    "country": customer_row['country']
+                } if customer_row['address_line1'] else None,
+                company_info={
+                    "name": customer_row['company_name'],
+                    "incorporation_date": customer_row['incorporation_date'],
+                    "jurisdiction": customer_row['jurisdiction_of_incorporation'],
+                    "registration_number": customer_row['company_registration_number']
+                } if customer_row['customer_type'] == 'corporate' else None,
+                pep_status=customer_row['pep_screening_result'] == 'confirmed_match',
+                sanctions_matches=[customer_row['sanctions_screening_result']] if customer_row['sanctions_screening_result'] and customer_row['sanctions_screening_result'] != 'clear' else [],
+                adverse_media_matches=[customer_row['adverse_media_screening_result']] if customer_row['adverse_media_screening_result'] and customer_row['adverse_media_screening_result'] != 'clear' else [],
+                high_risk_jurisdiction=customer_row['country'] in ['AF', 'IR', 'KP'],  # Example high-risk countries
+                declared_source_of_wealth=customer_row.get('source_of_wealth_declared'),
+                declared_source_of_funds=customer_row.get('source_of_funds_declared'), 
+                investment_objectives=customer_row['investment_objectives'],
+                preferred_metals=json.loads(customer_row['preferred_metals']) if customer_row['preferred_metals'] else [],
+                trading_experience=customer_row['trading_experience'],
+                annual_trading_limit=float(customer_row['annual_trading_limit']) if customer_row['annual_trading_limit'] else None,
+                previous_sars=0,  # Would calculate from compliance history
+                compliance_violations=[],  # Would fetch from compliance records
+                last_review_date=customer_row['last_review_date'],
+                next_review_due=customer_row['next_review_date']
+            )
+    
+    async def get_customer_transaction_patterns(self, customer_id: str, days: int = 90) -> Dict[str, Any]:
+        """Get customer transaction patterns for agent analysis"""
+        
+        async with self.get_postgres_connection() as conn:
+            patterns = await conn.fetch(
+                """
+                SELECT 
+                    DATE_TRUNC('week', sale_date) as week,
+                    COUNT(*) as transaction_count,
+                    SUM(total_amount) as weekly_volume,
+                    AVG(total_amount) as avg_transaction,
+                    STRING_AGG(DISTINCT delivery_method, ', ') as delivery_methods,
+                    STRING_AGG(DISTINCT payment_method, ', ') as payment_methods
+                FROM sales
+                WHERE customer_id = $1 AND sale_date > $2
+                GROUP BY DATE_TRUNC('week', sale_date)
+                ORDER BY week DESC
+                LIMIT 12
+                """,
+                customer_id,
+                datetime.now() - timedelta(days=days)
+            )
+            
+            return {
+                "weekly_patterns": [dict(row) for row in patterns],
+                "analysis_period_days": days,
+                "pattern_analysis": self._analyze_transaction_patterns([dict(row) for row in patterns])
+            }
+    
+    async def get_similar_customers(
+        self, 
+        customer_profile: CustomerProfile, 
+        similarity_factors: List[str] = None
+    ) -> List[Dict[str, Any]]:
+        """Find similar customers for comparative risk analysis"""
+        
+        if similarity_factors is None:
+            similarity_factors = ["customer_type", "risk_category", "trading_experience", "preferred_metals"]
+        
+        async with self.get_postgres_connection() as conn:
+            # Build dynamic query based on similarity factors
+            where_conditions = []
+            params = []
+            param_count = 0
+            
+            if "customer_type" in similarity_factors:
+                param_count += 1
+                where_conditions.append(f"c.customer_type = ${param_count}")
+                params.append(customer_profile.customer_type.value)
+                
+            if "risk_category" in similarity_factors:
+                param_count += 1
+                where_conditions.append(f"k.risk_category = ${param_count}")
+                params.append(customer_profile.risk_category.value)
+                
+            if "trading_experience" in similarity_factors:
+                param_count += 1
+                where_conditions.append(f"c.trading_experience = ${param_count}")
+                params.append(customer_profile.trading_experience)
+            
+            # Exclude the current customer
+            param_count += 1
+            where_conditions.append(f"c.id != ${param_count}")
+            params.append(customer_profile.customer_id)
+            
+            where_clause = "WHERE " + " AND ".join(where_conditions) if where_conditions else ""
+            
+            similar_customers = await conn.fetch(
+                f"""
+                SELECT c.id, c.customer_number, c.first_name, c.last_name, c.company_name,
+                       c.customer_type, c.trading_experience,
+                       k.risk_category, k.overall_risk_score, k.kyc_status,
+                       COUNT(s.id) as transaction_count,
+                       COALESCE(AVG(s.total_amount), 0) as avg_transaction_size
+                FROM customers c
+                LEFT JOIN kyc k ON c.id = k.customer_id
+                LEFT JOIN sales s ON c.id = s.customer_id AND s.sale_date > $1
+                {where_clause}
+                GROUP BY c.id, c.customer_number, c.first_name, c.last_name, c.company_name,
+                         c.customer_type, c.trading_experience, k.risk_category, k.overall_risk_score, k.kyc_status
+                ORDER BY k.overall_risk_score, transaction_count DESC
+                LIMIT 10
+                """,
+                datetime.now() - timedelta(days=90),
+                *params
+            )
+            
+            return [
+                {
+                    "customer_id": str(row['id']),
+                    "customer_number": row['customer_number'],
+                    "name": f"{row['first_name'] or ''} {row['last_name'] or ''}".strip() or row['company_name'],
+                    "similarity_score": self._calculate_similarity_score(customer_profile, dict(row)),
+                    "risk_comparison": {
+                        "risk_category": row['risk_category'],
+                        "risk_score": row['overall_risk_score'],
+                        "kyc_status": row['kyc_status']
+                    },
+                    "activity_comparison": {
+                        "transaction_count": row['transaction_count'],
+                        "avg_transaction_size": float(row['avg_transaction_size']) if row['avg_transaction_size'] else 0
+                    }
+                }
+                for row in similar_customers
+            ]
+    
+    # Transaction Monitoring (Agent-Optimized)
+    
+    async def analyze_transaction_risk(
+        self, 
+        transaction_data: TransactionData,
+        customer_profile: CustomerProfile
+    ) -> Dict[str, Any]:
+        """Comprehensive transaction risk analysis for agents"""
+        
+        async with self.get_postgres_connection() as conn:
+            # Get customer transaction history
+            historical_transactions = await conn.fetch(
+                """
+                SELECT total_amount, sale_date, payment_method, delivery_method
+                FROM sales
+                WHERE customer_id = $1 AND sale_date > $2
+                ORDER BY sale_date DESC
+                LIMIT 20
+                """,
+                customer_profile.customer_id,
+                datetime.now() - timedelta(days=180)
+            )
+            
+            # Analyze velocity patterns
+            velocity_analysis = self._analyze_transaction_velocity(
+                transaction_data, 
+                [dict(row) for row in historical_transactions]
+            )
+            
+            # Check against customer declared patterns
+            pattern_consistency = self._check_pattern_consistency(
+                transaction_data,
+                customer_profile,
+                [dict(row) for row in historical_transactions]
+            )
+            
+            # Threshold breach analysis
+            threshold_analysis = await self._analyze_threshold_breaches(
+                conn, transaction_data, customer_profile
+            )
+            
+            # Geographic risk analysis
+            geographic_risk = await self._analyze_geographic_risk(conn, transaction_data)
+            
+            return {
+                "overall_risk_score": self._calculate_transaction_risk_score(
+                    velocity_analysis, pattern_consistency, threshold_analysis, geographic_risk
+                ),
+                "velocity_analysis": velocity_analysis,
+                "pattern_consistency": pattern_consistency,
+                "threshold_analysis": threshold_analysis,
+                "geographic_risk": geographic_risk,
+                "recommendations": self._generate_transaction_recommendations(
+                    velocity_analysis, pattern_consistency, threshold_analysis
+                ),
+                "requires_enhanced_review": self._requires_enhanced_review(
+                    velocity_analysis, pattern_consistency, threshold_analysis
+                ),
+                "auto_block_recommended": self._should_auto_block(
+                    velocity_analysis, threshold_analysis, geographic_risk
+                )
+            }
+    
+    # Investigation Support
+    
+    async def build_customer_network_graph(self, customer_id: str, depth: int = 2) -> Dict[str, Any]:
+        """Build customer relationship network using Neo4j"""
+        
+        async with self.neo4j_driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (c:Customer {id: $customer_id})
+                OPTIONAL MATCH path = (c)-[*1..$depth]-(related)
+                WHERE related:Customer OR related:Transaction OR related:Account
+                RETURN c, path, related
+                LIMIT 100
+                """,
+                customer_id=customer_id,
+                depth=depth
+            )
+            
+            nodes = []
+            relationships = []
+            
+            async for record in result:
+                # Process nodes and relationships
+                if record["path"]:
+                    for node in record["path"].nodes:
+                        nodes.append({
+                            "id": node.id,
+                            "labels": list(node.labels),
+                            "properties": dict(node)
+                        })
+                    
+                    for rel in record["path"].relationships:
+                        relationships.append({
+                            "id": rel.id,
+                            "type": rel.type,
+                            "start_node": rel.start_node.id,
+                            "end_node": rel.end_node.id,
+                            "properties": dict(rel)
+                        })
+            
+            return {
+                "center_customer_id": customer_id,
+                "nodes": nodes,
+                "relationships": relationships,
+                "network_analysis": self._analyze_customer_network(nodes, relationships),
+                "risk_indicators": self._identify_network_risk_indicators(nodes, relationships)
+            }
+    
+    async def search_compliance_history(
+        self, 
+        customer_id: Optional[str] = None,
+        search_terms: List[str] = None,
+        date_range: Tuple[datetime, datetime] = None
+    ) -> List[Dict[str, Any]]:
+        """Search compliance history using Elasticsearch"""
+        
+        # Build Elasticsearch query
+        must_clauses = []
+        
+        if customer_id:
+            must_clauses.append({"term": {"customer_id": customer_id}})
+            
+        if search_terms:
+            must_clauses.append({
+                "multi_match": {
+                    "query": " ".join(search_terms),
+                    "fields": ["case_title", "case_description", "resolution_summary"]
+                }
+            })
+        
+        if date_range:
+            must_clauses.append({
+                "range": {
+                    "reported_date": {
+                        "gte": date_range[0].isoformat(),
+                        "lte": date_range[1].isoformat()
+                    }
+                }
+            })
+        
+        query = {"bool": {"must": must_clauses}} if must_clauses else {"match_all": {}}
+        
+        try:
+            result = await self.es_client.search(
+                index="compliance_cases",
+                body={
+                    "query": query,
+                    "sort": [{"reported_date": {"order": "desc"}}],
+                    "size": 50
+                }
+            )
+            
+            return [
+                {
+                    "case_id": hit["_source"]["case_id"],
+                    "customer_id": hit["_source"]["customer_id"],
+                    "case_type": hit["_source"]["case_type"],
+                    "case_title": hit["_source"]["case_title"],
+                    "reported_date": hit["_source"]["reported_date"],
+                    "status": hit["_source"]["status"],
+                    "risk_level": hit["_source"]["risk_level"],
+                    "resolution_summary": hit["_source"].get("resolution_summary", ""),
+                    "relevance_score": hit["_score"]
+                }
+                for hit in result["hits"]["hits"]
+            ]
+            
+        except Exception as e:
+            logger.error(f"Elasticsearch compliance search failed: {e}")
+            return []
+    
+    # Agent-Specific Optimized Queries
+    
+    async def get_agent_context_data(
+        self, 
+        customer_id: str, 
+        context_type: str = "comprehensive"
+    ) -> Dict[str, Any]:
+        """Get comprehensive context data optimized for agent decision making"""
+        
+        if context_type == "comprehensive":
+            # Parallel data gathering for speed
+            customer_task = self.get_customer_profile(customer_id)
+            patterns_task = self.get_customer_transaction_patterns(customer_id)
+            similar_task = self.get_similar_customers(await customer_task) if customer_task else None
+            network_task = self.build_customer_network_graph(customer_id, depth=1)
+            compliance_task = self.search_compliance_history(customer_id=customer_id)
+            
+            # Wait for all data
+            results = await asyncio.gather(
+                customer_task,
+                patterns_task,
+                network_task,
+                compliance_task,
+                return_exceptions=True
+            )
+            
+            customer_profile = results[0] if not isinstance(results[0], Exception) else None
+            transaction_patterns = results[1] if not isinstance(results[1], Exception) else {}
+            network_graph = results[2] if not isinstance(results[2], Exception) else {}
+            compliance_history = results[3] if not isinstance(results[3], Exception) else []
+            
+            # Get similar customers if we have a valid profile
+            similar_customers = []
+            if customer_profile:
+                try:
+                    similar_customers = await self.get_similar_customers(customer_profile)
+                except Exception as e:
+                    logger.warning(f"Could not get similar customers: {e}")
+            
+            return {
+                "customer_profile": customer_profile,
+                "transaction_patterns": transaction_patterns,
+                "similar_customers": similar_customers,
+                "network_graph": network_graph,
+                "compliance_history": compliance_history,
+                "context_completeness": self._assess_context_completeness(
+                    customer_profile, transaction_patterns, network_graph, compliance_history
+                ),
+                "agent_recommendations": self._generate_context_based_recommendations(
+                    customer_profile, transaction_patterns, compliance_history
+                )
+            }
+        
+        else:
+            # Lightweight context for quick decisions
+            customer_profile = await self.get_customer_profile(customer_id)
+            recent_transactions = await self.get_customer_transaction_patterns(customer_id, days=30)
+            
+            return {
+                "customer_profile": customer_profile,
+                "recent_activity": recent_transactions,
+                "quick_risk_assessment": self._quick_risk_assessment(customer_profile, recent_transactions)
+            }
+    
+    # Private helper methods
+    
+    def _analyze_transaction_patterns(self, weekly_data: List[Dict]) -> Dict[str, Any]:
+        """Analyze transaction patterns for suspicious behavior"""
+        if not weekly_data:
+            return {"pattern_type": "insufficient_data"}
+        
+        volumes = [row["weekly_volume"] for row in weekly_data if row["weekly_volume"]]
+        counts = [row["transaction_count"] for row in weekly_data]
+        
+        if not volumes:
+            return {"pattern_type": "no_transactions"}
+        
+        avg_volume = sum(volumes) / len(volumes)
+        volume_variance = sum((v - avg_volume) ** 2 for v in volumes) / len(volumes)
+        
+        return {
+            "pattern_type": "regular" if volume_variance < (avg_volume * 0.5) else "irregular",
+            "avg_weekly_volume": avg_volume,
+            "volume_variance": volume_variance,
+            "trend": "increasing" if volumes[0] > volumes[-1] else "decreasing" if volumes[0] < volumes[-1] else "stable",
+            "suspicious_indicators": self._identify_suspicious_patterns(weekly_data)
+        }
+    
+    def _identify_suspicious_patterns(self, weekly_data: List[Dict]) -> List[str]:
+        """Identify suspicious transaction patterns"""
+        indicators = []
+        
+        if not weekly_data:
+            return indicators
+        
+        volumes = [row["weekly_volume"] for row in weekly_data if row["weekly_volume"]]
+        
+        if len(volumes) > 1:
+            # Check for sudden spikes
+            avg_volume = sum(volumes) / len(volumes)
+            for volume in volumes[:3]:  # Check recent weeks
+                if volume > avg_volume * 3:
+                    indicators.append("sudden_volume_spike")
+                    break
+            
+            # Check for structured patterns (potential structuring)
+            if len(set(volumes)) < len(volumes) * 0.3:  # Too many similar amounts
+                indicators.append("potential_structuring")
+        
+        return indicators
+    
+    def _calculate_similarity_score(self, profile1: CustomerProfile, profile2_dict: Dict) -> float:
+        """Calculate similarity score between customers"""
+        score = 0.0
+        factors = 0
+        
+        # Customer type match
+        if profile1.customer_type.value == profile2_dict.get("customer_type"):
+            score += 0.3
+        factors += 0.3
+        
+        # Risk category similarity
+        risk_map = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+        risk1 = risk_map.get(profile1.risk_category.value, 2)
+        risk2 = risk_map.get(profile2_dict.get("risk_category", "medium"), 2)
+        risk_similarity = 1 - abs(risk1 - risk2) / 3
+        score += risk_similarity * 0.4
+        factors += 0.4
+        
+        # Trading experience
+        if profile1.trading_experience == profile2_dict.get("trading_experience"):
+            score += 0.3
+        factors += 0.3
+        
+        return score / factors if factors > 0 else 0.0
+    
+    def _analyze_transaction_velocity(self, new_transaction: TransactionData, history: List[Dict]) -> Dict[str, Any]:
+        """Analyze transaction velocity patterns"""
+        if not history:
+            return {"velocity_risk": "no_history", "risk_score": 0.5}
+        
+        # Calculate recent transaction frequency
+        recent_transactions = [
+            t for t in history 
+            if datetime.fromisoformat(str(t["sale_date"])) > datetime.now() - timedelta(days=30)
+        ]
+        
+        monthly_frequency = len(recent_transactions)
+        monthly_volume = sum(float(t["total_amount"]) for t in recent_transactions)
+        
+        # Compare with new transaction
+        velocity_risk_score = 0.0
+        risk_indicators = []
+        
+        if monthly_frequency > 10:  # High frequency
+            velocity_risk_score += 0.3
+            risk_indicators.append("high_frequency")
+        
+        if monthly_volume + new_transaction.amount > 100000:  # High volume
+            velocity_risk_score += 0.4
+            risk_indicators.append("high_volume")
+        
+        # Check for burst patterns
+        daily_transactions = {}
+        for t in recent_transactions:
+            date = datetime.fromisoformat(str(t["sale_date"])).date()
+            daily_transactions[date] = daily_transactions.get(date, 0) + 1
+        
+        max_daily = max(daily_transactions.values()) if daily_transactions else 0
+        if max_daily > 5:
+            velocity_risk_score += 0.3
+            risk_indicators.append("burst_pattern")
+        
+        return {
+            "velocity_risk": "high" if velocity_risk_score > 0.6 else "medium" if velocity_risk_score > 0.3 else "low",
+            "risk_score": velocity_risk_score,
+            "monthly_frequency": monthly_frequency,
+            "monthly_volume": monthly_volume,
+            "risk_indicators": risk_indicators
+        }
+    
+    def _check_pattern_consistency(
+        self, 
+        new_transaction: TransactionData,
+        customer_profile: CustomerProfile,
+        history: List[Dict]
+    ) -> Dict[str, Any]:
+        """Check transaction consistency with customer profile and history"""
+        
+        consistency_score = 1.0
+        inconsistencies = []
+        
+        # Check amount consistency
+        if history:
+            avg_amount = sum(float(t["total_amount"]) for t in history) / len(history)
+            if new_transaction.amount > avg_amount * 5:
+                consistency_score -= 0.3
+                inconsistencies.append("unusual_amount")
+        
+        # Check payment method consistency
+        if history:
+            common_payment_methods = set(t["payment_method"] for t in history[-10:])
+            if new_transaction.payment_method not in common_payment_methods:
+                consistency_score -= 0.2
+                inconsistencies.append("unusual_payment_method")
+        
+        # Check against customer limits
+        if customer_profile.annual_trading_limit:
+            if new_transaction.amount > customer_profile.annual_trading_limit * 0.5:  # Single transaction > 50% of annual limit
+                consistency_score -= 0.3
+                inconsistencies.append("exceeds_expected_transaction_size")
+        
+        return {
+            "consistency_score": max(consistency_score, 0.0),
+            "consistency_level": "high" if consistency_score > 0.8 else "medium" if consistency_score > 0.5 else "low",
+            "inconsistencies": inconsistencies
+        }
+    
+    async def _analyze_threshold_breaches(
+        self,
+        conn,
+        transaction_data: TransactionData,
+        customer_profile: CustomerProfile
+    ) -> Dict[str, Any]:
+        """Analyze regulatory and internal threshold breaches"""
+        
+        breaches = []
+        
+        # Cash transaction thresholds (€10,000 for precious metals)
+        if transaction_data.cash_equivalent and transaction_data.amount > 10000:
+            breaches.append({
+                "threshold_type": "cash_transaction_limit",
+                "threshold_value": 10000,
+                "actual_value": transaction_data.amount,
+                "severity": "high",
+                "regulatory_requirement": "UK Money Laundering Regulations 2017"
+            })
+        
+        # Single transaction reporting threshold (€15,000)
+        if transaction_data.amount > 15000:
+            breaches.append({
+                "threshold_type": "single_transaction_reporting",
+                "threshold_value": 15000,
+                "actual_value": transaction_data.amount,
+                "severity": "medium",
+                "regulatory_requirement": "Occasional transaction CDD requirement"
+            })
+        
+        # Customer-specific limits
+        if customer_profile.annual_trading_limit and transaction_data.amount > customer_profile.annual_trading_limit:
+            breaches.append({
+                "threshold_type": "customer_limit_breach",
+                "threshold_value": customer_profile.annual_trading_limit,
+                "actual_value": transaction_data.amount,
+                "severity": "high",
+                "regulatory_requirement": "Internal risk management"
+            })
+        
+        return {
+            "breaches": breaches,
+            "breach_count": len(breaches),
+            "highest_severity": max([b["severity"] for b in breaches], default="none"),
+            "requires_reporting": any(b["severity"] == "high" for b in breaches)
+        }
+    
+    async def _analyze_geographic_risk(self, conn, transaction_data: TransactionData) -> Dict[str, Any]:
+        """Analyze geographic risk factors"""
+        
+        risk_score = 0.0
+        risk_factors = []
+        
+        # High-risk jurisdictions (simplified example)
+        high_risk_countries = ["AF", "IR", "KP", "MM"]  # Afghanistan, Iran, North Korea, Myanmar
+        
+        if transaction_data.cross_border:
+            risk_score += 0.3
+            risk_factors.append("cross_border_transaction")
+            
+            # Check delivery location against high-risk countries
+            # This would involve parsing the delivery address
+            # For now, using a placeholder
+            if transaction_data.delivery_address and any(country in transaction_data.delivery_address for country in high_risk_countries):
+                risk_score += 0.5
+                risk_factors.append("high_risk_destination")
+        
+        return {
+            "geographic_risk_score": min(risk_score, 1.0),
+            "risk_level": "high" if risk_score > 0.6 else "medium" if risk_score > 0.3 else "low",
+            "risk_factors": risk_factors
+        }
+    
+    def _calculate_transaction_risk_score(
+        self, 
+        velocity_analysis: Dict,
+        pattern_consistency: Dict,
+        threshold_analysis: Dict,
+        geographic_risk: Dict
+    ) -> float:
+        """Calculate overall transaction risk score"""
+        
+        velocity_score = velocity_analysis.get("risk_score", 0.0) * 0.3
+        consistency_score = (1 - pattern_consistency.get("consistency_score", 1.0)) * 0.3
+        threshold_score = len(threshold_analysis.get("breaches", [])) * 0.2 if len(threshold_analysis.get("breaches", [])) <= 1 else 0.2
+        geo_score = geographic_risk.get("geographic_risk_score", 0.0) * 0.2
+        
+        return min(velocity_score + consistency_score + threshold_score + geo_score, 1.0)
+    
+    def _generate_transaction_recommendations(
+        self,
+        velocity_analysis: Dict,
+        pattern_consistency: Dict,
+        threshold_analysis: Dict
+    ) -> List[str]:
+        """Generate recommendations based on transaction analysis"""
+        
+        recommendations = []
+        
+        if velocity_analysis.get("risk_score", 0) > 0.6:
+            recommendations.append("Enhanced monitoring recommended due to high transaction velocity")
+        
+        if pattern_consistency.get("consistency_score", 1.0) < 0.5:
+            recommendations.append("Customer interview recommended due to unusual transaction pattern")
+        
+        if threshold_analysis.get("breach_count", 0) > 0:
+            recommendations.append("Regulatory reporting may be required due to threshold breaches")
+        
+        if not recommendations:
+            recommendations.append("Transaction appears within normal parameters")
+        
+        return recommendations
+    
+    def _requires_enhanced_review(
+        self,
+        velocity_analysis: Dict,
+        pattern_consistency: Dict,
+        threshold_analysis: Dict
+    ) -> bool:
+        """Determine if transaction requires enhanced review"""
+        
+        return (
+            velocity_analysis.get("risk_score", 0) > 0.7 or
+            pattern_consistency.get("consistency_score", 1.0) < 0.4 or
+            threshold_analysis.get("breach_count", 0) > 1 or
+            any(b["severity"] == "high" for b in threshold_analysis.get("breaches", []))
+        )
+    
+    def _should_auto_block(
+        self,
+        velocity_analysis: Dict,
+        threshold_analysis: Dict,
+        geographic_risk: Dict
+    ) -> bool:
+        """Determine if transaction should be automatically blocked"""
+        
+        return (
+            velocity_analysis.get("risk_score", 0) > 0.9 or
+            geographic_risk.get("geographic_risk_score", 0) > 0.8 or
+            any(b["severity"] == "high" and "cash" in b["threshold_type"] for b in threshold_analysis.get("breaches", []))
+        )
+    
+    def _analyze_customer_network(self, nodes: List[Dict], relationships: List[Dict]) -> Dict[str, Any]:
+        """Analyze customer network for risk indicators"""
+        
+        return {
+            "network_size": len(nodes),
+            "connection_count": len(relationships),
+            "network_density": len(relationships) / max(len(nodes) * (len(nodes) - 1) / 2, 1),
+            "risk_analysis": "comprehensive_network_analysis_would_be_performed_here"
+        }
+    
+    def _identify_network_risk_indicators(self, nodes: List[Dict], relationships: List[Dict]) -> List[str]:
+        """Identify risk indicators from network analysis"""
+        
+        indicators = []
+        
+        if len(nodes) > 20:
+            indicators.append("large_network")
+        
+        if len(relationships) > len(nodes) * 2:
+            indicators.append("highly_connected")
+        
+        return indicators
+    
+    def _assess_context_completeness(self, profile, patterns, network, compliance) -> Dict[str, Any]:
+        """Assess completeness of gathered context data"""
+        
+        completeness_score = 0.0
+        available_data = []
+        missing_data = []
+        
+        if profile:
+            completeness_score += 0.4
+            available_data.append("customer_profile")
+        else:
+            missing_data.append("customer_profile")
+        
+        if patterns:
+            completeness_score += 0.3
+            available_data.append("transaction_patterns")
+        else:
+            missing_data.append("transaction_patterns")
+        
+        if network:
+            completeness_score += 0.2
+            available_data.append("network_graph")
+        else:
+            missing_data.append("network_graph")
+        
+        if compliance:
+            completeness_score += 0.1
+            available_data.append("compliance_history")
+        else:
+            missing_data.append("compliance_history")
+        
+        return {
+            "completeness_score": completeness_score,
+            "available_data": available_data,
+            "missing_data": missing_data,
+            "sufficiency": "complete" if completeness_score > 0.8 else "partial" if completeness_score > 0.4 else "insufficient"
+        }
+    
+    def _generate_context_based_recommendations(self, profile, patterns, compliance_history) -> List[str]:
+        """Generate recommendations based on available context"""
+        
+        recommendations = []
+        
+        if profile and profile.risk_category == RiskLevel.HIGH:
+            recommendations.append("High-risk customer requires enhanced monitoring")
+        
+        if patterns and patterns.get("pattern_analysis", {}).get("pattern_type") == "irregular":
+            recommendations.append("Irregular transaction patterns detected - consider investigation")
+        
+        if compliance_history and len(compliance_history) > 0:
+            recommendations.append("Previous compliance history exists - review for patterns")
+        
+        if not recommendations:
+            recommendations.append("Customer appears to be low-risk based on available data")
+        
+        return recommendations
+    
+    def _quick_risk_assessment(self, profile, recent_transactions) -> Dict[str, Any]:
+        """Quick risk assessment for lightweight context"""
+        
+        risk_score = 0.0
+        
+        if profile:
+            if profile.risk_category == RiskLevel.HIGH:
+                risk_score += 0.4
+            elif profile.risk_category == RiskLevel.CRITICAL:
+                risk_score += 0.6
+            
+            if profile.pep_status:
+                risk_score += 0.3
+            
+            if profile.sanctions_matches:
+                risk_score += 0.4
+        
+        if recent_transactions:
+            transaction_count = len(recent_transactions.get("weekly_patterns", []))
+            if transaction_count > 10:
+                risk_score += 0.2
+        
+        return {
+            "quick_risk_score": min(risk_score, 1.0),
+            "risk_level": "high" if risk_score > 0.6 else "medium" if risk_score > 0.3 else "low",
+            "primary_risk_factors": self._identify_primary_risk_factors(profile, recent_transactions)
+        }
+    
+    def _identify_primary_risk_factors(self, profile, recent_transactions) -> List[str]:
+        """Identify primary risk factors for quick assessment"""
+        
+        factors = []
+        
+        if profile:
+            if profile.pep_status:
+                factors.append("pep_status")
+            if profile.sanctions_matches:
+                factors.append("sanctions_matches")
+            if profile.risk_category in [RiskLevel.HIGH, RiskLevel.CRITICAL]:
+                factors.append("high_risk_category")
+        
+        if recent_transactions:
+            patterns = recent_transactions.get("pattern_analysis", {})
+            if patterns.get("pattern_type") == "irregular":
+                factors.append("irregular_patterns")
+        
+        return factors
