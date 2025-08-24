@@ -284,7 +284,7 @@ class LocalIntelligenceService(NewsIntelligenceService):
         
         structured_llm = self.llm.with_structured_output(KYCComplianceResponse)
         
-        # Prepare search results for LLM consumption
+        # Prepare search results for LLM consumption with match reasoning
         es_context = []
         for result in elasticsearch_results[:5]:  # Top 5 results
             es_context.append({
@@ -292,7 +292,9 @@ class LocalIntelligenceService(NewsIntelligenceService):
                 "content": result.get("content", "")[:1000],  # First 1000 chars
                 "document_type": result.get("document_type", ""),
                 "category": result.get("category", ""),
-                "score": result.get("score", 0.0)
+                "score": result.get("score", 0.0),
+                "match_reason": result.get("match_reason", f"Direct match for query terms in document content"),
+                "why_returned": f"This document was returned because it directly contains the search terms '{user_query}' in its content"
             })
         
         graph_context = []
@@ -302,7 +304,9 @@ class LocalIntelligenceService(NewsIntelligenceService):
                 "source_regulation": result.get("source_regulation", ""),
                 "policy_connection": result.get("policy_connection", ""),
                 "connected_topics": result.get("connected_topics", []),
-                "related_procedures": result.get("related_procedures", [])
+                "related_procedures": result.get("related_procedures", []),
+                "match_reason": result.get("match_reason", result.get("connection_reason", "")),
+                "why_returned": f"This relationship was discovered because it connects to topics related to '{user_query}' through knowledge graph analysis, not direct text matching"
             })
         
         prompt = f"""
@@ -331,9 +335,14 @@ class LocalIntelligenceService(NewsIntelligenceService):
         IMPORTANT INSTRUCTIONS:
         1. In your primary_answer, explicitly mention what comes from "direct document matches" vs "relational knowledge connections"
         2. Use phrases like "According to direct document matches..." and "Through relational analysis, we also discover..."
-        3. For elasticsearch_summary: Focus on what the exact matching documents contain
-        4. For graph_relationships_summary: Focus on what additional concepts/relationships were discovered
-        5. For arrays, provide actual arrays, not bullet-pointed text
+        3. For elasticsearch_summary: EXPLAIN WHY each document was returned (use the "why_returned" field)
+        4. For graph_relationships_summary: EXPLAIN WHY each relationship was discovered (use the "why_returned" field)
+        5. Be specific about match reasons - explain that direct matches contain the actual query terms, while relational matches are conceptually connected
+        6. For arrays, provide actual arrays, not bullet-pointed text
+        
+        CRITICAL: Always explain WHY each result was returned:
+        - Direct matches: "This document was returned because it contains your search terms..."
+        - Relational matches: "This connection was discovered because it relates to your query through..."
         
         Make it clear to the user what information is directly sourced vs what is discovered through relationships.
         """

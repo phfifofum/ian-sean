@@ -26,6 +26,7 @@ from .kyc_monitoring_supervisor import MonitoringSupervisorAgent
 from .kyc_investigation_supervisor import InvestigationSupervisorAgent
 from .kyc_swarm_agents import KYCSwarmCoordinator
 from src.services.news.intelligence import LocalIntelligenceService
+from src.utils.elastic_and_neo_search import ElasticAndNeoSearch
 
 logger = logging.getLogger(__name__)
 
@@ -512,46 +513,80 @@ def create_master_supervisor_workflow(checkpointer=None):
             
             add_reasoning_to_state(state, "Initialized KYC knowledge base search")
             
-            # 1. ELASTICSEARCH DIRECT SEARCH - KYC Knowledge Base
+            # UNIFIED SEARCH with Elasticsearch + Neo4j Graph RAG (with deduplication)
             elasticsearch_results = []
-            try:
-                # Search KYC knowledge base directly (async)
-                add_reasoning_to_state(state, f"DEBUG: About to search KYC knowledge base with query: {query_text}")
-                search_results = await kyc_knowledge.search_knowledge_base(
-                    query=query_text
-                    # No filters - test basic search functionality
-                )
-                add_reasoning_to_state(state, f"DEBUG: Raw search results type: {type(search_results)}, length: {len(search_results) if search_results else 'None'}")
-                elasticsearch_results = search_results[:3] if search_results else []  # Top 3 direct matches
-                add_reasoning_to_state(state, f"Elasticsearch KYC search: Found {len(elasticsearch_results)} direct matches")
-            except Exception as e:
-                add_reasoning_to_state(state, f"Elasticsearch search failed: {e}")
-                import traceback
-                add_reasoning_to_state(state, f"DEBUG: Full error traceback: {traceback.format_exc()}")
-            
-            # 2. NEO4J GRAPH RAG SEARCH - KYC Relationships
             graph_results = []
             try:
-                # Simulate Neo4j graph relationships for KYC data
-                # In production, this would query actual Neo4j relationships
-                if "aml" in query_text.lower() or "due diligence" in query_text.lower():
-                    graph_results = [
-                        {
-                            "relationship_type": "RELATED_TO",
-                            "source_regulation": "UK Money Laundering Regulations 2017",
-                            "connected_topics": ["Enhanced Due Diligence", "Customer Identification", "Source of Funds"],
-                            "relationship_strength": 0.95
-                        },
-                        {
-                            "relationship_type": "REQUIRES",
-                            "policy_connection": "Internal EDD Policy",
-                            "related_procedures": ["PEP Screening", "High-Risk Jurisdiction Assessment"],
-                            "relationship_strength": 0.87
-                        }
-                    ]
-                add_reasoning_to_state(state, f"Neo4j Graph RAG: Found {len(graph_results)} relationship connections")
+                # Use the unified search utility that handles both ES and Neo4j with proper deduplication
+                add_reasoning_to_state(state, f"DEBUG: Using unified search for query: {query_text}")
+                
+                # Initialize unified search (this handles both ES and Neo4j)
+                unified_search = ElasticAndNeoSearch()
+                
+                # Perform comprehensive search with deduplication
+                search_response = await unified_search.db_search(
+                    query=query_text,
+                    agent_type="kyc_compliance",
+                    limit=10,  # Get more results for analysis
+                    search_mode="term"
+                )
+                
+                if search_response.get("success"):
+                    # Extract Elasticsearch results (direct matches)
+                    local_results = search_response.get("local_results", [])
+                    elasticsearch_results = []
+                    for result in local_results[:5]:  # Top 5 direct matches
+                        elasticsearch_results.append({
+                            "id": result.get("id"),
+                            "title": result.get("title", ""),
+                            "content": result.get("content", "")[:1000],  # First 1000 chars
+                            "document_type": result.get("document_type", "regulation"),
+                            "category": result.get("category", "general"),
+                            "score": result.get("relevance_score", result.get("_score", 0.0)),
+                            "source": result.get("source", "KYC Knowledge Base"),
+                            "match_reason": f"Direct text match for query: '{query_text}'"
+                        })
+                    
+                    # Extract Neo4j Graph RAG results (relational connections, already deduplicated)
+                    graph_articles = search_response.get("graph_results", [])
+                    graph_results = []
+                    for article in graph_articles[:3]:  # Top 3 relational connections
+                        graph_results.append({
+                            "id": article.get("id"),
+                            "relationship_type": "CONCEPTUALLY_RELATED",
+                            "source_title": article.get("title", ""),
+                            "connected_topics": article.get("topics", []),
+                            "relationship_strength": min(article.get("relevance_score", 0.0) / 10.0, 1.0),  # Normalize to 0-1
+                            "connection_reason": f"Graph discovered through topic relationships and content similarity",
+                            "match_reason": f"Relational connection discovered through knowledge graph analysis"
+                        })
+                    
+                    add_reasoning_to_state(state, f"Unified search: {len(elasticsearch_results)} direct matches, {len(graph_results)} graph connections")
+                    add_reasoning_to_state(state, f"DEBUG: Deduplication handled by unified search utility")
+                else:
+                    add_reasoning_to_state(state, f"Unified search failed: {search_response.get('error', 'Unknown error')}")
+                    
             except Exception as e:
-                add_reasoning_to_state(state, f"Graph RAG search failed: {e}")
+                add_reasoning_to_state(state, f"Unified search failed: {e}")
+                import traceback
+                add_reasoning_to_state(state, f"DEBUG: Full error traceback: {traceback.format_exc()}")
+                
+                # Fallback to direct KYC knowledge base search
+                try:
+                    add_reasoning_to_state(state, f"Falling back to direct KYC knowledge base search")
+                    search_results = await kyc_knowledge.search_knowledge_base(query=query_text)
+                    elasticsearch_results = []
+                    for result in (search_results or [])[:3]:
+                        elasticsearch_results.append({
+                            "title": result.get("title", ""),
+                            "content": result.get("content", "")[:1000],
+                            "document_type": result.get("document_type", "regulation"),
+                            "category": result.get("category", "general"),
+                            "score": result.get("score", 0.0),
+                            "match_reason": f"Direct fallback search for: '{query_text}'"
+                        })
+                except Exception as fallback_e:
+                    add_reasoning_to_state(state, f"Fallback search also failed: {fallback_e}")
             
             # 3. LLM-POWERED RESPONSE GENERATION using Claude Sonnet 4
             references = []
