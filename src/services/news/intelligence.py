@@ -8,11 +8,31 @@ import os
 from typing import Dict, List, Optional
 from pydantic import BaseModel, Field
 from langchain_anthropic import ChatAnthropic
-from .base import NewsIntelligenceService
+from ..base import NewsIntelligenceService
 
 logger = logging.getLogger(__name__)
 
 # Pydantic models for structured output
+class KYCComplianceResponse(BaseModel):
+    """Schema for KYC/AML compliance responses synthesized from search results"""
+    # Primary response
+    primary_answer: str = Field(description="Main answer to the compliance question, comprehensive and professional")
+    regulatory_basis: str = Field(description="Legal/regulatory basis for the answer (e.g., 'UK Money Laundering Regulations 2017')")
+    confidence_score: float = Field(description="Confidence in the answer quality (0.0-1.0)")
+    
+    # Source analysis
+    elasticsearch_summary: str = Field(description="Summary of findings from Elasticsearch direct matches")
+    graph_relationships_summary: str = Field(description="Summary of insights from Neo4j graph relationships")
+    
+    # Practical guidance  
+    key_requirements: List[str] = Field(description="Bulleted list of key compliance requirements")
+    practical_steps: List[str] = Field(description="Actionable steps for implementation")
+    applicable_thresholds: Dict[str, str] = Field(description="Relevant monetary/risk thresholds mentioned")
+    
+    # References integration
+    most_relevant_sources: List[str] = Field(description="Top 3-5 most relevant source documents titles")
+    supporting_policies: List[str] = Field(description="Internal policies that support this guidance")
+
 class ComprehensiveArticleAnalysis(BaseModel):
     """Single unified schema for all article analysis including multimedia"""
     # Core content
@@ -253,6 +273,88 @@ class LocalIntelligenceService(NewsIntelligenceService):
         except Exception as e:
             logger.error(f"Relationship building failed: {e}")
             return {"relationships": [], "error": str(e)}
+    
+    async def generate_kyc_response(
+        self, 
+        user_query: str, 
+        elasticsearch_results: List[dict], 
+        graph_results: List[dict]
+    ) -> dict:
+        """Generate intelligent KYC/AML compliance response from search results using Claude Sonnet 4"""
+        
+        structured_llm = self.llm.with_structured_output(KYCComplianceResponse)
+        
+        # Prepare search results for LLM consumption
+        es_context = []
+        for result in elasticsearch_results[:5]:  # Top 5 results
+            es_context.append({
+                "title": result.get("title", ""),
+                "content": result.get("content", "")[:1000],  # First 1000 chars
+                "document_type": result.get("document_type", ""),
+                "category": result.get("category", ""),
+                "score": result.get("score", 0.0)
+            })
+        
+        graph_context = []
+        for result in graph_results[:3]:  # Top 3 relationships
+            graph_context.append({
+                "relationship_type": result.get("relationship_type", ""),
+                "source_regulation": result.get("source_regulation", ""),
+                "policy_connection": result.get("policy_connection", ""),
+                "connected_topics": result.get("connected_topics", []),
+                "related_procedures": result.get("related_procedures", [])
+            })
+        
+        prompt = f"""
+        You are a KYC/AML compliance expert. Generate a comprehensive response to this compliance question:
+        
+        **User Question:** "{user_query}"
+        
+        **Elasticsearch Direct Results:**
+        {json.dumps(es_context, indent=2)}
+        
+        **Neo4j Graph Relationships:**
+        {json.dumps(graph_context, indent=2)}
+        
+        CRITICAL: Return structured JSON with the following exact format:
+        - primary_answer: Comprehensive text response (string)
+        - regulatory_basis: Legal basis like "UK Money Laundering Regulations 2017" (string)
+        - confidence_score: 0.0 to 1.0 (number)
+        - elasticsearch_summary: What Elasticsearch results tell us (string)
+        - graph_relationships_summary: Graph insights summary (string)
+        - key_requirements: Array of requirement strings (each as separate string in array)
+        - practical_steps: Array of implementation step strings (each as separate string in array)  
+        - applicable_thresholds: Object with key-value pairs like {{"enhanced_due_diligence": "£10,000"}}
+        - most_relevant_sources: Array of document title strings (each title as separate string)
+        - supporting_policies: Array of policy name strings (each as separate string)
+        
+        IMPORTANT: For arrays, provide actual arrays, not bullet-pointed text. For example:
+        - key_requirements should be: ["Verify customer identity", "Conduct ongoing monitoring"]  
+        - NOT: "- Verify customer identity\n- Conduct ongoing monitoring"
+        
+        Focus on practical compliance guidance based on the search results provided.
+        """
+        
+        try:
+            response = await structured_llm.ainvoke(prompt)
+            logger.info(f"Generated KYC response for query: {user_query}")
+            return response.dict()
+            
+        except Exception as e:
+            logger.error(f"KYC response generation failed: {e}")
+            return {
+                "primary_answer": f"Unable to generate detailed response for '{user_query}'. Please consult compliance documentation.",
+                "regulatory_basis": "Unknown",
+                "confidence_score": 0.1,
+                "elasticsearch_summary": "Processing error",
+                "graph_relationships_summary": "Processing error",
+                "key_requirements": [],
+                "practical_steps": [],
+                "applicable_thresholds": {},
+                "most_relevant_sources": [],
+                "supporting_policies": [],
+                "error": str(e)
+            }
     
     async def analyze_source(self, domain: str, sample_content: str) -> dict:
         """Analyze news source characteristics"""

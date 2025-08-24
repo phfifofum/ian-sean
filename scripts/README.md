@@ -1,288 +1,297 @@
-# Daily Job System - Scripts Directory
+# Bullion Agents - Scripts Directory
 
-This directory contains the daily news crawling job system for automated data acquisition.
+This directory contains scripts for managing the Bullion Agents system, organized by functionality.
 
-## 📋 Scripts Overview
+## 📋 Directory Structure
 
-### 🚀 `daily_crawl.py`
-Main daily crawl job that processes BBC News and Metal Daily sources with optional direct URL support.
+```
+scripts/
+├── README.md                          # This file
+├── restart_all_services.sh           # Restart app services only (preserve data)
+├── restart_all_services_and_docker.sh # Restart complete system (preserve data)
+├── delete_database_content.sh        # Delete database content with safety checks
+├── news/                              # News-related scripts
+│   ├── run_daily_job.sh              # News crawling job wrapper
+│   ├── run_frontend.sh               # Frontend development server
+│   └── logs/                         # News crawling logs
+└── kyc/                              # KYC-related scripts (for future KYC tools)
+```
+
+## 🚀 System Management Scripts
+
+### 🔄 `restart_all_services.sh`
+Restarts Python backend and Vite frontend while keeping Docker containers running.
 
 **Usage:**
 ```bash
-# Basic daily crawl (BBC + Metal Daily)
-python daily_crawl.py
+# Restart app services (keep Docker running)
+./scripts/restart_all_services.sh
 
-# Add direct URLs
-python daily_crawl.py --urls https://example.com/news https://another-site.com
+# Stop app services only
+./scripts/restart_all_services.sh stop
+```
 
-# Dry run (no actual processing)
-python daily_crawl.py --dry-run
+**Features:**
+- ✅ Preserves all data (SQLite, Neo4j, Elasticsearch)
+- ✅ Smart PID management for clean shutdowns
+- ✅ Virtual environment activation
+- ✅ Dependency checking
+- ✅ Service health verification
 
-# Set log level
-python daily_crawl.py --log-level DEBUG
+### 🐳 `restart_all_services_and_docker.sh`
+Complete system restart including Docker containers (Neo4j, Elasticsearch, Redis).
+
+**Usage:**
+```bash
+# Full system restart (preserve all data)
+./scripts/restart_all_services_and_docker.sh
+
+# Stop complete system
+./scripts/restart_all_services_and_docker.sh stop
+```
+
+**Features:**
+- ✅ **Data preservation**: All database volumes and content preserved
+- ✅ Docker container restart with volume reattachment
+- ✅ Container health checking
+- ✅ Full system orchestration
+- ✅ Comprehensive logging
+
+**Important:** This script **preserves all data** - database volumes are reattached, not deleted.
+
+### 🗑️ `delete_database_content.sh`
+Safely deletes database content with verification and safety checks.
+
+**Usage:**
+```bash
+# Delete specific database
+./scripts/delete_database_content.sh elasticsearch
+./scripts/delete_database_content.sh neo4j
+
+# Delete all databases
+./scripts/delete_database_content.sh all
+```
+
+**Safety Features:**
+- ✅ Pre-deletion verification (checks if databases are running)
+- ✅ Content counting before deletion
+- ✅ Post-deletion verification with curl checks
+- ✅ Only completes if databases are confirmed empty
+- ✅ Interactive confirmation prompts
+- ✅ Detailed logging and status reporting
+
+**API Integration:**
+Available via FastAPI endpoint: `DELETE /dev/clear-databases?database={target}`
+
+```bash
+# Via API (automatic confirmation)
+curl -X DELETE "http://localhost:8000/dev/clear-databases?database=elasticsearch"
+curl -X DELETE "http://localhost:8000/dev/clear-databases?database=neo4j"
+curl -X DELETE "http://localhost:8000/dev/clear-databases?database=all"
+```
+
+## 📰 News System Scripts (`news/`)
+
+### 🚀 `news/run_daily_job.sh`
+Shell wrapper for automated news crawling with environment setup.
+
+**Usage:**
+```bash
+# Basic news crawl
+./scripts/news/run_daily_job.sh
+
+# With custom URLs
+./scripts/news/run_daily_job.sh --urls https://example.com/news
+
+# Pass through other arguments
+./scripts/news/run_daily_job.sh --dry-run --log-level DEBUG
 ```
 
 **Features:**
 - ✅ BBC News RSS feeds crawling
-- ✅ Metal Daily JavaScript redirect resolution  
-- ✅ Optional direct URL crawling
-- ✅ Graph RAG integration
-- ✅ Comprehensive logging
-- ✅ Error handling and graceful degradation
+- ✅ Metal Daily JavaScript redirect resolution
+- ✅ Custom URL processing
+- ✅ Virtual environment activation
+- ✅ Error handling and logging
 
-### 📅 `job_scheduler.py`
-Cron-like scheduler for automated daily jobs with configuration management.
-
-**Usage:**
-```bash
-# Run the scheduler (keeps running)
-python job_scheduler.py run
-
-# Add a new scheduled job
-python job_scheduler.py add "evening_crawl" "18:30"
-
-# Add job with direct URLs
-python job_scheduler.py add "custom_crawl" "12:00" --urls https://site1.com https://site2.com
-
-# List all jobs
-python job_scheduler.py list
-
-# Enable/disable jobs
-python job_scheduler.py enable "daily_db_update"
-python job_scheduler.py disable "evening_crawl"
-
-# Remove a job
-python job_scheduler.py remove "evening_crawl"
-
-# Run immediate crawl
-python job_scheduler.py now
-python job_scheduler.py now --urls https://example.com
-```
-
-**Default Schedule:**
-- `daily_db_update`: Runs at 9:00 AM daily
-- Processes BBC News feeds and Metal Daily redirects
-- Can be customized via `job_config.json`
-
-### 🔧 `run_daily_job.sh`
-Shell wrapper for easy execution with proper environment setup.
+### 🎨 `news/run_frontend.sh`
+Development frontend server for news UI.
 
 **Usage:**
 ```bash
-# Basic run
-./scripts/run_daily_job.sh
-
-# With direct URLs
-./scripts/run_daily_job.sh --urls https://example.com/news
-
-# All arguments are passed through to daily_crawl.py
-./scripts/run_daily_job.sh --dry-run --log-level DEBUG
+# Start frontend development server
+./scripts/news/run_frontend.sh
 ```
 
-**Features:**
-- ✅ Automatic virtual environment activation
-- ✅ Environment variable validation
-- ✅ Project directory detection
-- ✅ Error handling and status reporting
+### 📋 `news/logs/`
+Contains daily crawl logs with detailed processing information:
+- `daily_crawl_YYYYMMDD.log` - Daily crawling results
+- Timestamped logs for debugging and monitoring
 
-## 📁 Directory Structure
+## 🏛️ KYC System Scripts (`kyc/`)
 
-```
-scripts/
-├── README.md              # This file
-├── daily_crawl.py         # Main crawl job script
-├── job_scheduler.py       # Job scheduling system
-├── run_daily_job.sh       # Shell wrapper script
-├── job_config.json        # Scheduler configuration (auto-generated)
-└── logs/                  # Log files directory
-    ├── daily_crawl_YYYYMMDD.log
-    └── scheduler_YYYYMMDD.log
-```
+Currently empty - reserved for future KYC compliance tools and workflows.
 
-## 🔧 Configuration
+## 🔧 Quick Start
 
-### Environment Variables (.env)
+### Complete System Startup
 ```bash
-# Required
-ANTHROPIC_API_KEY=your_claude_sonnet_4_key
+# 1. Start complete system (Docker + Apps)
+./scripts/restart_all_services_and_docker.sh
 
-# Optional - Job limits
-TEST_MODE=false                    # Set to true for testing with limits
-RSS_FEED_ARTICLE_LIMIT=10         # Limit RSS articles (TEST_MODE only)
-METALS_DAILY_ARTICLE_LIMIT=15     # Limit Metal Daily articles (TEST_MODE only)
-WEBSITE_MONITOR_ARTICLE_LIMIT=8   # Limit website crawl articles (TEST_MODE only)
-
-# Neo4j (optional)
-NEO4J_URI=bolt://localhost:7687
-NEO4J_AUTH=neo4j:devpassword
-VECTORS_ENABLED=false              # Disable expensive vector embeddings
+# 2. Verify services are running
+curl http://localhost:8000/health
+curl http://localhost:3000
+curl http://localhost:7474  # Neo4j
+curl http://localhost:9200  # Elasticsearch
 ```
 
-### Job Configuration (job_config.json)
-Auto-generated configuration file for scheduled jobs:
-
-```json
-{
-  "schedules": [
-    {
-      "name": "daily_db_update",
-      "time": "09:00",
-      "enabled": true,
-      "direct_urls": [],
-      "last_run": "2025-01-15T09:00:00"
-    }
-  ]
-}
-```
-
-## 🚀 Quick Start
-
-### 1. Run Once
+### Development Workflow
 ```bash
-# Make sure you're in the project root
-cd /path/to/saas-agents
+# 1. Start Docker only (if not running)
+docker-compose -f docker-compose.dev.yml up -d
 
-# Run daily job once
-./scripts/run_daily_job.sh
+# 2. Restart apps only (keep Docker)
+./scripts/restart_all_services.sh
+
+# 3. Run news crawl
+./scripts/news/run_daily_job.sh
 ```
 
-### 2. Set Up Automated Schedule
+### Database Management
 ```bash
-# Start the scheduler (keeps running)
-python scripts/job_scheduler.py run
+# Clean specific database
+./scripts/delete_database_content.sh elasticsearch
 
-# Or run in background
-nohup python scripts/job_scheduler.py run > scheduler.log 2>&1 &
+# Clean all databases
+./scripts/delete_database_content.sh all
+
+# Via API
+curl -X DELETE "http://localhost:8000/dev/clear-databases?database=all"
 ```
 
-### 3. Add Custom Jobs
+## 🌐 Service URLs
+
+After starting the complete system:
+
+- **🖥️ Frontend**: http://localhost:3000/
+- **🔧 Backend API**: http://localhost:8000/
+- **📊 API Docs**: http://localhost:8000/docs
+- **🗄️ Neo4j Browser**: http://localhost:7474/
+- **🔍 Elasticsearch**: http://localhost:9200/
+
+## 📊 System Status Monitoring
+
+### Health Checks
 ```bash
-# Add evening crawl with custom URLs
-python scripts/job_scheduler.py add "evening_news" "18:00" \
-  --urls https://techcrunch.com https://www.reuters.com/markets
+# Backend health
+curl http://localhost:8000/health
+
+# Database status via API
+curl http://localhost:8000/api/elasticsearch-articles
+curl http://localhost:8000/api/neo4j-graph
 ```
 
-## 📊 Expected Results
+### Log Monitoring
+```bash
+# App services
+tail -f logs/backend.log
+tail -f logs/frontend.log
 
-### Daily Job Output
-```
-🚀 Daily crawl job started at 2025-01-15T09:00:00
-📺 Starting BBC News crawl
-✅ BBC crawl completed - 8 articles processed
-🥇 Starting Metal Daily crawl
-✅ Metal Daily crawl completed - 5 articles processed
-🕸️ Updating Graph RAG with 13 articles
-✅ Daily crawl completed successfully!
-📊 Results: BBC: 8, Metal Daily: 5, Direct URLs: 0
-📊 Total: 13 articles processed in 0:02:45
-```
+# Docker containers
+docker-compose -f docker-compose.dev.yml logs -f
 
-### Scheduler Status
-```
-📅 Scheduler Status (2025-01-15 14:30:15)
-============================================================
-✅ daily_db_update            | Next: 2025-01-16 09:00  | Last: 2025-01-15 09:00
-✅ evening_news               | Next: 2025-01-15 18:00  | Last: Never
-   📎 Direct URLs: 2
-============================================================
+# News crawling
+tail -f scripts/news/logs/daily_crawl_*.log
 ```
 
 ## 🐛 Troubleshooting
 
 ### Common Issues
 
-**Virtual Environment Not Found:**
+**Services Won't Start:**
 ```bash
-# Create virtual environment first
+# Check for port conflicts
+lsof -i :8000  # Backend
+lsof -i :3000  # Frontend
+lsof -i :7474  # Neo4j
+lsof -i :9200  # Elasticsearch
+
+# Kill conflicting processes
+./scripts/restart_all_services_and_docker.sh stop
+```
+
+**Docker Issues:**
+```bash
+# Check container status
+docker-compose -f docker-compose.dev.yml ps
+
+# View container logs
+docker-compose -f docker-compose.dev.yml logs neo4j
+docker-compose -f docker-compose.dev.yml logs elasticsearch
+
+# Restart containers only
+docker-compose -f docker-compose.dev.yml restart
+```
+
+**Virtual Environment Issues:**
+```bash
+# Recreate environment
+rm -rf .venv
 python3 -m venv .venv
 source .venv/bin/activate
 uv sync
 ```
 
-**API Key Missing:**
+**Database Connection Issues:**
 ```bash
-# Check .env file
-grep ANTHROPIC_API_KEY .env
+# Test database connections
+curl http://localhost:9200/_cluster/health  # Elasticsearch
+curl http://localhost:7474/db/data/         # Neo4j
 
-# If missing, add it:
-echo "ANTHROPIC_API_KEY=your_key_here" >> .env
+# Check Docker network
+docker network ls
+docker-compose -f docker-compose.dev.yml logs
 ```
 
-**Neo4j Connection Issues:**
-```bash
-# Start Neo4j container
-docker-compose -f docker-compose.dev.yml up -d
+### Data Recovery
+If you accidentally delete data and need to recover:
 
-# Check if running
-curl http://localhost:7474
+1. **Stop all services**: `./scripts/restart_all_services_and_docker.sh stop`
+2. **Check Docker volumes**: `docker volume ls`
+3. **Restart system**: `./scripts/restart_all_services_and_docker.sh`
+4. **Re-run news crawl**: `./scripts/news/run_daily_job.sh`
+
+## 🔄 Integration
+
+### FastAPI Integration
+All scripts integrate with the main FastAPI application:
+- **Health monitoring**: `/health` endpoint
+- **Database management**: `/dev/clear-databases` endpoint
+- **News crawling**: Background task integration
+- **KYC workflows**: `/api/agents/kyc` endpoint
+
+### LangGraph Agent Integration
+- News agent uses crawled content for analysis
+- KYC agent integrates with Graph RAG for compliance workflows
+- Agents access unified search across all data sources
+
+### Data Flow
 ```
-
-**Permission Errors:**
-```bash
-# Make scripts executable
-chmod +x scripts/*.sh scripts/*.py
-
-# Check directory permissions
-ls -la scripts/
+Scripts → Services → Databases → APIs → Agents → UI
+   ↓         ↓          ↓         ↓       ↓      ↓
+News     Intelligence SQLite   FastAPI News   React
+Crawl    Service     Neo4j    Endpoints Agent  Frontend
+         Graph RAG   Files              KYC
 ```
-
-### Log Files
-- **Daily crawl logs**: `scripts/logs/daily_crawl_YYYYMMDD.log`
-- **Scheduler logs**: `scripts/logs/scheduler_YYYYMMDD.log`
-- **Error details**: Check log files for detailed error messages
-
-## 🔄 Integration with Main System
-
-The daily job system integrates seamlessly with the main news intelligence system:
-
-1. **Uses same services**: Intelligence service, content storage, Graph RAG
-2. **Same data storage**: Articles go to `data/articles.db` and `data/articles/`
-3. **Graph RAG updates**: Automatically builds relationships for new articles
-4. **Search integration**: New articles immediately available via search APIs
-5. **Agent integration**: LangGraph news agent can analyze newly crawled content
-
-## 📈 Production Deployment
-
-### Cron Job Setup (Alternative to scheduler)
-```bash
-# Edit crontab
-crontab -e
-
-# Add daily job at 9 AM
-0 9 * * * /path/to/saas-agents/scripts/run_daily_job.sh >> /var/log/daily_crawl.log 2>&1
-```
-
-### Systemd Service (Linux)
-```ini
-[Unit]
-Description=News Crawl Job Scheduler
-After=network.target
-
-[Service]
-Type=simple
-User=newsbot
-WorkingDirectory=/path/to/saas-agents
-ExecStart=/usr/bin/python3 /path/to/saas-agents/scripts/job_scheduler.py run
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=multi-user.target
-```
-
-### Docker Integration
-The scripts work with the existing Docker setup:
-- Neo4j container for Graph RAG
-- Redis container for caching
-- All dependencies managed via UV
 
 ## 🎯 Best Practices
 
-1. **Monitor logs**: Check daily for processing status and errors
-2. **Test first**: Use `--dry-run` to test configuration changes  
-3. **Backup data**: Regular backups of `data/` directory
-4. **Resource monitoring**: Monitor CPU/memory usage during crawls
-5. **API limits**: Respect source website rate limits and terms of service
-6. **Error handling**: Jobs continue even if individual sources fail
+1. **Always preserve data**: Use restart scripts instead of manual deletion
+2. **Monitor logs**: Check logs after any script execution
+3. **Test safely**: Use `/dev/` endpoints for testing database operations
+4. **Graceful shutdowns**: Use script `stop` commands instead of killing processes
+5. **Environment consistency**: Always run scripts from project root directory
+6. **Health checks**: Verify services after restarts using health endpoints
 
-The daily job system provides reliable, automated news crawling that keeps your intelligence database fresh and up-to-date.
+The scripts provide a robust foundation for managing the complete Bullion Agents system with safety, reliability, and data preservation as primary concerns.

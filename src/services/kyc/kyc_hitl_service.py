@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from enum import Enum
 import uuid
 
-from ..agents.kyc_state_schemas import (
+from agents.kyc.kyc_state_schemas import (
     HITLRequest, KYCAgentState, WorkflowStatus, RiskLevel, 
     AgentDecision, CustomerProfile
 )

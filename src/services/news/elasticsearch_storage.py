@@ -18,7 +18,7 @@ except ImportError:
     ELASTICSEARCH_AVAILABLE = False
     AsyncElasticsearch = None
 
-from .base import ContentStorageService
+from ..base import ContentStorageService
 
 logger = logging.getLogger(__name__)
 

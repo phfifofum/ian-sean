@@ -1,15 +1,16 @@
 #!/bin/bash
 
 # Bullion Agents - Complete Service Management Script
-# Wipes all existing services, clears Docker, and restarts everything fresh
+# Restarts Docker containers AND Python backend + frontend (preserves all data)
 
-echo "🔥 BULLION AGENTS - SERVICE MANAGER"
-echo "==================================="
+echo "🚀 BULLION AGENTS - COMPLETE SYSTEM RESTART"
+echo "============================================"
+echo "⚠️  This script preserves ALL existing data"
 
 # Check if user wants to stop services
 if [ "$1" = "stop" ]; then
-    echo "🛑 STOPPING ALL SERVICES..."
-    echo "=========================="
+    echo "🛑 STOPPING COMPLETE SYSTEM..."
+    echo "=============================="
     
     # Navigate to project root
     cd "$(dirname "$0")/.."
@@ -48,10 +49,10 @@ if [ "$1" = "stop" ]; then
     echo "🐳 Stopping Docker containers..."
     echo "==============================="
     
-    # Stop Docker containers
+    # Stop Docker containers (preserving volumes/data)
     if [ -f "docker-compose.dev.yml" ]; then
         docker-compose -f docker-compose.dev.yml down
-        echo "✅ Docker containers stopped"
+        echo "✅ Docker containers stopped (data preserved)"
     else
         echo "⚠️  No docker-compose.dev.yml found"
     fi
@@ -60,16 +61,19 @@ if [ "$1" = "stop" ]; then
     echo "✅ All services stopped successfully!"
     echo "=================================="
     echo ""
-    echo "🚀 To restart everything:"
+    echo "🚀 To restart complete system:"
+    echo "   ./scripts/restart_all_services_and_docker.sh"
+    echo "🖥️  To restart app services only:"
     echo "   ./scripts/restart_all_services.sh"
     
     exit 0
 fi
 
-echo "🚀 FULL SERVICE RESTART..."
-echo "========================="
+echo "🚀 RESTARTING COMPLETE SYSTEM (Docker + App Services)..."
+echo "========================================================"
+echo "⚠️  Data preservation: All existing data will be preserved"
 
-# Exit on any error
+# Exit on any error  
 set -e
 
 # Navigate to project root
@@ -78,64 +82,58 @@ PROJECT_ROOT=$(pwd)
 echo "📂 Project root: $PROJECT_ROOT"
 
 echo ""
-echo "🛑 STEP 1: Stopping all existing services..."
-echo "============================================"
+echo "🛑 STEP 1: Stopping existing services..."
+echo "======================================="
 
-# Kill any existing Python processes for this project
-echo "🔪 Killing existing Python/FastAPI processes..."
+# Stop services using saved PIDs if available
+if [ -f "logs/backend.pid" ]; then
+    BACKEND_PID=$(cat logs/backend.pid)
+    echo "🛑 Stopping backend (PID: $BACKEND_PID)..."
+    kill $BACKEND_PID 2>/dev/null || echo "   Backend process not found"
+    rm -f logs/backend.pid
+fi
+
+if [ -f "logs/frontend.pid" ]; then
+    FRONTEND_PID=$(cat logs/frontend.pid)
+    echo "🛑 Stopping frontend (PID: $FRONTEND_PID)..."
+    kill $FRONTEND_PID 2>/dev/null || echo "   Frontend process not found"
+    rm -f logs/frontend.pid
+fi
+
+# Kill any remaining processes
+echo "🔪 Killing any remaining Python/FastAPI processes..."
 pkill -f "python.*src/main.py" || echo "   No main.py processes found"
-pkill -f "python.*src.*" || echo "   No src Python processes found"
 pkill -f "uvicorn.*main:app" || echo "   No uvicorn processes found"
 
-# Kill any existing Node/Vite processes
-echo "🔪 Killing existing Node/Vite processes..."
+echo "🔪 Killing any remaining Node/Vite processes..."
 pkill -f "vite" || echo "   No Vite processes found"
 pkill -f "node.*src-ui" || echo "   No Node src-ui processes found"
 
-# Stop any running Docker containers
-echo "🐳 Stopping all Docker containers..."
-docker stop $(docker ps -q) 2>/dev/null || echo "   No containers to stop"
-
 echo ""
-echo "🧹 STEP 2: Cleaning up Docker completely..."
-echo "=========================================="
+echo "🐳 STEP 2: Restarting Docker containers..."
+echo "========================================="
 
-# Remove all containers
-echo "🗑️  Removing all Docker containers..."
-docker rm $(docker ps -a -q) 2>/dev/null || echo "   No containers to remove"
+# Stop Docker containers (preserving volumes/data)
+docker-compose -f docker-compose.dev.yml down || echo "   Docker compose not running"
 
-# Remove all images (optional - comment out if you want to keep images)
-echo "🗑️  Removing all Docker images..."
-docker rmi $(docker images -q) 2>/dev/null || echo "   No images to remove"
+# Start Docker containers (data volumes will be reattached)
+echo "🚀 Starting Docker containers with preserved data..."
+docker-compose -f docker-compose.dev.yml up -d
 
-# Remove all volumes
-echo "🗑️  Removing all Docker volumes..."
-docker volume rm $(docker volume ls -q) 2>/dev/null || echo "   No volumes to remove"
-
-# Remove all networks (except default ones)
-echo "🗑️  Removing custom Docker networks..."
-docker network rm $(docker network ls -q --filter type=custom) 2>/dev/null || echo "   No custom networks to remove"
-
-# Prune everything
-echo "🧽 Docker system prune..."
-docker system prune -af --volumes || echo "   Docker prune completed"
-
-echo ""
-echo "🚀 STEP 3: Starting fresh services..."
-echo "===================================="
-
-# Start Docker services from docker-compose
-echo "🐳 Starting Docker containers (Neo4j, Redis, etc.)..."
-if [ -f "docker-compose.dev.yml" ]; then
-    docker-compose -f docker-compose.dev.yml up -d
-    echo "✅ Docker containers started successfully"
-else
-    echo "⚠️  No docker-compose.dev.yml found, skipping Docker startup"
-fi
-
-# Wait for services to initialize
-echo "⏳ Waiting 10 seconds for Docker services to initialize..."
+# Wait for containers to be ready
+echo "⏳ Waiting 10 seconds for Docker containers to initialize..."
 sleep 10
+
+# Check container status
+echo "🔍 Checking Docker container status..."
+docker-compose -f docker-compose.dev.yml ps
+
+echo ""
+echo "🚀 STEP 3: Starting fresh app services..."
+echo "========================================"
+
+# Create logs directory if it doesn't exist
+mkdir -p logs
 
 # Activate Python virtual environment
 echo "🐍 Activating Python virtual environment..."
@@ -148,13 +146,28 @@ source .venv/bin/activate
 echo "✅ Virtual environment activated"
 
 # Install/update dependencies
-echo "📦 Installing Python dependencies..."
+echo "📦 Checking Python dependencies..."
 if command -v pip &> /dev/null; then
-    pip install -q -r requirements.txt || echo "⚠️  Requirements install had issues"
+    pip install -q -r requirements.txt || echo "⚠️  Requirements install had issues (continuing anyway)"
 elif [ -f ".venv/bin/pip" ]; then
-    .venv/bin/pip install -q -r requirements.txt || echo "⚠️  Requirements install had issues"
+    .venv/bin/pip install -q -r requirements.txt || echo "⚠️  Requirements install had issues (continuing anyway)"
 else
-    echo "⚠️  pip not found - dependencies may not be up to date"
+    echo "⚠️  pip not found - dependencies may not be up to date (continuing anyway)"
+fi
+
+# Verify Docker containers are running
+echo "🐳 Verifying Docker container status..."
+if docker ps --format "table {{.Names}}" | grep -q "saas-agents"; then
+    echo "✅ Docker containers are running and ready"
+else
+    echo "❌ Docker containers are not ready - waiting 5 more seconds..."
+    sleep 5
+    if docker ps --format "table {{.Names}}" | grep -q "saas-agents"; then
+        echo "✅ Docker containers are now ready"
+    else
+        echo "⚠️  Docker containers may have issues - check docker-compose logs"
+        echo "   Run: docker-compose -f docker-compose.dev.yml logs"
+    fi
 fi
 
 # Start FastAPI backend in background
@@ -175,13 +188,18 @@ FRONTEND_PID=$!
 cd ..
 echo "✅ Frontend started with PID: $FRONTEND_PID"
 
+# Save PIDs for easy killing later
+echo "$BACKEND_PID" > logs/backend.pid
+echo "$FRONTEND_PID" > logs/frontend.pid
+
 echo ""
-echo "🎉 STARTUP COMPLETE!"
-echo "==================="
-echo "🖥️  Frontend: http://localhost:3001/"
+echo "🎉 COMPLETE SYSTEM RESTARTED!"
+echo "============================="
+echo "🖥️  Frontend: http://localhost:3000/"
 echo "🔧 Backend API: http://localhost:8000/"
 echo "📊 API Docs: http://localhost:8000/docs"
-echo "🗄️  Neo4j Browser: http://localhost:7474/ (if running)"
+echo "🗄️  Neo4j Browser: http://localhost:7474/"
+echo "🔍 Elasticsearch: http://localhost:9200/"
 echo ""
 echo "📋 Process IDs:"
 echo "   Backend PID: $BACKEND_PID"
@@ -190,21 +208,19 @@ echo ""
 echo "📜 Logs:"
 echo "   Backend: logs/backend.log"
 echo "   Frontend: logs/frontend.log"
+echo "   Docker: docker-compose -f docker-compose.dev.yml logs"
 echo ""
-echo "🛑 To stop all services:"
-echo "   kill $BACKEND_PID $FRONTEND_PID"
-echo "   docker-compose -f docker-compose.dev.yml down"
+echo "🛑 To stop complete system:"
+echo "   ./scripts/restart_all_services_and_docker.sh stop"
+echo "   OR: kill $BACKEND_PID $FRONTEND_PID && docker-compose -f docker-compose.dev.yml down"
 echo ""
-
-# Save PIDs for easy killing later
-echo "$BACKEND_PID" > logs/backend.pid
-echo "$FRONTEND_PID" > logs/frontend.pid
-
-echo "✅ All services started successfully!"
+echo "✅ Complete system running with all data preserved!"
 echo "🔍 Check logs if anything seems wrong:"
 echo "   tail -f logs/backend.log"
 echo "   tail -f logs/frontend.log"
+echo "   docker-compose -f docker-compose.dev.yml logs -f"
 echo ""
 echo "📖 USAGE:"
-echo "   ./scripts/restart_all_services.sh        # Restart all services"
-echo "   ./scripts/restart_all_services.sh stop   # Stop all services"
+echo "   ./scripts/restart_all_services_and_docker.sh        # Full restart (Docker + Apps)"
+echo "   ./scripts/restart_all_services_and_docker.sh stop   # Stop everything"  
+echo "   ./scripts/restart_all_services.sh                   # Restart apps only (keep Docker)"

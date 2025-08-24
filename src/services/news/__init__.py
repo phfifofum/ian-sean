@@ -14,12 +14,12 @@ Key Services:
 - intelligence.py: AI content analysis and processing
 """
 
-from .elasticsearch_storage import ElasticsearchStorageService
-from .graph_rag import GraphRAGService
-from .intelligence import IntelligenceService
+from .elasticsearch_storage import ElasticsearchContentStorage
+from .graph_rag import EnhancedGraphRAGService
+from .intelligence import LocalIntelligenceService
 
 __all__ = [
-    'ElasticsearchStorageService',
-    'GraphRAGService', 
-    'IntelligenceService'
+    'ElasticsearchContentStorage',
+    'EnhancedGraphRAGService', 
+    'LocalIntelligenceService'
 ]

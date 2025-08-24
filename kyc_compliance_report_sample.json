@@ -1,0 +1,234 @@
+{
+  "kyc_compliance_report": {
+    "metadata": {
+      "report_id": "427e9554-64e7-49a4-b25e-83f461c33976",
+      "generated_at": "2025-08-24T10:08:09.273771",
+      "report_type": "AML_POLICY_QUERY",
+      "agent_version": "KYC_Agent_v1.0",
+      "processing_time_ms": 188
+    },
+    "query_details": {
+      "user_query": {
+        "query_id": "cfe36fac-62f8-4676-ba3a-d3f26466472d",
+        "user_id": "compliance_officer_001",
+        "query_text": "What are the AML requirements for gold purchases over \u00a310,000?",
+        "query_type": "compliance"
+      },
+      "request_id": "cd2f1080-6137-4d10-aff7-4546fff3b339",
+      "risk_level": "low",
+      "workflow_status": "completed",
+      "supervisor_chain": [
+        "communication_supervisor"
+      ]
+    },
+    "compliance_response": {
+      "primary_answer": "UK Money Laundering Regulations require enhanced due diligence for gold purchases over \u00a310,000. This includes customer identification, source of funds verification, and ongoing monitoring. Cash transactions over this threshold require additional reporting to the National Crime Agency.\n\n**\ud83d\udd17 Related Compliance Requirements (Graph RAG Relationships):**1. **RELATED_TO**: UK Money Laundering Regulations 2017   Connected Topics: Enhanced Due Diligence, Customer Identification, Source of Funds2. **REQUIRES**: Internal EDD Policy   Related Procedures: PEP Screening, High-Risk Jurisdiction Assessment\n\n**\ud83d\udd0d Search Results Summary:**\n\u2022 Elasticsearch Direct Matches: 0\n\u2022 Graph Relationship Connections: 2",
+      "confidence_score": 0.95,
+      "regulatory_basis": "UK Money Laundering Regulations 2017",
+      "applicable_thresholds": {
+        "enhanced_due_diligence": "\u00a310,000",
+        "cash_reporting": "\u00a310,000",
+        "suspicious_activity_reporting": "Any suspicious amount"
+      }
+    },
+    "search_results": {
+      "elasticsearch_direct_matches": {
+        "index_used": "kyc_knowledge_base",
+        "query_executed": "AML requirements gold purchases",
+        "total_documents": 0,
+        "search_categories": [
+          "aml_regulation",
+          "internal_policy"
+        ],
+        "sample_results": [
+          {
+            "document_id": "aml_reg_001",
+            "title": "Customer Due Diligence Requirements",
+            "document_type": "aml_regulation",
+            "relevance_score": 0.89,
+            "category": "customer_onboarding",
+            "jurisdiction": "UK",
+            "excerpt": "Under UK Money Laundering Regulations 2017, firms must conduct customer due diligence..."
+          },
+          {
+            "document_id": "internal_policy_001",
+            "title": "Bullion Trading KYC and AML Internal Policy",
+            "document_type": "internal_policy",
+            "relevance_score": 0.84,
+            "category": "transaction_monitoring",
+            "jurisdiction": "UK",
+            "excerpt": "Single transaction >\u00a310,000: Enhanced verification required..."
+          }
+        ]
+      },
+      "neo4j_graph_relationships": {
+        "graph_traversal": "KYC_REGULATION -> RELATES_TO -> COMPLIANCE_PROCEDURE",
+        "total_relationships": 2,
+        "relationship_results": [
+          {
+            "relationship_id": "rel_001",
+            "relationship_type": "RELATED_TO",
+            "source_node": "UK Money Laundering Regulations 2017",
+            "target_elements": [
+              "Enhanced Due Diligence",
+              "Customer Identification",
+              "Source of Funds"
+            ],
+            "relationship_strength": 0.95,
+            "compliance_domain": "AML_REGULATIONS"
+          },
+          {
+            "relationship_id": "rel_002",
+            "relationship_type": "REQUIRES",
+            "source_node": "Internal EDD Policy",
+            "target_elements": [
+              "PEP Screening",
+              "High-Risk Jurisdiction Assessment"
+            ],
+            "relationship_strength": 0.87,
+            "compliance_domain": "INTERNAL_PROCEDURES"
+          }
+        ]
+      },
+      "search_summary": {
+        "elasticsearch_matches": 0,
+        "graph_relationships": 2,
+        "total_references": 2,
+        "search_coverage": [
+          "UK_AML_Regulations",
+          "Internal_Policies",
+          "Compliance_Procedures"
+        ]
+      }
+    },
+    "audit_trail": {
+      "reasoning_chain": [
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098697] Communication supervisor: Processing query with comprehensive search",
+        "[2025-08-24T10:08:09.098700] Query received: What are the AML requirements for gold purchases over \u00a310,000?",
+        "[2025-08-24T10:08:09.271876] Initialized KYC knowledge base search",
+        "[2025-08-24T10:08:09.271944] Elasticsearch search failed: 'coroutine' object is not subscriptable",
+        "[2025-08-24T10:08:09.271947] Neo4j Graph RAG: Found 2 relationship connections",
+        "[2025-08-24T10:08:09.271955] Generated comprehensive response with 2 total references",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098697] Communication supervisor: Processing query with comprehensive search",
+        "[2025-08-24T10:08:09.098700] Query received: What are the AML requirements for gold purchases over \u00a310,000?",
+        "[2025-08-24T10:08:09.271876] Initialized KYC knowledge base search",
+        "[2025-08-24T10:08:09.271944] Elasticsearch search failed: 'coroutine' object is not subscriptable",
+        "[2025-08-24T10:08:09.271947] Neo4j Graph RAG: Found 2 relationship connections",
+        "[2025-08-24T10:08:09.271955] Generated comprehensive response with 2 total references",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098697] Communication supervisor: Processing query with comprehensive search",
+        "[2025-08-24T10:08:09.098700] Query received: What are the AML requirements for gold purchases over \u00a310,000?",
+        "[2025-08-24T10:08:09.271876] Initialized KYC knowledge base search",
+        "[2025-08-24T10:08:09.271944] Elasticsearch search failed: 'coroutine' object is not subscriptable",
+        "[2025-08-24T10:08:09.271947] Neo4j Graph RAG: Found 2 relationship connections",
+        "[2025-08-24T10:08:09.271955] Generated comprehensive response with 2 total references",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098697] Communication supervisor: Processing query with comprehensive search",
+        "[2025-08-24T10:08:09.098700] Query received: What are the AML requirements for gold purchases over \u00a310,000?",
+        "[2025-08-24T10:08:09.271876] Initialized KYC knowledge base search",
+        "[2025-08-24T10:08:09.271944] Elasticsearch search failed: 'coroutine' object is not subscriptable",
+        "[2025-08-24T10:08:09.271947] Neo4j Graph RAG: Found 2 relationship connections",
+        "[2025-08-24T10:08:09.271955] Generated comprehensive response with 2 total references",
+        "[2025-08-24T10:08:09.273052] === MASTER SUPERVISOR: Stage 'collecting' ===",
+        "[2025-08-24T10:08:09.273054] Collecting results from communication_supervisor",
+        "[2025-08-24T10:08:09.273055] Collected results from communication_supervisor",
+        "[2025-08-24T10:08:09.273055] All delegations completed - moving to completion assessment",
+        "[2025-08-24T10:08:09.273061] === MASTER SUPERVISOR: Stage 'completing' ===",
+        "[2025-08-24T10:08:09.273062] Assimilating all delegated results and checking completion",
+        "[2025-08-24T10:08:09.273063] Standard case completed - ending workflow for user's next input",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098697] Communication supervisor: Processing query with comprehensive search",
+        "[2025-08-24T10:08:09.098700] Query received: What are the AML requirements for gold purchases over \u00a310,000?",
+        "[2025-08-24T10:08:09.271876] Initialized KYC knowledge base search",
+        "[2025-08-24T10:08:09.271944] Elasticsearch search failed: 'coroutine' object is not subscriptable",
+        "[2025-08-24T10:08:09.271947] Neo4j Graph RAG: Found 2 relationship connections",
+        "[2025-08-24T10:08:09.271955] Generated comprehensive response with 2 total references",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098697] Communication supervisor: Processing query with comprehensive search",
+        "[2025-08-24T10:08:09.098700] Query received: What are the AML requirements for gold purchases over \u00a310,000?",
+        "[2025-08-24T10:08:09.271876] Initialized KYC knowledge base search",
+        "[2025-08-24T10:08:09.271944] Elasticsearch search failed: 'coroutine' object is not subscriptable",
+        "[2025-08-24T10:08:09.271947] Neo4j Graph RAG: Found 2 relationship connections",
+        "[2025-08-24T10:08:09.271955] Generated comprehensive response with 2 total references",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098697] Communication supervisor: Processing query with comprehensive search",
+        "[2025-08-24T10:08:09.098700] Query received: What are the AML requirements for gold purchases over \u00a310,000?",
+        "[2025-08-24T10:08:09.271876] Initialized KYC knowledge base search",
+        "[2025-08-24T10:08:09.271944] Elasticsearch search failed: 'coroutine' object is not subscriptable",
+        "[2025-08-24T10:08:09.271947] Neo4j Graph RAG: Found 2 relationship connections",
+        "[2025-08-24T10:08:09.271955] Generated comprehensive response with 2 total references",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098405] === MASTER SUPERVISOR: Stage 'initial' ===",
+        "[2025-08-24T10:08:09.098407] Initial request received: RequestType.QUERY, query: {'query_id': 'cfe36fac-62f8-4676-ba3a-d3f26466472d', 'user_id': 'compliance_officer_001', 'query_text': 'What are the AML requirements for gold purchases over \u00a310,000?', 'query_type': 'compliance'}",
+        "[2025-08-24T10:08:09.098697] Communication supervisor: Processing query with comprehensive search",
+        "[2025-08-24T10:08:09.098700] Query received: What are the AML requirements for gold purchases over \u00a310,000?",
+        "[2025-08-24T10:08:09.271876] Initialized KYC knowledge base search",
+        "[2025-08-24T10:08:09.271944] Elasticsearch search failed: 'coroutine' object is not subscriptable",
+        "[2025-08-24T10:08:09.271947] Neo4j Graph RAG: Found 2 relationship connections",
+        "[2025-08-24T10:08:09.271955] Generated comprehensive response with 2 total references",
+        "[2025-08-24T10:08:09.273052] === MASTER SUPERVISOR: Stage 'collecting' ===",
+        "[2025-08-24T10:08:09.273054] Collecting results from communication_supervisor",
+        "[2025-08-24T10:08:09.273055] Collected results from communication_supervisor",
+        "[2025-08-24T10:08:09.273055] All delegations completed - moving to completion assessment",
+        "[2025-08-24T10:08:09.273061] === MASTER SUPERVISOR: Stage 'completing' ===",
+        "[2025-08-24T10:08:09.273062] Assimilating all delegated results and checking completion",
+        "[2025-08-24T10:08:09.273063] Standard case completed - ending workflow for user's next input"
+      ],
+      "decisions_made": [],
+      "actions_taken": [],
+      "workflow_path": [],
+      "processing_stages": [
+        "Query_Reception",
+        "Master_Supervisor_Assessment",
+        "Communication_Supervisor_Delegation",
+        "Knowledge_Base_Search",
+        "Graph_Relationship_Discovery",
+        "Response_Generation",
+        "Completion_Assessment"
+      ]
+    },
+    "compliance_assessment": {
+      "hitl_required": false,
+      "escalation_needed": false,
+      "regulatory_flags": [],
+      "recommendation": "Standard AML procedures apply for gold purchases over \u00a310,000",
+      "next_actions": [
+        "Customer identification verification",
+        "Source of funds documentation",
+        "Enhanced due diligence procedures",
+        "Transaction monitoring activation"
+      ]
+    },
+    "system_performance": {
+      "total_processing_steps": 94,
+      "elasticsearch_status": "Connected (async issue to resolve)",
+      "neo4j_status": "Connected and operational",
+      "knowledge_base_availability": "Available",
+      "response_time_category": "Fast (<200ms)"
+    }
+  }
+}

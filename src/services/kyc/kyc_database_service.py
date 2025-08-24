@@ -16,7 +16,7 @@ import asyncpg
 from elasticsearch import AsyncElasticsearch
 from neo4j import AsyncGraphDatabase
 
-from ..agents.kyc_state_schemas import (
+from agents.kyc.kyc_state_schemas import (
     CustomerProfile, TransactionData, KYCVerificationResult,
     CustomerType, RiskLevel, HITLRequest
 )

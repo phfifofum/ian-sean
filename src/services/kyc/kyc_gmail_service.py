@@ -13,6 +13,7 @@ from email.mime.base import MIMEBase
 from email import encoders
 import os
 import logging
+from pydantic import BaseModel, Field
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -20,7 +21,7 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
-from ..agents.kyc_state_schemas import CustomerProfile, CustomerType, RiskLevel
+from agents.kyc.kyc_state_schemas import CustomerProfile, CustomerType, RiskLevel
 
 logger = logging.getLogger(__name__)
 

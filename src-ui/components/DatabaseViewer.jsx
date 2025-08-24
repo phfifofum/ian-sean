@@ -3,7 +3,7 @@ import axios from 'axios';
 import SearchResults from './SearchResults';
 import SQLiteTab from './SQLiteTab';
 import GraphTab from './GraphTab';
-import NewsAgent from './NewsAgent';
+import AgentWindow from './AgentWindow';
 
 const DatabaseViewer = () => {
   const [activeTab, setActiveTab] = useState('newsagent');
@@ -128,7 +128,7 @@ const DatabaseViewer = () => {
             margin: '20px 0', 
             padding: '0 20px' 
           }}>
-            <NewsAgent />
+            <AgentWindow />
           </div>
         ) : (
           // Other tabs use the standard 6-column layout

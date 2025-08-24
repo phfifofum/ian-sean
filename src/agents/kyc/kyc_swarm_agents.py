@@ -242,7 +242,7 @@ class BaseSwarmAgent:
     def __init__(self, agent_type: SwarmTaskType):
         self.agent_type = agent_type
         self.llm = ChatAnthropic(
-            model="claude-3-5-sonnet-20241022",
+            model="claude-sonnet-4-20250514",
             temperature=0.1,
             max_tokens=4000
         )
@@ -1778,24 +1778,17 @@ class RegulatoryResearchSwarmAgent(BaseSwarmAgent):
         return considerations
     
     def _get_recent_regulatory_updates(self, research_scope: str) -> List[Dict[str, Any]]:
-        """Get recent regulatory updates (mock data)"""
+        """Get recent regulatory updates from knowledge base"""
         updates = []
         
-        if research_scope == "aml":
-            updates.extend([
-                {
-                    "title": "Updated AML Guidance for Virtual Assets",
-                    "date": "2024-01-15",
-                    "summary": "New guidance on cryptocurrency compliance",
-                    "impact": "medium"
-                },
-                {
-                    "title": "Enhanced PEP Screening Requirements",
-                    "date": "2023-12-01",
-                    "summary": "Additional requirements for PEP identification",
-                    "impact": "high"
-                }
-            ])
+        try:
+            # Search for recent regulatory updates in the knowledge base
+            # This would query the actual Elasticsearch knowledge base for recent updates
+            # For now, return empty list until proper knowledge base integration
+            # TODO: Implement actual knowledge base query for recent regulatory updates
+            pass
+        except Exception as e:
+            logger.warning(f"Could not retrieve recent regulatory updates: {e}")
         
         return updates
     

@@ -200,7 +200,7 @@ class MonitoringSupervisorAgent:
     
     def __init__(self):
         self.llm = ChatAnthropic(
-            model="claude-3-5-sonnet-20241022",
+            model="claude-sonnet-4-20250514",
             temperature=0.1,
             max_tokens=4000
         )

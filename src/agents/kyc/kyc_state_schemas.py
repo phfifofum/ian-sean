@@ -3,11 +3,15 @@ KYC Agent State Schemas for High Agency Scenarios
 Comprehensive Pydantic models for all agent states and data flows
 """
 
-from typing import Dict, List, Any, Optional, Literal, Union
+from typing import Dict, List, Any, Optional, Literal, Union, Annotated
+from typing_extensions import TypedDict
 from pydantic import BaseModel, Field
 from datetime import datetime
 from enum import Enum
 import uuid
+from langchain_core.messages import AnyMessage
+from langgraph.graph.message import add_messages
+import operator
 
 # Enums for type safety
 class RequestType(str, Enum):
@@ -231,12 +235,12 @@ class KYCVerificationResult(BaseModel):
     confidence_score: float
     manual_review_required: bool = False
 
-class ComplianceFlags(BaseModel):
+class ComplianceFlags(TypedDict):
     """Compliance flags and alerts"""
-    transaction_flags: List[str] = Field(default_factory=list)
-    customer_flags: List[str] = Field(default_factory=list)
-    regulatory_flags: List[str] = Field(default_factory=list)
-    system_flags: List[str] = Field(default_factory=list)
+    transaction_flags: List[str]
+    customer_flags: List[str]
+    regulatory_flags: List[str]
+    system_flags: List[str]
 
 class HITLRequest(BaseModel):
     """Human-in-the-Loop approval request"""
@@ -290,7 +294,7 @@ class InvestigationContext(BaseModel):
     account_restrictions_recommended: bool = False
     relationship_termination_recommended: bool = False
 
-class UserQuery(BaseModel):
+class UserQuery(TypedDict):
     """User query for compliance/policy questions"""
     query_id: str
     user_id: str
@@ -298,260 +302,262 @@ class UserQuery(BaseModel):
     query_type: Literal["compliance", "policy", "legal", "customer_report", "general"]
     
     # Context
-    customer_id: Optional[str] = None
-    transaction_id: Optional[str] = None
-    case_id: Optional[str] = None
+    customer_id: Optional[str]
+    transaction_id: Optional[str]
+    case_id: Optional[str]
     
     # Processing
-    processed_query: Optional[str] = None
-    search_terms: List[str] = Field(default_factory=list)
-    knowledge_domains: List[str] = Field(default_factory=list)
+    processed_query: Optional[str]
+    search_terms: List[str]
+    knowledge_domains: List[str]
     
     # Response
-    response_generated: bool = False
-    response_text: Optional[str] = None
-    source_documents: List[str] = Field(default_factory=list)
-    confidence_score: Optional[float] = None
+    response_generated: bool
+    response_text: Optional[str]
+    source_documents: List[str]
+    confidence_score: Optional[float]
 
-class KYCAgentState(BaseModel):
-    """Comprehensive state for all KYC agent workflows"""
+class KYCAgentState(TypedDict):
+    """LangGraph recommended TypedDict state for all KYC agent workflows"""
     
-    # Request Identification
-    request_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    # LangGraph Messages State (Recommended Pattern)
+    messages: Annotated[List[AnyMessage], add_messages]
+    
+    # Request Identification - single values, only set once
+    request_id: str
     request_type: RequestType
-    timestamp: datetime = Field(default_factory=datetime.now)
+    timestamp: datetime
     
-    # Workflow Management
-    current_supervisor: str = ""
-    current_agent: str = ""
-    workflow_status: WorkflowStatus = WorkflowStatus.INITIATED
-    workflow_path: List[str] = Field(default_factory=list)
+    # Workflow Management - may be updated by multiple nodes
+    current_supervisor: str
+    current_agent: str
+    workflow_status: WorkflowStatus
+    workflow_path: Annotated[List[str], operator.add]  # Multiple nodes can add to path
+    workflow_stage: str
+    
+    # Master Supervisor Orchestration
+    master_plan: str
+    todos: Annotated[List[str], operator.add]  # Multiple nodes can add todos
+    delegation_targets: Annotated[List[str], operator.add]
+    delegated_results: Dict[str, Any]
+    assimilated_output: str
+    all_decisions: Annotated[List[Any], operator.add]
+    final_output: str
+    final_decisions: Annotated[List[Any], operator.add]
+    explanation: str
     
     # Todo Management
-    todo_management: Optional[KYCTodoManagement] = None
-    current_todos: List[KYCTodoItem] = Field(default_factory=list)
+    todo_management: Optional[KYCTodoManagement]
+    current_todos: Annotated[List[KYCTodoItem], operator.add]  # Multiple nodes can add todos
+    todo_status: str
+    additional_delegation_targets: Annotated[List[str], operator.add]
     
     # Risk and Decision Context
-    risk_level: RiskLevel = RiskLevel.MEDIUM
-    hitl_required: bool = False
-    account_blocked: bool = False
-    processing_priority: Literal["low", "medium", "high", "critical"] = "medium"
+    risk_level: RiskLevel
+    hitl_required: bool
+    account_blocked: bool
+    processing_priority: Literal["low", "medium", "high", "critical"]
     
     # Core Data
-    customer_profile: Optional[CustomerProfile] = None
-    transaction_data: Optional[TransactionData] = None
-    kyc_results: Optional[KYCVerificationResult] = None
+    customer_profile: Optional[CustomerProfile]
+    transaction_data: Optional[TransactionData]
+    kyc_results: Optional[KYCVerificationResult]
     
-    # Agent Intelligence
-    decisions_made: List[AgentDecision] = Field(default_factory=list)
-    actions_taken: List[AgentAction] = Field(default_factory=list)
-    next_actions: List[str] = Field(default_factory=list)
-    reasoning_chain: List[str] = Field(default_factory=list)
+    # Agent Intelligence - multiple nodes add to these lists
+    decisions_made: Annotated[List[AgentDecision], operator.add]
+    actions_taken: Annotated[List[AgentAction], operator.add]
+    next_actions: Annotated[List[str], operator.add]
+    reasoning_chain: Annotated[List[str], operator.add]  # This was the key causing the error
     
     # Communication and Queries
-    user_query: Optional[UserQuery] = None
-    messages: List[Dict[str, Any]] = Field(default_factory=list)
-    communications_sent: List[Dict[str, Any]] = Field(default_factory=list)
+    user_query: Optional[UserQuery]
+    communications_sent: Annotated[List[Dict[str, Any]], operator.add]
+    
+    # Search and Knowledge Management
+    search_references: Annotated[List[Dict[str, Any]], operator.add]  # Search results from Elasticsearch/Neo4j
     
     # Compliance and Investigation
-    compliance_flags: ComplianceFlags = Field(default_factory=ComplianceFlags)
-    investigation_context: Optional[InvestigationContext] = None
-    hitl_requests: List[HITLRequest] = Field(default_factory=list)
+    compliance_flags: ComplianceFlags
+    investigation_context: Optional[Dict[str, Any]]  # Will convert InvestigationContext later
+    hitl_requests: Annotated[List[Dict[str, Any]], operator.add]  # Multiple nodes can add requests
     
     # Enhanced Due Diligence
-    edd_required: bool = False
-    edd_triggers: List[str] = Field(default_factory=list)
-    edd_completion_status: Optional[str] = None
+    edd_required: bool
+    edd_triggers: Annotated[List[str], operator.add]  # Multiple nodes can add triggers
+    edd_completion_status: Optional[str]
+    
+    # Output and Results
+    output: str
     
     # Reporting
-    sar_recommended: bool = False
-    sar_reasoning: List[str] = Field(default_factory=list)
-    reports_generated: List[str] = Field(default_factory=list)
+    sar_recommended: bool
+    sar_reasoning: Annotated[List[str], operator.add]
+    reports_generated: Annotated[List[str], operator.add]
     
     # System Metadata
-    processing_time_ms: Optional[int] = None
-    confidence_score: float = 0.0
-    error_messages: List[str] = Field(default_factory=list)
-    debug_info: Dict[str, Any] = Field(default_factory=dict)
-    
-    def add_decision(self, agent_name: str, decision_type: str, outcome: str, 
-                    reasoning: List[str], confidence: float = 0.8, 
-                    human_review_required: bool = False):
-        """Add an agent decision to the state"""
-        decision = AgentDecision(
-            agent_name=agent_name,
-            decision_type=decision_type,
-            decision_outcome=outcome,
-            reasoning=reasoning,
-            confidence_score=confidence,
-            timestamp=datetime.now(),
-            human_review_required=human_review_required
-        )
-        self.decisions_made.append(decision)
-        
-    def add_action(self, agent_name: str, action_type: str, description: str,
-                  parameters: Dict[str, Any], result: Optional[Dict[str, Any]] = None,
-                  success: bool = True, error_message: Optional[str] = None):
-        """Add an agent action to the state"""
-        action = AgentAction(
-            agent_name=agent_name,
-            action_type=action_type,
-            action_description=description,
-            parameters=parameters,
-            result=result,
-            timestamp=datetime.now(),
-            success=success,
-            error_message=error_message
-        )
-        self.actions_taken.append(action)
-        
-    def add_reasoning(self, reasoning: str):
-        """Add reasoning step to the chain"""
-        self.reasoning_chain.append(f"[{datetime.now().isoformat()}] {reasoning}")
-    
-    def add_todo(self, content: str, active_form: str, priority: str = "medium", 
-                assigned_supervisor: Optional[str] = None, dependencies: List[str] = None) -> str:
-        """Add a new todo item to the workflow"""
-        todo = KYCTodoItem(
-            content=content,
-            active_form=active_form,
-            priority=priority,
-            assigned_supervisor=assigned_supervisor,
-            dependencies=dependencies or []
-        )
-        self.current_todos.append(todo)
-        return todo.id
-    
-    def update_todo_status(self, todo_id: str, status: str, findings: List[str] = None):
-        """Update the status of a specific todo item"""
-        for todo in self.current_todos:
-            if todo.id == todo_id:
-                todo.status = status
-                if status == "completed":
-                    todo.completed_timestamp = datetime.now()
-                if findings:
-                    todo.findings.extend(findings)
-                break
-    
-    def get_pending_todos(self) -> List[KYCTodoItem]:
-        """Get all pending todo items"""
-        return [todo for todo in self.current_todos if todo.status == "pending"]
-    
-    def get_in_progress_todos(self) -> List[KYCTodoItem]:
-        """Get all in-progress todo items"""
-        return [todo for todo in self.current_todos if todo.status == "in_progress"]
-    
-    def calculate_progress_percentage(self) -> float:
-        """Calculate overall progress based on completed todos"""
-        if not self.current_todos:
-            return 0.0
-        completed_count = len([todo for todo in self.current_todos if todo.status == "completed"])
-        return (completed_count / len(self.current_todos)) * 100.0
-        
-    def requires_hitl_approval(self) -> bool:
-        """Check if current state requires human approval"""
-        return (
-            self.hitl_required or 
-            self.risk_level in [RiskLevel.HIGH, RiskLevel.CRITICAL] or
-            self.account_blocked or
-            self.sar_recommended or
-            any(decision.human_review_required for decision in self.decisions_made)
-        )
-        
-    def escalate_to_human(self, reason: str, approval_level: str = "compliance_manager"):
-        """Escalate workflow to human review"""
-        self.workflow_status = WorkflowStatus.PENDING_HITL
-        self.hitl_required = True
-        self.add_reasoning(f"Escalating to human review: {reason}")
-        
-        # Create HITL request
-        hitl_request = HITLRequest(
-            request_id=f"HITL-{self.request_id}",
-            request_type=self.request_type.value,
-            priority=self.processing_priority,
-            customer_id=self.customer_profile.customer_id if self.customer_profile else None,
-            case_description=reason,
-            recommended_action="review_required",
-            agent_reasoning=self.reasoning_chain[-5:],  # Last 5 reasoning steps
-            supporting_evidence={"decisions": [d.dict() for d in self.decisions_made[-3:]]},
-            confidence_score=self.confidence_score,
-            required_approval_level=approval_level
-        )
-        
-        self.hitl_requests.append(hitl_request)
+    processing_time_ms: Optional[int]
+    confidence_score: float
+    error_messages: Annotated[List[str], operator.add]
+    debug_info: Dict[str, Any]
 
-# Specialized state models for specific agent types
 
-class OnboardingAgentState(KYCAgentState):
-    """Extended state for onboarding agents"""
-    documents_collected: List[str] = Field(default_factory=list)
-    verification_sessions: List[str] = Field(default_factory=list)
-    onboarding_stage: str = "initiated"
-    approval_status: Optional[str] = None
-
-class MonitoringAgentState(KYCAgentState):
-    """Extended state for monitoring agents"""
-    monitoring_alerts: List[str] = Field(default_factory=list)
-    pattern_matches: List[Dict[str, Any]] = Field(default_factory=list)
-    threshold_breaches: List[Dict[str, Any]] = Field(default_factory=list)
-    monitoring_period: Optional[str] = None
-
-class InvestigationAgentState(KYCAgentState):
-    """Extended state for investigation agents"""
-    evidence_score: float = 0.0
-    investigation_timeline: List[Dict[str, Any]] = Field(default_factory=list)
-    witness_statements: List[str] = Field(default_factory=list)
-    regulatory_citations: List[str] = Field(default_factory=list)
-
-class CommunicationAgentState(KYCAgentState):
-    """Extended state for communication agents"""
-    message_templates_used: List[str] = Field(default_factory=list)
-    customer_responses: List[Dict[str, Any]] = Field(default_factory=list)
-    follow_up_scheduled: List[Dict[str, Any]] = Field(default_factory=list)
-    approval_status: str = "pending"
-
-# Factory functions for creating specific state instances
-
-def create_onboarding_state(customer_profile: CustomerProfile) -> OnboardingAgentState:
-    """Create initial state for customer onboarding"""
-    return OnboardingAgentState(
-        request_type=RequestType.ONBOARDING,
-        customer_profile=customer_profile,
-        current_supervisor="onboarding_supervisor",
-        onboarding_stage="document_collection"
+# Helper functions for KYC state management (TypedDict can't have methods)
+def add_decision_to_state(state: KYCAgentState, agent_name: str, decision_type: str, outcome: str, 
+                         reasoning: List[str], confidence: float = 0.8, 
+                         human_review_required: bool = False):
+    """Add an agent decision to the state"""
+    decision = AgentDecision(
+        agent_name=agent_name,
+        decision_type=decision_type,
+        decision_outcome=outcome,
+        reasoning=reasoning,
+        confidence_score=confidence,
+        timestamp=datetime.now(),
+        human_review_required=human_review_required
     )
+    state["decisions_made"].append(decision)
 
-def create_transaction_monitoring_state(
-    customer_profile: CustomerProfile, 
-    transaction_data: TransactionData
-) -> MonitoringAgentState:
-    """Create state for transaction monitoring"""
-    return MonitoringAgentState(
-        request_type=RequestType.TRANSACTION,
-        customer_profile=customer_profile,
-        transaction_data=transaction_data,
-        current_supervisor="monitoring_supervisor"
+def add_action_to_state(state: KYCAgentState, agent_name: str, action_type: str, description: str,
+                       parameters: Dict[str, Any], result: Optional[Dict[str, Any]] = None,
+                       success: bool = True, error_message: Optional[str] = None):
+    """Add an agent action to the state"""
+    action = AgentAction(
+        agent_name=agent_name,
+        action_type=action_type,
+        action_description=description,
+        parameters=parameters,
+        result=result,
+        timestamp=datetime.now(),
+        success=success,
+        error_message=error_message
     )
+    state["actions_taken"].append(action)
 
-def create_query_state(user_query: UserQuery, customer_profile: Optional[CustomerProfile] = None) -> CommunicationAgentState:
-    """Create state for user query processing"""
-    return CommunicationAgentState(
-        request_type=RequestType.QUERY,
-        user_query=user_query,
-        customer_profile=customer_profile,
-        current_supervisor="communication_supervisor"
-    )
+def add_reasoning_to_state(state: KYCAgentState, reasoning: str):
+    """Add reasoning step to the chain - works with Annotated[List[str], operator.add]"""
+    formatted_reasoning = f"[{datetime.now().isoformat()}] {reasoning}"
+    # For Annotated lists with operator.add, we still append to the existing list
+    # The reducer will handle concurrent updates
+    if "reasoning_chain" not in state:
+        state["reasoning_chain"] = []
+    state["reasoning_chain"].append(formatted_reasoning)
 
-def create_investigation_state(
-    customer_profile: CustomerProfile,
-    investigation_context: InvestigationContext
-) -> InvestigationAgentState:
-    """Create state for investigation workflows"""
-    return InvestigationAgentState(
-        request_type=RequestType.INVESTIGATION,
-        customer_profile=customer_profile,
-        investigation_context=investigation_context,
-        current_supervisor="investigation_supervisor",
-        risk_level=RiskLevel.HIGH,
-        hitl_required=True
+def add_todo_to_state(state: KYCAgentState, content: str, active_form: str, priority: str = "medium", 
+                     assigned_supervisor: Optional[str] = None, dependencies: List[str] = None) -> str:
+    """Add a new todo item to the workflow"""
+    todo = KYCTodoItem(
+        content=content,
+        active_form=active_form,
+        priority=priority,
+        assigned_supervisor=assigned_supervisor,
+        dependencies=dependencies or []
     )
+    state["current_todos"].append(todo)
+    return todo.id
+
+def get_pending_todos_from_state(state: KYCAgentState) -> List[KYCTodoItem]:
+    """Get all pending todos from state"""
+    return [todo for todo in state.get("current_todos", []) if todo.status == "pending"]
+
+def update_workflow_status(state: KYCAgentState, status: WorkflowStatus):
+    """Update workflow status in state"""
+    state["workflow_status"] = status
+
+# Note: TypedDict doesn't support inheritance like Pydantic BaseModel
+# All specialized fields are included in the main KYCAgentState
+
+# Factory function for creating initial KYC state
+def create_kyc_state(
+    request_type: RequestType,
+    user_query: Optional[UserQuery] = None,
+    customer_profile: Optional[CustomerProfile] = None,
+    transaction_data: Optional[TransactionData] = None
+) -> KYCAgentState:
+    """Create initial KYC state with proper defaults for LangGraph"""
+    return {
+        # LangGraph Messages State
+        "messages": [],
+        
+        # Request Identification
+        "request_id": str(uuid.uuid4()),
+        "request_type": request_type,
+        "timestamp": datetime.now(),
+        
+        # Workflow Management
+        "current_supervisor": "",
+        "current_agent": "",
+        "workflow_status": WorkflowStatus.INITIATED,
+        "workflow_path": [],
+        "workflow_stage": "initial",
+        
+        # Master Supervisor Orchestration
+        "master_plan": "",
+        "todos": [],
+        "delegation_targets": [],
+        "delegated_results": {},
+        "assimilated_output": "",
+        "all_decisions": [],
+        "final_output": "",
+        "final_decisions": [],
+        "explanation": "",
+        
+        # Todo Management
+        "todo_management": None,
+        "current_todos": [],
+        "todo_status": "",
+        "additional_delegation_targets": [],
+        
+        # Risk and Decision Context
+        "risk_level": RiskLevel.MEDIUM,
+        "hitl_required": False,
+        "account_blocked": False,
+        "processing_priority": "medium",
+        
+        # Core Data
+        "customer_profile": customer_profile,
+        "transaction_data": transaction_data,
+        "kyc_results": None,
+        
+        # Agent Intelligence
+        "decisions_made": [],
+        "actions_taken": [],
+        "next_actions": [],
+        "reasoning_chain": [],
+        
+        # Communication and Queries
+        "user_query": user_query,
+        "communications_sent": [],
+        
+        # Search and Knowledge Management
+        "search_references": [],
+        
+        # Compliance and Investigation
+        "compliance_flags": {
+            "transaction_flags": [],
+            "customer_flags": [],
+            "regulatory_flags": [],
+            "system_flags": []
+        },
+        "investigation_context": None,
+        "hitl_requests": [],
+        
+        # Enhanced Due Diligence
+        "edd_required": False,
+        "edd_triggers": [],
+        "edd_completion_status": None,
+        
+        # Output and Results
+        "output": "",
+        
+        # Reporting
+        "sar_recommended": False,
+        "sar_reasoning": [],
+        "reports_generated": [],
+        
+        # System Metadata
+        "processing_time_ms": None,
+        "confidence_score": 0.0,
+        "error_messages": [],
+        "debug_info": {},
+    }
+

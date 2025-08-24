@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 # Import services
 from utils.elasticsearch_search import ElasticsearchSearch
 from utils.neo4j_search import Neo4jGraphSearch
-from services.graph_rag import EnhancedGraphRAGService
+from services.news.graph_rag import EnhancedGraphRAGService
 
 logger = logging.getLogger(__name__)
 
