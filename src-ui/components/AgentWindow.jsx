@@ -573,30 +573,50 @@ const AgentWindow = () => {
                         {/* Elasticsearch Direct Results */}
                         {report.search_results.elasticsearch_direct_matches && (
                           <div className="elasticsearch-results">
-                            <h4>📚 Knowledge Base Documents</h4>
+                            <div className="section-header-enhanced">
+                              <div className="section-title">
+                                <h4>🔍 Direct Document Matches</h4>
+                                <div className="search-type-badge direct-match">ELASTICSEARCH DIRECT</div>
+                              </div>
+                              <div className="section-description">
+                                <p><strong>What this shows:</strong> Exact documents from our compliance knowledge base that directly match your query terms.</p>
+                                <div className="search-tip">
+                                  <span className="tip-icon">💡</span>
+                                  <strong>Search tip:</strong> To find these documents directly, search for: <code>"{query}"</code>
+                                </div>
+                              </div>
+                            </div>
+                            
                             <div className="search-metadata">
                               <span><strong>Index:</strong> {report.search_results.elasticsearch_direct_matches.index_used}</span>
-                              <span><strong>Matches:</strong> {report.search_results.elasticsearch_direct_matches.total_matches}</span>
+                              <span><strong>Total Found:</strong> {report.search_results.elasticsearch_direct_matches.total_matches}</span>
+                              <span><strong>Showing:</strong> Top {Math.min(report.search_results.elasticsearch_direct_matches.results?.length || 0, report.search_results.elasticsearch_direct_matches.total_matches)} results</span>
                             </div>
                             
                             {report.search_results.elasticsearch_direct_matches.results && report.search_results.elasticsearch_direct_matches.results.length > 0 ? (
                               <div className="elasticsearch-documents">
                                 {report.search_results.elasticsearch_direct_matches.results.map((doc, index) => (
-                                  <div key={index} className="search-document">
+                                  <div key={index} className="search-document direct-document">
                                     <div className="doc-header">
-                                      <h5>{doc.title || 'Regulatory Document'}</h5>
+                                      <div className="doc-title-row">
+                                        <span className="doc-icon">📄</span>
+                                        <h5>{doc.title || 'Regulatory Document'}</h5>
+                                        <span className="match-type-indicator direct">DIRECT MATCH</span>
+                                      </div>
                                       <div className="doc-metadata">
                                         <span className="doc-type">{doc.document_type?.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase()) || 'Document'}</span>
-                                        <span className="relevance-score">{(doc.relevance_score * 100 || 0).toFixed(0)}% relevant</span>
+                                        <span className="relevance-score high">{(doc.relevance_score * 100 || 0).toFixed(0)}% relevant</span>
                                       </div>
                                     </div>
-                                    <div className="doc-source">Source: {doc.source}</div>
-                                    {doc.category && <div className="doc-category">Category: {doc.category.replace('_', ' ')}</div>}
+                                    <div className="doc-details">
+                                      <div className="doc-source">📊 Source: {doc.source}</div>
+                                      {doc.category && <div className="doc-category">🏷️ Category: {doc.category.replace('_', ' ')}</div>}
+                                    </div>
                                   </div>
                                 ))}
                               </div>
                             ) : (
-                              <div className="no-results">No knowledge base documents found</div>
+                              <div className="no-results">No direct document matches found for your query.</div>
                             )}
                           </div>
                         )}
@@ -604,26 +624,49 @@ const AgentWindow = () => {
                         {/* Neo4j Graph Relationships */}
                         {report.search_results.neo4j_graph_relationships && (
                           <div className="neo4j-results">
-                            <h4>🔗 Related Regulations</h4>
+                            <div className="section-header-enhanced">
+                              <div className="section-title">
+                                <h4>🕸️ Related Knowledge Connections</h4>
+                                <div className="search-type-badge graph-relationship">NEO4J GRAPH RAG</div>
+                              </div>
+                              <div className="section-description">
+                                <p><strong>What this shows:</strong> Related regulations and policies discovered through knowledge graph relationships. These may not directly contain your search terms but are conceptually connected.</p>
+                                <div className="search-tip">
+                                  <span className="tip-icon">💡</span>
+                                  <strong>Search tip:</strong> To explore relationships, search for connected terms like: {report.search_results.neo4j_graph_relationships.results?.[0]?.connected_elements?.map(el => `"${el}"`).join(', ') || 'related concepts'}
+                                </div>
+                              </div>
+                            </div>
+                            
                             <div className="search-metadata">
-                              <span><strong>Related Rules:</strong> {report.search_results.neo4j_graph_relationships.total_relationships}</span>
+                              <span><strong>Total Relationships:</strong> {report.search_results.neo4j_graph_relationships.total_relationships}</span>
+                              <span><strong>Connection Types:</strong> {[...new Set(report.search_results.neo4j_graph_relationships.results?.map(r => r.relationship_type) || [])].join(', ')}</span>
                             </div>
                             
                             {report.search_results.neo4j_graph_relationships.results && report.search_results.neo4j_graph_relationships.results.length > 0 ? (
                               <div className="graph-relationships">
                                 {report.search_results.neo4j_graph_relationships.results.map((rel, index) => (
-                                  <div key={index} className="graph-relationship">
+                                  <div key={index} className="graph-relationship relational-document">
                                     <div className="relationship-header">
-                                      <h5>{rel.relationship_type}</h5>
-                                      <span className="relationship-strength">{(rel.strength * 100 || 0).toFixed(0)}% connection</span>
+                                      <div className="relationship-title-row">
+                                        <span className="relationship-icon">🔗</span>
+                                        <h5>{rel.relationship_type.replace('_', ' ')}</h5>
+                                        <span className="match-type-indicator relational">GRAPH CONNECTION</span>
+                                      </div>
+                                      <div className="relationship-metadata">
+                                        <span className="relationship-strength strong">Connection Strength: {(rel.strength * 100 || 0).toFixed(0)}%</span>
+                                      </div>
                                     </div>
                                     <div className="relationship-content">
                                       {rel.connected_elements && (
                                         <div className="connected-elements">
-                                          <strong>Connected Regulations:</strong>
+                                          <div className="elements-header">
+                                            <span className="elements-icon">🏷️</span>
+                                            <strong>Connected Compliance Topics:</strong>
+                                          </div>
                                           <div className="elements-list">
                                             {rel.connected_elements.map((element, i) => (
-                                              <span key={i} className="element-tag">{element}</span>
+                                              <span key={i} className="element-tag graph-tag">{element}</span>
                                             ))}
                                           </div>
                                         </div>
@@ -633,7 +676,7 @@ const AgentWindow = () => {
                                 ))}
                               </div>
                             ) : (
-                              <div className="no-results">No related information found</div>
+                              <div className="no-results">No graph relationships found for your query.</div>
                             )}
                           </div>
                         )}
@@ -1944,6 +1987,133 @@ const AgentWindow = () => {
           border-radius: 12px;
           font-size: 11px;
           font-weight: 600;
+        }
+        
+        /* Enhanced Search Results Styling */
+        .section-header-enhanced {
+          background: #f8f9fa;
+          border-radius: 8px;
+          padding: 16px;
+          margin-bottom: 16px;
+          border-left: 4px solid #0066cc;
+        }
+        
+        .section-title {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          margin-bottom: 8px;
+        }
+        
+        .search-type-badge {
+          padding: 4px 10px;
+          border-radius: 12px;
+          font-size: 10px;
+          font-weight: bold;
+          text-transform: uppercase;
+          letter-spacing: 0.5px;
+        }
+        
+        .search-type-badge.direct-match {
+          background: #1976d2;
+          color: white;
+        }
+        
+        .search-type-badge.graph-relationship {
+          background: #8e24aa;
+          color: white;
+        }
+        
+        .section-description {
+          font-size: 13px;
+          color: #555;
+          line-height: 1.4;
+        }
+        
+        .search-tip {
+          margin-top: 8px;
+          padding: 8px 12px;
+          background: #fff3cd;
+          border: 1px solid #ffc107;
+          border-radius: 6px;
+          font-size: 12px;
+        }
+        
+        .search-tip code {
+          background: #e9ecef;
+          padding: 2px 6px;
+          border-radius: 3px;
+          font-family: 'Courier New', monospace;
+        }
+        
+        .tip-icon {
+          margin-right: 6px;
+        }
+        
+        .doc-title-row, .relationship-title-row {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin-bottom: 8px;
+        }
+        
+        .doc-icon, .relationship-icon {
+          font-size: 16px;
+        }
+        
+        .match-type-indicator {
+          padding: 2px 6px;
+          border-radius: 8px;
+          font-size: 9px;
+          font-weight: bold;
+          text-transform: uppercase;
+          letter-spacing: 0.3px;
+          margin-left: auto;
+        }
+        
+        .match-type-indicator.direct {
+          background: #e3f2fd;
+          color: #1976d2;
+          border: 1px solid #1976d2;
+        }
+        
+        .match-type-indicator.relational {
+          background: #f3e5f5;
+          color: #8e24aa;
+          border: 1px solid #8e24aa;
+        }
+        
+        .direct-document {
+          border-left: 4px solid #1976d2;
+          background: #f8fbff;
+        }
+        
+        .relational-document {
+          border-left: 4px solid #8e24aa;
+          background: #faf8ff;
+        }
+        
+        .relevance-score.high {
+          background: #388e3c;
+        }
+        
+        .relationship-strength.strong {
+          background: #7b1fa2;
+        }
+        
+        .element-tag.graph-tag {
+          background: linear-gradient(135deg, #8e24aa, #ab47bc);
+        }
+        
+        .elements-header {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          margin-bottom: 8px;
+        }
+        
+        .elements-icon {
+          font-size: 14px;
         }
       `}</style>
     </div>
