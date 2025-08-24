@@ -362,7 +362,9 @@ def create_master_supervisor_workflow(checkpointer=None):
                     "status": "completed",
                     "output": state.get("output", ""),
                     "decisions": state.get("decisions_made", []),
-                    "timestamp": datetime.now().isoformat()
+                    "timestamp": datetime.now().isoformat(),
+                    # Capture search_results from communication supervisor for propagation to final result
+                    "search_results": state.get("search_results", {}) if current_supervisor == "communication_supervisor" else {}
                 }
                 
                 reasoning.append(f"Collected results from {current_supervisor}")
@@ -426,6 +428,17 @@ def create_master_supervisor_workflow(checkpointer=None):
                 state["final_output"] = "\n".join(all_outputs)
                 state["final_decisions"] = all_decisions
                 state["explanation"] = f"Master Supervisor completed {request_type} workflow with delegated results"
+                
+                # Propagate search_results from communication_supervisor to final workflow state
+                logger.info(f"🔍 DEBUG completion: delegated_results keys: {list(delegated_results.keys())}")
+                comm_supervisor_results = delegated_results.get("communication_supervisor", {})
+                logger.info(f"🔍 DEBUG completion: comm_supervisor_results keys: {list(comm_supervisor_results.keys()) if comm_supervisor_results else 'None'}")
+                if comm_supervisor_results and "search_results" in comm_supervisor_results:
+                    state["search_results"] = comm_supervisor_results["search_results"]
+                    logger.info(f"🔄 Propagated search_results to final workflow state: {len(state.get('search_results', {}).get('articles', []))} articles")
+                else:
+                    logger.warning(f"🔍 No search_results found in comm_supervisor_results")
+                
                 for reason in reasoning:
                     add_reasoning_to_state(state, reason)
                 return Command(update=state, goto="__end__")
@@ -503,15 +516,10 @@ def create_master_supervisor_workflow(checkpointer=None):
         
         try:
             # Initialize shared search utility with KYC-specific index
-            from src.utils.elastic_and_neo_search import ElasticAndNeoSearch
+            from utils.elastic_and_neo_search import ElasticAndNeoSearch
             
-            # Use shared search utility configured for KYC knowledge base
-            search_util = ElasticAndNeoSearch(
-                content_storage=None,
-                intelligence_service=None, 
-                graph_service=None,
-                elasticsearch_index="kyc_knowledge_base"  # KYC-specific index
-            )
+            # Use shared search utility configured for KYC knowledge base (same as main.py)
+            search_util = ElasticAndNeoSearch(elasticsearch_index="kyc_knowledge_base")
             
             add_reasoning_to_state(state, "Initialized KYC knowledge base search")
             
@@ -521,14 +529,23 @@ def create_master_supervisor_workflow(checkpointer=None):
             
             # 1. ELASTICSEARCH SEARCH - KYC Knowledge Base (direct matches)
             try:
-                add_reasoning_to_state(state, f"DEBUG: Searching KYC knowledge base for: {query_text}")
-                # Use shared search utility instead of direct knowledge base call
+                logger.error(f"🚨 KYC SEARCH STARTING for query: {query_text}")
+                add_reasoning_to_state(state, f"🚨 KYC SEARCH STARTING - Searching KYC knowledge base for: {query_text}")
+                add_reasoning_to_state(state, f"DEBUG: Search util type: {type(search_util)}")
+                # Use unified search utility that returns both ES and Neo4j results
                 unified_search_results = await search_util.db_search(
                     query=query_text,
                     agent_type="kyc",
-                    limit=10
+                    limit=10,
+                    graph_service=True  # Enable graph RAG for KYC queries
                 )
+                add_reasoning_to_state(state, f"DEBUG: Unified search completed, type: {type(unified_search_results)}")
+                add_reasoning_to_state(state, f"DEBUG: Unified search keys: {list(unified_search_results.keys()) if isinstance(unified_search_results, dict) else 'Not a dict'}")
                 search_results = unified_search_results.get("articles", [])
+                # Graph results are directly in the unified search response
+                unified_graph_results = unified_search_results.get("graph_results", [])
+                
+                add_reasoning_to_state(state, f"DEBUG: Unified search returned {len(search_results)} articles and {len(unified_graph_results)} graph results")
                 
                 # Format Elasticsearch results with match reasoning
                 elasticsearch_results = []
@@ -552,31 +569,30 @@ def create_master_supervisor_workflow(checkpointer=None):
                 add_reasoning_to_state(state, f"KYC Elasticsearch: Found {len(elasticsearch_results)} direct matches")
                 
             except Exception as e:
-                add_reasoning_to_state(state, f"KYC Elasticsearch search failed: {e}")
+                add_reasoning_to_state(state, f"KYC unified search failed: {e}")
                 import traceback
                 add_reasoning_to_state(state, f"DEBUG: Full error traceback: {traceback.format_exc()}")
+                # Let it fail - don't mask the error with fallback data
+                raise e
             
-            # 2. NEO4J GRAPH RAG SEARCH - KYC Relationships (with deduplication)
+            # 2. NEO4J GRAPH RAG SEARCH - Use results from unified search
             try:
-                add_reasoning_to_state(state, f"DEBUG: Searching for KYC graph relationships in Neo4j")
+                add_reasoning_to_state(state, f"DEBUG: Processing KYC graph relationships from unified search")
                 
-                # Use real Neo4j queries for KYC compliance relationships
-                neo4j_graph_results = await _search_kyc_neo4j_relationships(query_text, elasticsearch_ids)
-                
-                # DEDUPLICATION: Remove any graph results that match Elasticsearch IDs
+                # Use graph results from unified search utility (already deduplicated)
                 graph_results = []
-                for graph_result in neo4j_graph_results:
+                for graph_result in (unified_graph_results or []):
                     graph_id = graph_result.get("id", "")
-                    if graph_id not in elasticsearch_ids:  # Not a duplicate
+                    if graph_id not in elasticsearch_ids:  # Additional deduplication check
                         graph_results.append(graph_result)
                         add_reasoning_to_state(state, f"✅ Keeping unique graph relationship: {graph_result.get('source_title', 'Unknown')}")
                     else:
                         add_reasoning_to_state(state, f"🔄 Deduplicating graph result: {graph_result.get('source_title', 'Unknown')} (already in ES results)")
                 
-                add_reasoning_to_state(state, f"KYC Graph RAG: Found {len(graph_results)} unique relationship connections (after deduplication)")
+                add_reasoning_to_state(state, f"KYC Graph RAG: Found {len(graph_results)} unique relationship connections from unified search")
                 
             except Exception as e:
-                add_reasoning_to_state(state, f"KYC Graph RAG search failed: {e}")
+                add_reasoning_to_state(state, f"KYC Graph RAG processing failed: {e}")
                 graph_results = []  # Fallback to empty results
             
             # 3. LLM-POWERED RESPONSE GENERATION using Claude Sonnet 4
@@ -657,6 +673,35 @@ def create_master_supervisor_workflow(checkpointer=None):
                     final_response = f"No specific guidance found for '{query_text}'. Please consult compliance documentation."
             
             state["output"] = final_response
+            
+            # Store comprehensive search results for UI display - preserve all unified search details
+            state["search_results"] = {
+                # Summary counts for UI display using new structure
+                "elasticsearch_results": unified_search_results.get("summary", {}).get("elasticsearch_count", 0),
+                "neo4j_graph_results": unified_search_results.get("summary", {}).get("graph_count", 0),
+                "duplicates_removed_count": unified_search_results.get("summary", {}).get("duplicates_count", 0),
+                "final_total_count": unified_search_results.get("summary", {}).get("final_unique_count", 0),
+                
+                # Raw results arrays for UI display
+                "articles": unified_search_results.get("elasticsearch_results", []),      # Raw ES results
+                "graph_results": unified_search_results.get("graph_results", []),        # Raw Graph results  
+                "duplicates_removed": unified_search_results.get("duplicates_removed", []),  # Duplicates found
+                "final_total_results": unified_search_results.get("final_total_results", []), # Final deduplicated
+                
+                # Summary object for technical details
+                "summary": unified_search_results.get("summary", {
+                    "elasticsearch_count": 0,
+                    "graph_count": 0, 
+                    "duplicates_count": 0,
+                    "final_unique_count": 0
+                }),
+                
+                # Complete unified search response for debugging
+                "unified_search_response": unified_search_results,
+                
+                # Total found for legacy compatibility
+                "total_found": unified_search_results.get("summary", {}).get("final_unique_count", 0)
+            }
             
             # Store detailed references for audit/debugging - deduplicate by title
             seen_titles = set()

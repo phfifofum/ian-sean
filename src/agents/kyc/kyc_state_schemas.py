@@ -375,6 +375,7 @@ class KYCAgentState(TypedDict):
     
     # Search and Knowledge Management
     search_references: Annotated[List[Dict[str, Any]], operator.add]  # Search results from Elasticsearch/Neo4j
+    search_results: Dict[str, Any]  # Unified search results structure for UI display
     
     # Compliance and Investigation
     compliance_flags: ComplianceFlags
@@ -530,6 +531,7 @@ def create_kyc_state(
         
         # Search and Knowledge Management
         "search_references": [],
+        "search_results": {},
         
         # Compliance and Investigation
         "compliance_flags": {

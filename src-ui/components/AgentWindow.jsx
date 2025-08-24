@@ -45,7 +45,8 @@ const AgentWindow = () => {
         'Customer due diligence requirements for precious metals trading',
         'EDD requirements for PEP customers',
         'Cross-jurisdictional compliance for Swiss intermediaries',
-        'Sanctions screening procedures for high-value trades'
+        'Sanctions screening procedures for high-value trades',
+        'Customer due diligence (ES and Graph)'
       ],
       onboarding: [
         'New customer onboarding for high-value precious metals trading account',
@@ -525,6 +526,104 @@ const AgentWindow = () => {
                       </div>
                     )}
                     
+                    {/* SEARCH RESULTS SUMMARY BOX */}
+                    {report.search_results && (
+                      <details className="search-summary-box">
+                        <summary className="search-summary-header">
+                          📊 Search Results Summary (Click to expand)
+                          <span className="total-count">
+                            Total: {(report.search_results.elasticsearch_results || 0) + (report.search_results.neo4j_graph_results || 0)} documents found
+                          </span>
+                        </summary>
+                        <div className="search-summary-content">
+                          
+                          {/* Quick Stats */}
+                          <div className="search-stats-grid">
+                            <div className="stat-box es-stat">
+                              <div className="stat-number">{report.search_results.elasticsearch_results || 0}</div>
+                              <div className="stat-label">🔍 Elasticsearch Results</div>
+                            </div>
+                            <div className="stat-box neo-stat">
+                              <div className="stat-number">{report.search_results.neo4j_graph_results || 0}</div>
+                              <div className="stat-label">🕸️ Neo4j Graph Results</div>
+                            </div>
+                            {report.search_results.deduplication_summary && (
+                              <div className="stat-box dup-stat">
+                                <div className="stat-number">{report.search_results.deduplication_summary.duplicates_removed || 0}</div>
+                                <div className="stat-label">🔄 Duplicates Removed</div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Elasticsearch Results List */}
+                          {report.search_results.articles && report.search_results.articles.length > 0 && (
+                            <div className="results-section">
+                              <h4>🔍 Elasticsearch Documents ({report.search_results.elasticsearch_results})</h4>
+                              <div className="results-list">
+                                {report.search_results.articles.slice(0, 5).map((article, index) => (
+                                  <div key={index} className="result-item es-result">
+                                    <div className="result-title">📄 {article.title || 'Untitled Document'}</div>
+                                    <div className="result-meta">
+                                      <span className="result-id">ID: {article.id ? `${article.id.substring(0, 15)}...` : 'N/A'}</span>
+                                      <span className="result-score">Score: {(article._score || 0).toFixed(2)}</span>
+                                    </div>
+                                  </div>
+                                ))}
+                                {report.search_results.articles.length > 5 && (
+                                  <div className="more-results">... and {report.search_results.articles.length - 5} more</div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Neo4j Graph Results List */}
+                          {report.search_results.graph_results && report.search_results.graph_results.length > 0 && (
+                            <div className="results-section">
+                              <h4>🕸️ Graph Discovery Documents ({report.search_results.neo4j_graph_results})</h4>
+                              <div className="results-list">
+                                {report.search_results.graph_results.slice(0, 5).map((result, index) => (
+                                  <div key={index} className="result-item graph-result">
+                                    <div className="result-title">🔗 {result.title || 'Untitled Document'}</div>
+                                    <div className="result-meta">
+                                      <span className="result-id">ID: {result.id ? `${result.id.substring(0, 15)}...` : 'N/A'}</span>
+                                      <span className="result-method">{result.discovery_method}</span>
+                                      <span className="result-strength">Strength: {(result.relationship_strength || 0).toFixed(2)}</span>
+                                    </div>
+                                  </div>
+                                ))}
+                                {report.search_results.graph_results.length > 5 && (
+                                  <div className="more-results">... and {report.search_results.graph_results.length - 5} more</div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Removed Duplicates List */}
+                          {report.search_results.duplicates_removed && report.search_results.duplicates_removed.length > 0 && (
+                            <div className="results-section">
+                              <h4>🔄 Duplicates Removed ({report.search_results.duplicates_removed.length})</h4>
+                              <p className="section-description">These were found by Graph RAG but already existed in Elasticsearch results:</p>
+                              <div className="results-list">
+                                {report.search_results.duplicates_removed.slice(0, 3).map((duplicate, index) => (
+                                  <div key={index} className="result-item duplicate-result">
+                                    <div className="result-title">🗂️ {duplicate.title || 'Untitled Document'}</div>
+                                    <div className="result-meta">
+                                      <span className="result-id">ID: {duplicate.id ? `${duplicate.id.substring(0, 15)}...` : 'N/A'}</span>
+                                      <span className="result-reason">{duplicate.removed_reason}</span>
+                                    </div>
+                                  </div>
+                                ))}
+                                {report.search_results.duplicates_removed.length > 3 && (
+                                  <div className="more-results">... and {report.search_results.duplicates_removed.length - 3} more</div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                        </div>
+                      </details>
+                    )}
+                    
                     {/* 1. FIRST: Show Compliance Response (Primary Answer) */}
                     {report.compliance_response && (
                       <div className="compliance-response-section">
@@ -708,7 +807,151 @@ const AgentWindow = () => {
                       </div>
                     )}
                     
-                    {/* 3. THIRD: Show Debug Information (Reasoning Chain & Audit Trail) - Collapsible */}
+                    {/* 3. THIRD: Show Search Results Details - Collapsible */}
+                    <details className="search-details-section">
+                      <summary className="search-summary">📚 Search Results & Document Matches (Click to expand)</summary>
+                      <div className="search-details-content">
+                        
+                        {/* 1. Elasticsearch Document Matches */}
+                        {report.search_results && report.search_results.articles && report.search_results.articles.length > 0 && (
+                          <div className="es-matches-section">
+                            <h4>📄 Elasticsearch Direct Matches ({report.search_results.articles.length})</h4>
+                            <p className="match-description">Documents with direct text matches from the KYC knowledge base:</p>
+                            <div className="document-list">
+                              {report.search_results.articles.map((doc, index) => (
+                                <div key={index} className="document-item">
+                                  <div className="document-header">
+                                    <span className="doc-title">📑 {doc.title || doc.source_title || 'Untitled Document'}</span>
+                                    <span className="doc-score">Relevance: {(doc.relevance_score || doc._score || 0).toFixed(2)}</span>
+                                  </div>
+                                  <div className="document-meta">
+                                    <span className="doc-type">{doc.document_type || doc.category || 'Document'}</span>
+                                    {doc.source && <span className="doc-source">Source: {doc.source}</span>}
+                                    <span className="doc-id">ID: {doc.id ? `${doc.id.substring(0, 20)}...` : 'N/A'}</span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 2. Neo4j Graph Relationship Matches */}
+                        {report.search_results && report.search_results.graph_results && report.search_results.graph_results.length > 0 && (
+                          <div className="graph-matches-section">
+                            <h4>🕸️ Graph Relationship Discoveries ({report.search_results.graph_results.length})</h4>
+                            <p className="match-description">Related documents found through knowledge graph relationships:</p>
+                            <div className="document-list">
+                              {report.search_results.graph_results.map((relation, index) => (
+                                <div key={index} className="document-item graph-item">
+                                  <div className="document-header">
+                                    <span className="doc-title">🔗 {relation.source_title || relation.title || 'Untitled Relationship'}</span>
+                                    <span className="doc-score">Strength: {(relation.relationship_strength || relation._score || 0).toFixed(2)}</span>
+                                  </div>
+                                  <div className="document-meta">
+                                    <span className="doc-type">{relation.relationship_type || 'RELATED_TO'}</span>
+                                    {relation.authority && <span className="doc-source">Authority: {relation.authority}</span>}
+                                    {relation.category && <span className="doc-category">Category: {relation.category}</span>}
+                                    <span className="doc-id">ID: {relation.id ? `${relation.id.substring(0, 20)}...` : 'N/A'}</span>
+                                  </div>
+                                  {relation.match_reason && (
+                                    <div className="match-reason">
+                                      <small>{relation.match_reason}</small>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Deduplication Details */}
+                        {report.search_results && report.search_results.deduplication_summary && (
+                          <div className="deduplication-section">
+                            <h4>🔄 Search Deduplication Analysis</h4>
+                            <p className="match-description">Graph RAG discovered additional documents, but some were already found by Elasticsearch:</p>
+                            
+                            <div className="dedup-stats">
+                              <div className="stat-row">
+                                <span className="stat-label">🔍 Elasticsearch Found:</span>
+                                <span className="stat-value">{report.search_results.elasticsearch_results || 0} documents</span>
+                              </div>
+                              <div className="stat-row">
+                                <span className="stat-label">🕸️ Graph RAG Discovered:</span>
+                                <span className="stat-value">{report.search_results.deduplication_summary.total_graph_found || 0} documents</span>
+                              </div>
+                              <div className="stat-row">
+                                <span className="stat-label">✨ Unique Graph Documents:</span>
+                                <span className="stat-value">{report.search_results.deduplication_summary.unique_graph_kept || 0} kept</span>
+                              </div>
+                              <div className="stat-row">
+                                <span className="stat-label">🔄 Duplicates Removed:</span>
+                                <span className="stat-value">{report.search_results.deduplication_summary.duplicates_removed || 0} documents</span>
+                              </div>
+                            </div>
+
+                            {/* Show removed duplicates */}
+                            {report.search_results.duplicates_removed && report.search_results.duplicates_removed.length > 0 && (
+                              <div className="duplicates-removed">
+                                <h5>🗂️ Duplicates Removed (Graph RAG found these, but they were already in Elasticsearch results):</h5>
+                                <div className="document-list">
+                                  {report.search_results.duplicates_removed.map((duplicate, index) => (
+                                    <div key={index} className="document-item duplicate-item">
+                                      <div className="document-header">
+                                        <span className="doc-title">📑 {duplicate.title || 'Untitled Document'}</span>
+                                        <span className="doc-score">Strength: {(duplicate.relationship_strength || 0).toFixed(2)}</span>
+                                      </div>
+                                      <div className="document-meta">
+                                        <span className="doc-type">{duplicate.discovery_method || 'Graph Discovery'}</span>
+                                        <span className="doc-id">ID: {duplicate.id ? `${duplicate.id.substring(0, 20)}...` : 'N/A'}</span>
+                                      </div>
+                                      <div className="duplicate-reason">
+                                        <small>🔄 {duplicate.removed_reason}</small>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* 4. Final Total Results Used in Report */}
+                        {report.search_results && report.search_results.final_total_results && report.search_results.final_total_results.length > 0 && (
+                          <div className="final-results-section">
+                            <h4>✨ Final Articles Used in Report ({report.search_results.final_total_results.length})</h4>
+                            <p className="match-description">These are the deduplicated articles actually used to generate the compliance report:</p>
+                            <div className="document-list">
+                              {report.search_results.final_total_results.map((doc, index) => (
+                                <div key={index} className="document-item final-item">
+                                  <div className="document-header">
+                                    <span className="doc-title">✅ {doc.title || doc.source_title || 'Untitled Document'}</span>
+                                    <span className="doc-score">Score: {(doc._score || 0).toFixed(2)}</span>
+                                  </div>
+                                  <div className="document-meta">
+                                    <span className="doc-type">{doc.document_type || doc.category || 'Document'}</span>
+                                    {doc.source && <span className="doc-source">Source: {doc.source}</span>}
+                                    <span className="doc-id">ID: {doc.id ? `${doc.id.substring(0, 20)}...` : 'N/A'}</span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Show message if no detailed results available */}
+                        {(!report.search_results || 
+                          (!report.search_results.articles?.length && 
+                           !report.search_results.graph_results?.length && 
+                           !report.search_results.final_total_results?.length)) && (
+                          <div className="no-details">
+                            <p>No detailed search results available to display.</p>
+                          </div>
+                        )}
+
+                      </div>
+                    </details>
+
+                    {/* 4. FOURTH: Show Debug Information (Reasoning Chain & Audit Trail) - Collapsible */}
                     <details className="debug-section">
                       <summary className="debug-summary">🔍 Technical Details & Analysis (Click to expand)</summary>
                       <div className="debug-content">
@@ -1544,6 +1787,128 @@ const AgentWindow = () => {
         .debug-content {
           padding: 0 20px 20px 20px;
         }
+        
+        /* Search Details Section Styles */
+        .search-details-section {
+          background: #f8f9fa;
+          border: 2px solid #e9ecef;
+          border-radius: 8px;
+          margin: 20px 0;
+        }
+        
+        .search-summary {
+          padding: 15px 20px;
+          cursor: pointer;
+          font-weight: 600;
+          color: #495057;
+          background: #f8f9fa;
+          border-radius: 8px;
+          user-select: none;
+          transition: background-color 0.3s ease;
+        }
+        
+        .search-summary:hover {
+          background: #e9ecef;
+        }
+        
+        .search-details-content {
+          padding: 0 20px 20px 20px;
+        }
+        
+        .es-matches-section, .graph-matches-section {
+          margin: 20px 0;
+          padding: 15px;
+          background: white;
+          border-radius: 6px;
+          border: 1px solid #dee2e6;
+        }
+        
+        .es-matches-section h4, .graph-matches-section h4 {
+          color: #495057;
+          margin-bottom: 10px;
+        }
+        
+        .match-description {
+          color: #6c757d;
+          font-size: 14px;
+          margin-bottom: 15px;
+        }
+        
+        .document-list {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+        
+        .document-item {
+          background: #f8f9fa;
+          border: 1px solid #e9ecef;
+          border-radius: 4px;
+          padding: 12px;
+        }
+        
+        .graph-item {
+          background: #f0f8f0;
+          border-color: #d4edda;
+        }
+        
+        .document-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-bottom: 8px;
+        }
+        
+        .doc-title {
+          font-weight: 600;
+          color: #495057;
+          flex: 1;
+          margin-right: 10px;
+        }
+        
+        .doc-score {
+          background: #007bff;
+          color: white;
+          padding: 2px 8px;
+          border-radius: 12px;
+          font-size: 12px;
+          font-weight: 500;
+        }
+        
+        .graph-item .doc-score {
+          background: #28a745;
+        }
+        
+        .document-meta {
+          display: flex;
+          gap: 15px;
+          font-size: 13px;
+          color: #6c757d;
+          margin-bottom: 5px;
+        }
+        
+        .doc-type, .doc-source, .doc-category {
+          background: #e9ecef;
+          padding: 2px 6px;
+          border-radius: 4px;
+          font-weight: 500;
+        }
+        
+        .match-reason {
+          margin-top: 8px;
+          padding: 8px;
+          background: #fff;
+          border-radius: 4px;
+          font-style: italic;
+          color: #6c757d;
+        }
+        
+        .no-details {
+          text-align: center;
+          color: #6c757d;
+          padding: 20px;
+          font-style: italic;
+        }
 
         .debug-section h3 {
           color: #495057;
@@ -2155,6 +2520,177 @@ const AgentWindow = () => {
         
         .elements-icon {
           font-size: 14px;
+        }
+
+        /* Search Summary Box Styles */
+        .search-summary-box {
+          background: linear-gradient(135deg, #f8f9fa, #e9ecef);
+          border: 2px solid #dee2e6;
+          border-radius: 8px;
+          margin: 20px 0;
+          overflow: hidden;
+        }
+
+        .search-summary-header {
+          padding: 15px 20px;
+          cursor: pointer;
+          font-weight: 600;
+          color: #495057;
+          background: linear-gradient(135deg, #ffffff, #f8f9fa);
+          user-select: none;
+          transition: all 0.3s ease;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        }
+
+        .search-summary-header:hover {
+          background: linear-gradient(135deg, #f8f9fa, #e9ecef);
+        }
+
+        .total-count {
+          background: #007bff;
+          color: white;
+          padding: 4px 12px;
+          border-radius: 16px;
+          font-size: 14px;
+          font-weight: 500;
+        }
+
+        .search-summary-content {
+          padding: 20px;
+          background: white;
+        }
+
+        .search-stats-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+          gap: 15px;
+          margin-bottom: 25px;
+        }
+
+        .stat-box {
+          text-align: center;
+          padding: 15px;
+          border-radius: 8px;
+          border: 2px solid;
+        }
+
+        .es-stat {
+          background: #e3f2fd;
+          border-color: #2196f3;
+          color: #1565c0;
+        }
+
+        .neo-stat {
+          background: #f3e5f5;
+          border-color: #9c27b0;
+          color: #7b1fa2;
+        }
+
+        .dup-stat {
+          background: #fff3e0;
+          border-color: #ff9800;
+          color: #e65100;
+        }
+
+        .stat-number {
+          font-size: 24px;
+          font-weight: bold;
+          margin-bottom: 5px;
+        }
+
+        .stat-label {
+          font-size: 12px;
+          font-weight: 600;
+          text-transform: uppercase;
+        }
+
+        .results-section {
+          margin: 20px 0;
+        }
+
+        .results-section h4 {
+          color: #495057;
+          margin-bottom: 10px;
+          padding-bottom: 5px;
+          border-bottom: 2px solid #dee2e6;
+        }
+
+        .section-description {
+          color: #6c757d;
+          font-size: 14px;
+          margin-bottom: 15px;
+        }
+
+        .results-list {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+
+        .result-item {
+          background: #f8f9fa;
+          border: 1px solid #dee2e6;
+          border-radius: 4px;
+          padding: 10px;
+          transition: all 0.2s ease;
+        }
+
+        .result-item:hover {
+          background: #e9ecef;
+          border-color: #adb5bd;
+        }
+
+        .es-result {
+          border-left: 4px solid #2196f3;
+        }
+
+        .graph-result {
+          border-left: 4px solid #9c27b0;
+        }
+
+        .duplicate-result {
+          border-left: 4px solid #ff9800;
+          background: #fff8f0;
+        }
+
+        .result-title {
+          font-weight: 600;
+          color: #495057;
+          margin-bottom: 5px;
+        }
+
+        .result-meta {
+          display: flex;
+          gap: 15px;
+          flex-wrap: wrap;
+          font-size: 12px;
+          color: #6c757d;
+        }
+
+        .result-id, .result-score, .result-method, .result-strength, .result-reason {
+          background: #dee2e6;
+          padding: 2px 6px;
+          border-radius: 3px;
+          font-weight: 500;
+        }
+
+        .result-score {
+          background: #2196f3;
+          color: white;
+        }
+
+        .result-strength {
+          background: #9c27b0;
+          color: white;
+        }
+
+        .more-results {
+          text-align: center;
+          color: #6c757d;
+          font-style: italic;
+          padding: 8px;
         }
       `}</style>
     </div>

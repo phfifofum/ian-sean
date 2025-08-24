@@ -1,0 +1,119 @@
+{
+  "documents": [
+    {
+      "title": "UK Money Laundering Regulations 2017 - Customer Due Diligence",
+      "document_type": "aml_regulation",
+      "regulation_code": "UK MLR 2017 Reg 20-28",
+      "jurisdiction": "United Kingdom",
+      "authority": "HM Treasury",
+      "category": "customer_due_diligence",
+      "source": "HM Treasury",
+      "content": "Customer due diligence measures must be applied when:\n        (a) establishing a business relationship;\n        (b) carrying out an occasional transaction that amounts to €15,000 or more;\n        (c) carrying out an occasional transaction that is a transfer of funds exceeding €1,000;\n        (d) there is a suspicion of money laundering or terrorist financing;\n        (e) there are doubts about the veracity or adequacy of previously obtained customer identification documents, data or information.\n\n        Enhanced due diligence measures must be applied in situations which by their nature can present a higher risk of money laundering or terrorist financing, including:\n        (a) correspondent relationships with respondent institutions from third countries;\n        (b) transactions or business relationships with politically exposed persons;\n        (c) transactions or business relationships with persons established in high-risk third countries.",
+      "effective_date": "2017-06-26",
+      "last_updated": "2023-07-15",
+      "applies_to": ["precious_metals_dealers", "financial_institutions", "trust_service_providers"],
+      "compliance_requirements": [
+        "Customer identification and verification",
+        "Enhanced due diligence for high-risk customers", 
+        "Ongoing monitoring of business relationships",
+        "Record keeping requirements"
+      ]
+    },
+    {
+      "title": "UK Money Laundering Regulations 2017 - Enhanced Due Diligence",
+      "document_type": "aml_regulation",
+      "regulation_code": "UK MLR 2017 Reg 33-37",
+      "jurisdiction": "United Kingdom",
+      "authority": "HM Treasury",
+      "category": "enhanced_due_diligence",
+      "source": "HM Treasury",
+      "content": "Enhanced customer due diligence measures include:\n        (a) examining the background and purpose of complex and unusually large transactions;\n        (b) increasing the degree and nature of monitoring of the business relationship;\n        (c) requiring the first payment to be carried out through an account in the customer's name with a bank subject to similar CDD standards.\n\n        For politically exposed persons (PEPs), additional measures include:\n        (a) having appropriate risk management systems to determine whether the customer is a PEP;\n        (b) obtaining senior management approval for establishing business relationships;\n        (c) taking adequate measures to establish the source of wealth and source of funds;\n        (d) conducting enhanced ongoing monitoring.",
+      "effective_date": "2017-06-26",
+      "last_updated": "2023-07-15",
+      "applies_to": ["precious_metals_dealers", "financial_institutions"],
+      "compliance_requirements": [
+        "Senior management approval for PEP relationships",
+        "Source of wealth verification",
+        "Enhanced ongoing monitoring",
+        "Complex transaction examination"
+      ]
+    },
+    {
+      "title": "FCA Finalised Guidance 17/6 - Anti-money laundering and counter terrorist financing",
+      "document_type": "aml_regulation",
+      "regulation_code": "FCA FG17/6",
+      "jurisdiction": "United Kingdom",
+      "authority": "Financial Conduct Authority",
+      "category": "aml_guidance",
+      "source": "Financial Conduct Authority",
+      "content": "Firms must have adequate systems and controls to prevent money laundering and terrorist financing. Key requirements include:\n        \n        Risk Assessment:\n        - Firms must assess the money laundering and terrorist financing risks arising from their customers, products, delivery channels and geographic areas of operation.\n        \n        Policies and Procedures:\n        - Firms must have appropriate policies and procedures relating to customer due diligence, reporting, record keeping, internal control, risk assessment and risk management.\n        \n        Training:\n        - Firms must take appropriate measures so that relevant employees are made aware of the law relating to money laundering and terrorist financing.\n        \n        Independent Testing:\n        - Firms must have an independent audit function to test the adequacy of their systems and controls.",
+      "effective_date": "2017-10-01",
+      "last_updated": "2023-04-12",
+      "applies_to": ["authorized_firms", "precious_metals_dealers"],
+      "compliance_requirements": [
+        "Risk-based approach implementation",
+        "Systems and controls maintenance",
+        "Staff training programs",
+        "Independent audit function"
+      ]
+    },
+    {
+      "title": "FATF Recommendation 10 - Customer Due Diligence",
+      "document_type": "aml_regulation",
+      "regulation_code": "FATF-R10",
+      "jurisdiction": "International",
+      "authority": "Financial Action Task Force",
+      "category": "international_standards",
+      "source": "Financial Action Task Force",
+      "content": "Financial institutions should be required to undertake customer due diligence (CDD) measures when:\n        (a) establishing business relationships;\n        (b) carrying out occasional transactions above the applicable designated threshold (USD/EUR 15,000);\n        (c) there is a suspicion of money laundering or terrorist financing; or\n        (d) the financial institution has doubts about the veracity or adequacy of previously obtained customer identification data.\n\n        The CDD measures to be taken are:\n        (a) Identifying the customer and verifying that customer's identity using reliable, independent source documents, data or information.\n        (b) Identifying the beneficial owner, and taking reasonable measures to verify the identity of the beneficial owner.\n        (c) Understanding and, as appropriate, obtaining information on the purpose and intended nature of the business relationship.\n        (d) Conducting ongoing due diligence on the business relationship.",
+      "effective_date": "2012-02-16",
+      "last_updated": "2023-03-01",
+      "applies_to": ["financial_institutions", "designated_non_financial_businesses"],
+      "compliance_requirements": [
+        "Customer identification and verification",
+        "Beneficial ownership identification",
+        "Business relationship understanding",
+        "Ongoing due diligence"
+      ]
+    },
+    {
+      "title": "Bullion Trading AML Policy - Customer Onboarding",
+      "document_type": "internal_policy",
+      "policy_version": "2.1",
+      "department": "Compliance",
+      "category": "customer_onboarding",
+      "source": "Compliance",
+      "content": "Section 1: Customer Onboarding and KYC Requirements\n        \n        1.1 Customer Identification Program (CIP)\n        All new customers must undergo comprehensive identity verification:\n        - Government-issued photo identification (passport, driving license)\n        - Proof of address (utility bill, bank statement < 3 months)\n        - Business registration documents (for corporate customers)\n        - Beneficial ownership disclosure (for entities > 25% ownership)\n        \n        1.2 Risk Assessment\n        Customer risk ratings assigned based on:\n        - Geographic location (country risk rating)\n        - Business nature and source of funds\n        - Transaction patterns and volumes\n        - Political exposure status\n        - Adverse media and sanctions screening\n        \n        1.3 Enhanced Due Diligence (EDD) Triggers\n        EDD required for:\n        - High-risk jurisdictions (FATF non-compliant countries)\n        - Politically Exposed Persons (PEPs) and associates\n        - Cash transactions > £8,000\n        - Unusual transaction patterns\n        - Adverse media or regulatory concerns\n        \n        1.4 Documentation Requirements\n        Maintain records for minimum 5 years including:\n        - Identity verification documents\n        - Source of wealth/funds documentation\n        - Transaction records and monitoring alerts\n        - Risk assessment decisions and reviews",
+      "effective_date": "2023-01-15",
+      "review_date": "2024-01-15",
+      "applies_to": ["sales_team", "compliance_team", "operations_team"],
+      "approval_level": "board_approved"
+    },
+    {
+      "title": "Bullion Trading AML Policy - Transaction Monitoring",
+      "document_type": "internal_policy", 
+      "policy_version": "1.8",
+      "department": "Compliance",
+      "category": "transaction_monitoring",
+      "source": "Compliance",
+      "content": "Section 2: Transaction Monitoring and Suspicious Activity Detection\n        \n        2.1 Monitoring Thresholds\n        Automated alerts generated for:\n        - Cash transactions ≥ £10,000\n        - International transfers ≥ £25,000\n        \n        2.2 Red Flag Indicators\n        Transactions exhibiting the following characteristics require investigation:\n        - Structuring: Multiple transactions just below reporting thresholds\n        - Round numbers: Transactions in exact round figures\n        - Rapid movement: Quick buy/sell cycles without clear business purpose\n        - Geographic risk: Transactions involving high-risk jurisdictions\n        - Inconsistent patterns: Activity inconsistent with customer profile\n        \n        2.3 Suspicious Activity Reporting (SAR)\n        SARs must be filed within 3 business days when:\n        - Transaction patterns suggest money laundering\n        - Customer behavior raises suspicions\n        - Attempted transactions are declined due to AML concerns\n        \n        2.4 Investigation Process\n        1. Initial assessment by Compliance Analyst\n        2. Review by Senior Compliance Manager\n        3. Decision on SAR filing by Chief Compliance Officer\n        4. Customer account review and potential restrictions",
+      "effective_date": "2023-03-01", 
+      "review_date": "2024-03-01",
+      "applies_to": ["compliance_team", "operations_team", "senior_management"],
+      "approval_level": "executive_approved"
+    },
+    {
+      "title": "Bullion Trading AML Policy - Training and Awareness",
+      "document_type": "internal_policy",
+      "policy_version": "1.5", 
+      "department": "Human Resources",
+      "category": "training",
+      "source": "Human Resources",
+      "content": "Section 3: AML Training and Staff Awareness Program\n        \n        3.1 Mandatory Training Requirements\n        All staff must complete:\n        - Initial AML training within 30 days of joining\n        - Annual refresher training\n        - Specialized training based on role requirements\n        \n        3.2 Training Content\n        Training modules cover:\n        - UK Money Laundering Regulations overview\n        - Customer due diligence procedures\n        - Suspicious activity recognition\n        - Internal reporting procedures\n        - Regulatory penalties and consequences\n        \n        3.3 Role-Specific Training\n        \n        Sales Team:\n        - Customer risk assessment\n        - Red flag identification  \n        - Escalation procedures\n        - Record keeping requirements\n        \n        Compliance Team:\n        - Advanced regulatory knowledge\n        - Investigation techniques\n        - SAR preparation and filing\n        - Regulatory liaison procedures\n        \n        Senior Management:\n        - Strategic AML oversight\n        - Board reporting requirements\n        - Regulatory relationship management\n        - Crisis management procedures\n        \n        3.4 Training Records\n        HR maintains records of:\n        - Training completion dates\n        - Assessment scores\n        - Certification status\n        - Refresher training schedules",
+      "effective_date": "2023-02-01",
+      "review_date": "2024-02-01", 
+      "applies_to": ["all_staff"],
+      "approval_level": "hr_approved"
+    }
+  ]
+}

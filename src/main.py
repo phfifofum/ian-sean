@@ -822,23 +822,18 @@ async def run_kyc_agent(request: KYCRequest):
                     "suspicious_activity_reporting": "Any suspicious amount"
                 }
             },
-            "search_results": {
-                "elasticsearch_direct_matches": {
-                    "index_used": "kyc_knowledge_base",
-                    "total_matches": len(elasticsearch_refs),
-                    "results": elasticsearch_refs
-                },
-                "neo4j_graph_relationships": {
-                    "total_relationships": len(neo4j_refs),
-                    "results": neo4j_refs
-                },
-                "search_summary": {
-                    "elasticsearch_matches": len(set(r.get("title", "") for r in elasticsearch_refs)),  # Count unique titles
-                    "graph_relationships": len(neo4j_refs),
-                    "total_references": len(set(r.get("title", "") for r in search_references)),  # Count unique titles
-                    "search_coverage": ["UK_AML_Regulations", "Internal_Policies", "Compliance_Procedures"]
+            "search_results": safe_get(result, "search_results", {
+                "elasticsearch_results": 0,
+                "neo4j_graph_results": 0,
+                "articles": [],
+                "graph_results": [],
+                "duplicates_removed": [],
+                "deduplication_summary": {
+                    "total_graph_found": 0,
+                    "unique_graph_kept": 0,
+                    "duplicates_removed": 0
                 }
-            },
+            }),
             "audit_trail": {
                 "query_details": safe_get(result, "user_query", {}),
                 "processing_stages": [
@@ -991,6 +986,128 @@ async def test_sync():
     except Exception as e:
         logger.error(f"❌ Test sync failed: {e}")
         return {"status": "sync_failed", "error": str(e)}
+
+class TestSearchRequest(BaseModel):
+    query: str
+    index: str = "kyc_knowledge_base"
+    agent_type: str = "kyc"
+    limit: int = 5
+
+@app.post("/dev/test-unified-search")
+async def test_unified_search(request: TestSearchRequest):
+    """Test unified search with specific index and agent type"""
+    try:
+        logger.info(f"🧪 Testing unified search: query='{request.query}', index='{request.index}', agent_type='{request.agent_type}'")
+        
+        from utils.elastic_and_neo_search import ElasticAndNeoSearch
+        
+        # Initialize unified search with specified index
+        search_util = ElasticAndNeoSearch(elasticsearch_index=request.index)
+        
+        # Perform search
+        results = await search_util.db_search(
+            query=request.query,
+            agent_type=request.agent_type,
+            limit=request.limit,
+            graph_service=True
+        )
+        
+        logger.info(f"✅ Unified search results: {len(results.get('articles', []))} ES articles, {len(results.get('graph_results', []))} Graph results")
+        
+        return {
+            "status": "success",
+            "query": request.query,
+            "index": request.index,
+            "agent_type": request.agent_type,
+            
+            # Summary counts
+            "elasticsearch_results": len(results.get('elasticsearch_results', [])),
+            "neo4j_graph_results": len(results.get('graph_results', [])), 
+            "duplicates_removed": len(results.get('duplicates_removed', [])),
+            "final_total_results": len(results.get('final_total_results', [])),
+            "summary": results.get('summary', {}),
+            
+            # Raw results arrays (first 3 of each for display)
+            "articles": results.get('elasticsearch_results', [])[:3],  # ES results
+            "graph_results": results.get('graph_results', [])[:3],     # Graph results
+            "duplicates_removed_details": results.get('duplicates_removed', [])[:3],  # Duplicates
+            "final_results": results.get('final_total_results', [])[:3],  # Final deduplicated
+            
+            # Legacy compatibility
+            "deduplication_summary": results.get('deduplication_summary', {}),
+            "total_results": len(results.get('final_total_results', []))
+        }
+        
+    except Exception as e:
+        logger.error(f"❌ Test unified search failed: {e}")
+        import traceback
+        traceback.print_exc()
+        return {"status": "error", "error": str(e)}
+
+@app.post("/dev/test-direct-db")
+async def test_direct_database(request: dict):
+    """Test direct database access bypassing LangGraph workflow"""
+    try:
+        from utils.elasticsearch_search import ElasticsearchSearch
+        from utils.neo4j_search import Neo4jGraphSearch
+        
+        query = request.get("query", "customer due diligence requirements")
+        
+        logger.info(f"🔧 Testing direct database access for: '{query}'")
+        
+        results = {
+            "query": query,
+            "elasticsearch_direct": {"count": 0, "results": [], "error": None},
+            "neo4j_direct": {"count": 0, "results": [], "error": None}
+        }
+        
+        # Test Elasticsearch directly
+        try:
+            es_search = ElasticsearchSearch(index_name="kyc_knowledge_base")
+            es_results = await es_search.search_articles({"q": query, "limit": 5})
+            results["elasticsearch_direct"]["count"] = len(es_results)
+            results["elasticsearch_direct"]["results"] = [
+                {
+                    "id": r.get("id"),
+                    "title": r.get("title"),
+                    "score": r.get("_score", 0)
+                } for r in es_results[:3]
+            ]
+            await es_search.close()
+        except Exception as e:
+            results["elasticsearch_direct"]["error"] = str(e)
+            logger.error(f"Elasticsearch direct test failed: {e}")
+        
+        # Test Neo4j directly
+        try:
+            neo_search = Neo4jGraphSearch()
+            neo_results = await neo_search.kyc_compliance_discovery(query, limit=5)
+            results["neo4j_direct"]["count"] = len(neo_results)
+            results["neo4j_direct"]["results"] = [
+                {
+                    "id": r.get("id"),
+                    "title": r.get("title"),
+                    "discovery_method": r.get("discovery_method")
+                } for r in neo_results[:3]
+            ]
+            await neo_search.close()
+        except Exception as e:
+            results["neo4j_direct"]["error"] = str(e)
+            logger.error(f"Neo4j direct test failed: {e}")
+        
+        # Summary
+        results["summary"] = {
+            "elasticsearch_working": results["elasticsearch_direct"]["error"] is None,
+            "neo4j_working": results["neo4j_direct"]["error"] is None,
+            "total_es_results": results["elasticsearch_direct"]["count"],
+            "total_neo_results": results["neo4j_direct"]["count"]
+        }
+        
+        return results
+        
+    except Exception as e:
+        logger.error(f"Direct database test failed: {e}")
+        return {"error": str(e), "query": query}
 
 async def run_daily_crawl_job(direct_urls: Optional[List[str]] = None):
     """Background task that runs the daily crawl job using existing services"""

@@ -2,23 +2,25 @@
 """
 Load AML/KYC Compliance Data into Elasticsearch and Neo4j
 
-This script creates SEPARATE compliance datasets that do NOT overlap with existing news data:
-- Elasticsearch: kyc_regulations and internal_policies indices
-- Neo4j: Regulation, Policy, ComplianceRule node types
+This script creates compliance datasets using the universal data loader:
+- Elasticsearch: kyc_knowledge_base index (consolidated)
+- Neo4j: Regulation, Policy, ComplianceRule node types with proper UUIDs
 
-Usage: python scripts/load_compliance_data.py
+Usage: python scripts/kyc/load_compliance_data.py
 """
 
 import asyncio
 import json
-import uuid
-from datetime import datetime
+import os
+import sys
+from pathlib import Path
 from typing import Dict, Any, List
 
-import requests
-from neo4j import GraphDatabase
+# Add parent directories to path for imports
+sys.path.append(str(Path(__file__).parent.parent.parent))
+
 from dotenv import load_dotenv
-import os
+from scripts.load_data_with_uuid import UniversalDataLoader
 
 # Load environment
 load_dotenv()
@@ -26,12 +28,13 @@ load_dotenv()
 # Sample AML Regulations Data
 AML_REGULATIONS = [
     {
-        "id": "ukmlr2017_reg20",
         "title": "UK Money Laundering Regulations 2017 - Customer Due Diligence",
+        "document_type": "aml_regulation",
         "regulation_code": "UK MLR 2017 Reg 20-28",
         "jurisdiction": "United Kingdom",
         "authority": "HM Treasury",
         "category": "customer_due_diligence",
+        "source": "HM Treasury",
         "content": """Customer due diligence measures must be applied when:
         (a) establishing a business relationship;
         (b) carrying out an occasional transaction that amounts to €15,000 or more;
@@ -54,12 +57,13 @@ AML_REGULATIONS = [
         ]
     },
     {
-        "id": "ukmlr2017_reg33",
         "title": "UK Money Laundering Regulations 2017 - Enhanced Due Diligence",
+        "document_type": "aml_regulation",
         "regulation_code": "UK MLR 2017 Reg 33-37",
         "jurisdiction": "United Kingdom", 
         "authority": "HM Treasury",
         "category": "enhanced_due_diligence",
+        "source": "HM Treasury",
         "content": """Enhanced customer due diligence measures include:
         (a) examining the background and purpose of complex and unusually large transactions;
         (b) increasing the degree and nature of monitoring of the business relationship;
@@ -279,14 +283,53 @@ INTERNAL_POLICIES = [
     }
 ]
 
-class ComplianceDataLoader:
-    def __init__(self):
-        self.es_base_url = "http://localhost:9200"
-        self.neo4j_uri = os.getenv('NEO4J_URI', 'bolt://localhost:7687') 
-        self.neo4j_user = os.getenv('NEO4J_USER', 'neo4j')
-        self.neo4j_password = os.getenv('NEO4J_PASSWORD', 'password')
-        
-    async def create_elasticsearch_indices(self):
+# Combine all documents into a single structure for JSON export
+ALL_COMPLIANCE_DOCUMENTS = {
+    "documents": []
+}
+
+# Add regulations
+for reg in AML_REGULATIONS:
+    reg_copy = reg.copy()
+    # Remove old ID fields, let universal loader generate UUIDs
+    if 'id' in reg_copy:
+        del reg_copy['id']
+    # Ensure proper document_type
+    reg_copy['document_type'] = 'aml_regulation'
+    # Ensure source field
+    if 'source' not in reg_copy:
+        reg_copy['source'] = reg_copy.get('authority', 'Unknown Authority')
+    ALL_COMPLIANCE_DOCUMENTS["documents"].append(reg_copy)
+
+# Add policies
+for policy in INTERNAL_POLICIES:
+    policy_copy = policy.copy()
+    # Remove old ID fields, let universal loader generate UUIDs
+    if 'id' in policy_copy:
+        del policy_copy['id'] 
+    # Ensure proper document_type
+    policy_copy['document_type'] = 'internal_policy'
+    # Ensure source field
+    if 'source' not in policy_copy:
+        policy_copy['source'] = policy_copy.get('department', 'Internal Policy')
+    ALL_COMPLIANCE_DOCUMENTS["documents"].append(policy_copy)
+
+def save_json_file():
+    """Save compliance documents as JSON file for universal loader"""
+    import json
+    output_file = Path(__file__).parent / "kyc_compliance_data.json"
+    
+    with open(output_file, 'w', encoding='utf-8') as f:
+        json.dump(ALL_COMPLIANCE_DOCUMENTS, f, indent=2, ensure_ascii=False)
+    
+    print(f"✅ Saved {len(ALL_COMPLIANCE_DOCUMENTS['documents'])} documents to {output_file}")
+    print(f"📋 To load this data, run:")
+    print(f"   python scripts/load_data_with_uuid.py --index kyc_knowledge_base --file {output_file} --neo4j")
+    
+    return str(output_file)
+
+if __name__ == "__main__":
+    save_json_file()
         """Create separate compliance indices in Elasticsearch"""
         print("🔧 Creating Elasticsearch compliance indices...")
         

@@ -126,8 +126,13 @@ class ElasticAndNeoSearch:
                 try:
                     neo_search = Neo4jGraphSearch(domain_config=self.neo4j_domain_config)
                     try:
-                        graph_results = await neo_search.graph_discover_articles(query, limit)
-                        logger.info(f"🕸️ Graph RAG found {len(graph_results)} articles")
+                        # Use KYC-specific discovery for KYC agent type
+                        if agent_type == "kyc":
+                            graph_results = await neo_search.kyc_compliance_discovery(query, limit)
+                            logger.info(f"🕸️ KYC Graph RAG found {len(graph_results)} compliance relationships")
+                        else:
+                            graph_results = await neo_search.graph_discover_articles(query, limit)
+                            logger.info(f"🕸️ Graph RAG found {len(graph_results)} articles")
                     finally:
                         await neo_search.close()
                         
@@ -137,11 +142,24 @@ class ElasticAndNeoSearch:
             # Step 5: Deduplicate results (remove Graph RAG articles that are already in Elasticsearch results)
             local_ids = {article.get('id') for article in local_articles if article.get('id')}
             deduplicated_graph_results = []
+            duplicates_removed = []
             
             for article in graph_results:
                 article_id = article.get('id')
                 if article_id and article_id not in local_ids:
                     deduplicated_graph_results.append(article)
+                elif article_id and article_id in local_ids:
+                    # Track duplicates that were removed
+                    duplicate_info = {
+                        "id": article_id,
+                        "title": article.get('title', ''),
+                        "discovery_method": article.get('discovery_method', ''),
+                        "match_reason": article.get('match_reason', ''),
+                        "relationship_strength": article.get('relationship_strength', 0),
+                        "match_type_label": article.get('match_type_label', ''),
+                        "removed_reason": "Already found in Elasticsearch results"
+                    }
+                    duplicates_removed.append(duplicate_info)
                     logger.debug(f"✅ Keeping unique Graph RAG discovery: {article.get('title', 'Unknown')[:50]}...")
                 else:
                     logger.debug(f"🔄 Removing duplicate: {article.get('title', 'Unknown')[:50]}...")
@@ -158,10 +176,35 @@ class ElasticAndNeoSearch:
                 "success": True,
                 "query": query,
                 "agent_type": agent_type,
+                
+                # Raw ES results (no deduplication)
+                "elasticsearch_results": local_articles,
+                
+                # Raw Graph/Neo4j results (no deduplication)  
+                "graph_results": graph_results,
+                
+                # Duplicates found during comparison
+                "duplicates_removed": duplicates_removed,
+                
+                # Final deduplicated results (ES + unique Graph results only)
+                "final_total_results": processed_results,
+                
+                # Summary counts
+                "summary": {
+                    "elasticsearch_count": len(local_articles),
+                    "graph_count": len(graph_results),
+                    "duplicates_count": len(duplicates_removed),
+                    "final_unique_count": len(processed_results)
+                },
+                
+                # Legacy compatibility keys (keep for backward compatibility)
                 "articles": processed_results,
-                "query_analysis": query_analysis,
                 "local_results": local_articles,
-                "graph_results": deduplicated_graph_results,
+                "deduplication_summary": {
+                    "total_graph_found": len(graph_results),
+                    "unique_graph_kept": len(deduplicated_graph_results),
+                    "duplicates_removed": len(duplicates_removed)
+                },
                 "search_params": search_params,
                 "total_found": len(processed_results),
                 "search_summary": f"Found {len(processed_results)} articles for '{query}'"
