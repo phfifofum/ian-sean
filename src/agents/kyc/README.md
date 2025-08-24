@@ -100,10 +100,9 @@ Specialized task agents for complex analysis:
 
 - **Document Analysis Agent**: OCR, validation, fraud detection
 - **Network Analysis Agent**: Relationship mapping, cluster analysis  
-- **Risk Assessment Agent**: ML-style risk scoring, pattern recognition
+- **Risk Assessment Agent**: ML-style risk scoring, pattern recognition, transaction analysis
 - **Communication Analysis Agent**: NLP analysis of customer communications
 - **Regulatory Research Agent**: Policy lookup and interpretation
-- **Pattern Recognition Agent**: Transaction pattern analysis
 
 ### 🕸️ Neo4j Graph RAG Integration
 

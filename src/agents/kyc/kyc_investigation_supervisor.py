@@ -30,9 +30,59 @@ from .kyc_state_schemas import (
     KYCAgentState, WorkflowStatus, RequestType, AgentDecision,
     CustomerProfile, RiskLevel, AlertType, InvestigationType
 )
-from ...services.kyc.kyc_database_service import KYCDatabaseService
-from ...services.kyc.kyc_hitl_service import KYCHITLService
-from ...services.kyc.kyc_gmail_service import KYCGmailService
+
+# Mock services for now - will be replaced with actual implementations
+class MockKYCDatabaseService:
+    async def get_customer_profile(self, customer_id: str):
+        return CustomerProfile(
+            customer_id=customer_id,
+            first_name="John",
+            last_name="Smith",
+            customer_type="individual",
+            risk_level=RiskLevel.MEDIUM,
+            country_code="GB",
+            pep_status=False,
+            risk_factors=["new_customer"]
+        )
+    
+    async def get_customer_transactions(self, customer_id: str, start_time=None, end_time=None, include_details=False):
+        return [
+            {"transaction_id": f"txn_{i}", "amount": 1000 + i*100, "currency": "GBP", 
+             "timestamp": "2024-01-15T10:30:00", "country_code": "GB", "counterparty_id": f"cp_{i}"}
+            for i in range(20)
+        ]
+    
+    async def get_customer_communications(self, customer_id: str):
+        return [
+            {"id": f"comm_{i}", "type": "email", "content": f"Sample communication {i}"}
+            for i in range(5)
+        ]
+    
+    async def get_customer_documents(self, customer_id: str):
+        return {
+            "passport": {"verification_status": "verified", "quality_score": 0.9},
+            "proof_of_address": {"verification_status": "pending", "quality_score": 0.7}
+        }
+    
+    async def check_sanctions_list(self, customer_id: str):
+        return "sanctions" in customer_id.lower()
+    
+    async def get_customer_behavior_profile(self, customer_id: str):
+        return {"confidence_score": 0.75, "common_transaction_types": ["transfer"]}
+    
+    async def get_customer_network(self, customer_id: str, depth=2):
+        return [
+            {"node_id": f"connected_{i}", "node_type": "customer", "name": f"Connected {i}", 
+             "risk_score": 30, "relationship_type": "counterparty", "attributes": {}}
+            for i in range(3)
+        ]
+    
+    async def store_investigation_case(self, case_data):
+        print(f"Mock: Stored investigation case {case_data.get('case_id')}")
+
+class MockKYCHITLService:
+    async def create_approval_request(self, **kwargs):
+        return {"request_id": "hitl_investigation_001"}
 
 logger = logging.getLogger(__name__)
 
@@ -179,10 +229,9 @@ class InvestigationSupervisorAgent:
             max_tokens=4000
         )
         
-        # Service integrations
-        self.database_service = KYCDatabaseService()
-        self.hitl_service = KYCHITLService()
-        self.gmail_service = KYCGmailService()
+        # Service integrations (using mocks for now)
+        self.database_service = MockKYCDatabaseService()
+        self.hitl_service = MockKYCHITLService()
         
         # Investigation configuration
         self.evidence_sources = {

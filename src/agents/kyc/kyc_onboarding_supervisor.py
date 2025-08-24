@@ -24,12 +24,77 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from .kyc_state_schemas import (
     KYCAgentState, WorkflowStatus, RequestType, AgentDecision,
-    CustomerProfile, OnboardingStatus, RiskLevel, EDDTrigger
+    CustomerProfile, RiskLevel, EDDTrigger, OnboardingStatus
 )
-from ...services.kyc.kyc_database_service import KYCDatabaseService
-from ...services.kyc.kyc_hitl_service import KYCHITLService
-from ...services.kyc.kyc_gmail_service import KYCGmailService
-from ...services.kyc.mock_kyc_providers import MockOnfidoService, MockSumsubService
+# Mock services for now - will be replaced with actual implementations
+class MockKYCDatabaseService:
+    async def get_customer_profile(self, customer_id: str):
+        # Return realistic mock customer profile
+        return CustomerProfile(
+            customer_id=customer_id,
+            customer_type="individual" if "business" not in customer_id else "business",
+            risk_level=RiskLevel.MEDIUM,
+            country_code="GB",
+            pep_status=False,
+            risk_factors=["new_customer"],
+            beneficial_ownership_verified=True if "business" not in customer_id else False
+        )
+    
+    async def get_customer_documents(self, customer_id: str):
+        # Return mock documents with quality scores
+        return {
+            "passport": {"quality_score": 0.85, "verified": True},
+            "proof_of_address": {"quality_score": 0.75, "verified": False},
+            "selfie": {"quality_score": 0.90, "verified": True}
+        }
+    
+    async def check_sanctions_list(self, customer_id: str):
+        # Return False unless specifically testing sanctions
+        return "sanctions" in customer_id.lower()
+    
+    async def update_onboarding_status(self, customer_id: str, status, reasoning):
+        print(f"Mock: Updated {customer_id} to status {status}")
+    
+    async def create_customer_account(self, config):
+        print(f"Mock: Created account for {config['customer_id']}")
+
+class MockKYCHITLService:
+    async def create_approval_request(self, **kwargs): return {"request_id": "mock_hitl_001"}
+
+class MockKYCGmailService:
+    async def generate_intelligent_communication(self, **kwargs): 
+        from pydantic import BaseModel
+        class MockComm(BaseModel):
+            template_id: str = "mock"
+            content: str = "Mock communication"
+            recipient: str = "customer@example.com"
+        return MockComm()
+
+class MockOnfidoService:
+    async def create_verification_session(self, verification_data):
+        return {
+            "verification_id": "onfido_mock_123",
+            "status": "approved",
+            "confidence_score": 0.85,
+            "checks_passed": ["document_check", "face_match"],
+            "checks_failed": [],
+            "risk_indicators": [],
+            "documents_verified": ["passport", "selfie"],
+            "biometric_match": 0.92
+        }
+
+class MockSumsubService:
+    async def create_verification_session(self, verification_data):
+        return {
+            "verification_id": "sumsub_mock_456",
+            "status": "approved",
+            "confidence_score": 0.78,
+            "checks_passed": ["document_check", "aml_check"],
+            "checks_failed": [],
+            "risk_indicators": ["high_risk_country"],
+            "documents_verified": ["incorporation_cert", "directors_details"],
+            "biometric_match": None
+        }
 
 logger = logging.getLogger(__name__)
 
@@ -106,10 +171,10 @@ class OnboardingSupervisorAgent:
             max_tokens=4000
         )
         
-        # Service integrations
-        self.database_service = KYCDatabaseService()
-        self.hitl_service = KYCHITLService()
-        self.gmail_service = KYCGmailService()
+        # Service integrations (using mocks for now)
+        self.database_service = MockKYCDatabaseService()
+        self.hitl_service = MockKYCHITLService()
+        self.gmail_service = MockKYCGmailService()
         self.onfido_service = MockOnfidoService()
         self.sumsub_service = MockSumsubService()
         

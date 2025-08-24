@@ -29,9 +29,56 @@ from .kyc_state_schemas import (
     KYCAgentState, WorkflowStatus, RequestType, AgentDecision,
     CustomerProfile, RiskLevel, AlertType, MonitoringTrigger
 )
-from ...services.kyc.kyc_database_service import KYCDatabaseService
-from ...services.kyc.kyc_hitl_service import KYCHITLService
-from ...services.kyc.kyc_gmail_service import KYCGmailService
+
+# Mock services for now - will be replaced with actual implementations
+class MockKYCDatabaseService:
+    async def get_transaction_details(self, transaction_id: str):
+        return {
+            "transaction_id": transaction_id,
+            "customer_id": "customer_123",
+            "amount": 5000.00,
+            "currency": "GBP",
+            "transaction_type": "transfer",
+            "timestamp": "2024-01-15T10:30:00",
+            "country_code": "GB",
+            "payment_method": "bank_transfer",
+            "counterparty_id": "cp_456",
+            "counterparty_name": "ABC Limited"
+        }
+    
+    async def get_customer_profile(self, customer_id: str):
+        return CustomerProfile(
+            customer_id=customer_id,
+            customer_type="individual",
+            risk_level=RiskLevel.MEDIUM,
+            country_code="GB",
+            pep_status=False,
+            risk_factors=["new_customer"]
+        )
+    
+    async def get_customer_transactions(self, customer_id: str, start_time=None, end_time=None):
+        # Return mock transaction history
+        return [
+            {"transaction_id": f"txn_{i}", "amount": 1000 + i*100, "timestamp": "2024-01-15T10:30:00", 
+             "country_code": "GB", "counterparty_id": f"cp_{i}", "counterparty_name": f"Company {i}"}
+            for i in range(10)
+        ]
+    
+    async def get_customer_behavior_profile(self, customer_id: str):
+        return None  # Will trigger creation of new profile
+    
+    async def update_customer_behavior_profile(self, customer_id: str, profile_data):
+        print(f"Mock: Updated behavior profile for {customer_id}")
+    
+    async def create_monitoring_alert(self, alert_data):
+        print(f"Mock: Created monitoring alert for customer {alert_data.get('customer_id')}")
+    
+    async def block_customer_account(self, customer_id: str, reason: str, block_type: str, duration_hours: int):
+        return {"blocked": True, "block_id": "block_123", "expires_at": "2024-01-16T10:30:00"}
+
+class MockKYCHITLService:
+    async def create_approval_request(self, **kwargs):
+        return {"request_id": "hitl_monitoring_001"}
 
 logger = logging.getLogger(__name__)
 
@@ -158,10 +205,9 @@ class MonitoringSupervisorAgent:
             max_tokens=4000
         )
         
-        # Service integrations
-        self.database_service = KYCDatabaseService()
-        self.hitl_service = KYCHITLService()
-        self.gmail_service = KYCGmailService()
+        # Service integrations (using mocks for now)
+        self.database_service = MockKYCDatabaseService()
+        self.hitl_service = MockKYCHITLService()
         
         # Monitoring thresholds and rules
         self.monitoring_thresholds = {

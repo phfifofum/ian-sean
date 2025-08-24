@@ -7,12 +7,18 @@ from typing import Dict, List, Any, Optional, Literal, TypedDict
 from pydantic import BaseModel, Field
 from langgraph.graph import StateGraph, END, START
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph.state import Command
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
+from langchain_anthropic import ChatAnthropic
 import uuid
 from datetime import datetime
 import logging
 
-# Import supervisor agents
+# Import state schemas and supervisor agents
+from .kyc_state_schemas import (
+    KYCAgentState, KYCTodoItem, KYCTodoManagement, 
+    RequestType, WorkflowStatus, RiskLevel
+)
 from .kyc_onboarding_supervisor import OnboardingSupervisorAgent
 from .kyc_monitoring_supervisor import MonitoringSupervisorAgent
 from .kyc_investigation_supervisor import InvestigationSupervisorAgent
@@ -20,34 +26,23 @@ from .kyc_swarm_agents import KYCSwarmCoordinator
 
 logger = logging.getLogger(__name__)
 
-# Core Agent State Schema
-class KYCAgentState(TypedDict):
-    """Central state management for all KYC agent workflows"""
-    
-    # Request Identification
-    request_id: str
-    request_type: Literal["onboarding", "transaction", "query", "investigation", "annual_review", "alert"]
-    customer_id: Optional[str]
-    
-    # Current Workflow Status  
-    current_supervisor: str
-    current_agent: str
-    workflow_status: Literal["initiated", "in_progress", "pending_hitl", "completed", "escalated"]
-    
-    # Risk and Decision Context
-    risk_level: Literal["low", "medium", "high", "critical"]
-    hitl_required: bool
-    account_blocked: bool
-    
-    # Agent Decisions and Actions
-    decisions_made: List[Dict[str, Any]]
-    actions_taken: List[Dict[str, Any]]
-    next_actions: List[str]
-    
-    # Data Context
-    customer_data: Optional[Dict[str, Any]]
-    transaction_data: Optional[Dict[str, Any]]
-    kyc_results: Optional[Dict[str, Any]]
+# Initialize LLM for todo management
+llm = ChatAnthropic(model="claude-3-5-sonnet-20241022", temperature=0)
+
+# Todo Management Schemas for LLM structured output
+class TodoPlanningResponse(BaseModel):
+    """LLM response for todo planning"""
+    complexity_assessment: Literal["simple", "moderate", "complex", "critical"]
+    initial_todos: List[Dict[str, str]]  # content, active_form, priority, assigned_supervisor
+    completion_criteria: List[str]
+    reasoning: List[str]
+
+class TodoUpdateResponse(BaseModel):
+    """LLM response for todo updates"""
+    new_todos: List[Dict[str, str]]
+    updated_priorities: List[Dict[str, str]]  # todo_id, new_priority
+    completion_assessment: bool
+    reasoning: List[str]
     
     # Messages and Communication
     messages: List[Dict[str, str]]
@@ -63,6 +58,200 @@ class KYCAgentState(TypedDict):
     reasoning: List[str]
     explanation: str
     confidence_score: float
+
+# Todo Management Node Functions
+def todo_planning_node(state: KYCAgentState) -> Command[KYCAgentState]:
+    """LLM-powered initial todo planning for complex inquiries"""
+    logger.info("=== TODO PLANNING NODE ===")
+    
+    # Get original inquiry details
+    request_type = state.request_type
+    user_query = state.user_query if hasattr(state, 'user_query') else None
+    customer_data = state.customer_profile
+    
+    # Construct planning prompt
+    planning_prompt = f"""
+    Analyze this KYC inquiry and create a comprehensive todo list:
+    
+    Request Type: {request_type}
+    User Query: {user_query}
+    Customer Risk Level: {state.risk_level}
+    
+    Break down the inquiry into specific, actionable tasks. Consider:
+    - What information needs to be gathered?
+    - Which supervisors need to be involved?
+    - What analysis is required?
+    - What compliance checks are needed?
+    - What reports or communications are required?
+    
+    Assess complexity as simple, moderate, complex, or critical based on:
+    - Risk level and regulatory implications
+    - Number of systems/supervisors involved
+    - Potential for escalation or investigation
+    """
+    
+    # Conditional Logic: Determine if todo management is needed
+    complexity_indicators = [
+        request_type in ["investigation", "onboarding"] and state.risk_level in [RiskLevel.HIGH, RiskLevel.CRITICAL],
+        user_query and len(user_query.split()) > 15,  # Complex queries
+        hasattr(state, 'customer_profile') and state.customer_profile and getattr(state.customer_profile, 'pep_status', False),
+        request_type == "query" and "multi" in (user_query or "").lower(),  # Multi-jurisdictional, etc.
+    ]
+    
+    requires_todo_management = any(complexity_indicators)
+    
+    if not requires_todo_management:
+        logger.info("Simple request - skipping todo management")
+        state.add_reasoning("Request assessed as simple - proceeding without todo management")
+        # Use Command to route directly to master_supervisor
+        return Command(
+            update=state,
+            goto="master_supervisor"
+        )
+    
+    try:
+        llm_with_structured_output = llm.with_structured_output(TodoPlanningResponse)
+        planning_response = llm_with_structured_output.invoke(planning_prompt)
+        
+        # Create todo management
+        todo_mgmt = KYCTodoManagement(
+            original_inquiry=user_query or f"{request_type} request",
+            inquiry_complexity=planning_response.complexity_assessment,
+            completion_criteria=planning_response.completion_criteria,
+            inquiry_status="planning"
+        )
+        
+        # Add todos to state
+        for todo_data in planning_response.initial_todos:
+            state.add_todo(
+                content=todo_data.get("content", ""),
+                active_form=todo_data.get("active_form", ""),
+                priority=todo_data.get("priority", "medium"),
+                assigned_supervisor=todo_data.get("assigned_supervisor")
+            )
+        
+        # Update state
+        state.todo_management = todo_mgmt
+        state.add_reasoning("Todo planning completed with LLM analysis")
+        
+        # Use Command to route to master_supervisor with updated state
+        return Command(
+            update=state,
+            goto="master_supervisor"
+        )
+        
+    except Exception as e:
+        logger.error(f"Todo planning failed: {e}")
+        # Fallback: create basic todo and proceed
+        state.add_todo(
+            content=f"Process {request_type} request",
+            active_form=f"Processing {request_type} request",
+            priority="medium"
+        )
+        state.add_reasoning(f"Todo planning failed: {e} - proceeding with basic todo")
+        
+        return Command(
+            update=state,
+            goto="master_supervisor"
+        )
+
+def todo_management_node(state: KYCAgentState) -> Command[KYCAgentState]:
+    """LLM-powered todo updates and completion assessment with intelligent routing"""
+    logger.info("=== TODO MANAGEMENT NODE ===")
+    
+    # Skip todo management if not initialized (simple requests)
+    if not state.todo_management or not state.current_todos:
+        logger.info("No todo management active - routing to evaluate_handoff")
+        return Command(
+            update=state,
+            goto="evaluate_handoff"
+        )
+    
+    # Get current state
+    completed_todos = [t for t in state.current_todos if t.status == "completed"]
+    pending_todos = [t for t in state.current_todos if t.status == "pending"]
+    recent_findings = [d.reasoning for d in state.decisions_made[-3:] if state.decisions_made]
+    
+    # Construct update prompt
+    update_prompt = f"""
+    Assess the current KYC workflow progress and determine next steps:
+    
+    Original Inquiry: {state.todo_management.original_inquiry}
+    Completed Todos: {len(completed_todos)}
+    Pending Todos: {len(pending_todos)}
+    
+    Recent Findings: {recent_findings}
+    Current Risk Level: {state.risk_level}
+    
+    Based on completed work and findings:
+    1. Are any new todos needed?
+    2. Should any priorities be updated?
+    3. Is the original inquiry fully addressed?
+    
+    Consider if we have sufficient information to answer the original question or if additional analysis is required.
+    """
+    
+    try:
+        llm_with_structured_output = llm.with_structured_output(TodoUpdateResponse)
+        update_response = llm_with_structured_output.invoke(update_prompt)
+        
+        # Add new todos if needed
+        for new_todo in update_response.new_todos:
+            state.add_todo(
+                content=new_todo.get("content", ""),
+                active_form=new_todo.get("active_form", ""),
+                priority=new_todo.get("priority", "medium"),
+                assigned_supervisor=new_todo.get("assigned_supervisor")
+            )
+        
+        # Update completion assessment
+        inquiry_complete = update_response.completion_assessment and not state.get_pending_todos()
+        
+        if state.todo_management:
+            if inquiry_complete:
+                state.todo_management.inquiry_status = "completed"
+                state.workflow_status = WorkflowStatus.COMPLETED
+                state.add_reasoning("Todo management: Original inquiry fully addressed")
+                
+                # Route to finalization
+                return Command(
+                    update=state,
+                    goto="finalize_workflow"
+                )
+            else:
+                state.todo_management.inquiry_status = "executing"
+                # Check if new todos require different supervisors
+                pending = state.get_pending_todos()
+                if pending:
+                    next_todo = pending[0]  # Get highest priority pending todo
+                    if next_todo.assigned_supervisor:
+                        state.add_reasoning(f"Todo management: Routing to {next_todo.assigned_supervisor} for next task")
+                        return Command(
+                            update=state,
+                            goto=next_todo.assigned_supervisor
+                        )
+                
+                # Default: continue with handoff evaluation
+                return Command(
+                    update=state,
+                    goto="evaluate_handoff"
+                )
+                
+        state.add_reasoning("Todo management updated with LLM assessment")
+        
+        return Command(
+            update=state,
+            goto="evaluate_handoff"
+        )
+        
+    except Exception as e:
+        logger.error(f"Todo management failed: {e}")
+        state.add_reasoning(f"Todo management error: {e}")
+        
+        return Command(
+            update=state,
+            goto="evaluate_handoff"
+        )
 
 # Master Supervisor Agent Workflow
 def create_master_supervisor_workflow():
@@ -189,6 +378,10 @@ def create_master_supervisor_workflow():
     # Build the workflow graph
     workflow = StateGraph(KYCAgentState)
     
+    # Add todo management nodes
+    workflow.add_node("todo_planning", todo_planning_node)
+    workflow.add_node("todo_management", todo_management_node)
+    
     # Add master supervisor node
     workflow.add_node("master_supervisor", master_supervisor_node)
     
@@ -204,8 +397,10 @@ def create_master_supervisor_workflow():
     workflow.add_node("investigation_supervisor", lambda state: investigation_agent.process_investigation_request(state))
     workflow.add_node("communication_supervisor", communication_supervisor_node)
     
-    # Set entry point
-    workflow.set_entry_point("master_supervisor")
+    # Set entry point with todo planning
+    workflow.set_entry_point("todo_planning")
+    
+    # Note: todo_planning uses Command routing - no static edges needed
     
     # Add conditional routing from master supervisor
     workflow.add_conditional_edges(
@@ -224,11 +419,12 @@ def create_master_supervisor_workflow():
     workflow.add_node("coordinate_swarm_tasks", coordinate_specialized_tasks)
     workflow.add_node("finalize_workflow", finalize_workflow_results)
     
-    # Enhanced routing with handoff logic
-    workflow.add_edge("onboarding_supervisor", "evaluate_handoff")
-    workflow.add_edge("monitoring_supervisor", "evaluate_handoff") 
-    workflow.add_edge("investigation_supervisor", "evaluate_handoff")
-    workflow.add_edge("communication_supervisor", "evaluate_handoff")
+    # Enhanced routing with handoff logic (include todo management)
+    workflow.add_edge("onboarding_supervisor", "todo_management")
+    workflow.add_edge("monitoring_supervisor", "todo_management") 
+    workflow.add_edge("investigation_supervisor", "todo_management")
+    workflow.add_edge("communication_supervisor", "todo_management")
+    workflow.add_edge("todo_management", "evaluate_handoff")
     
     # Conditional handoff routing
     workflow.add_conditional_edges(

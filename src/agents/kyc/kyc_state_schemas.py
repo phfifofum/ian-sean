@@ -7,6 +7,7 @@ from typing import Dict, List, Any, Optional, Literal, Union
 from pydantic import BaseModel, Field
 from datetime import datetime
 from enum import Enum
+import uuid
 
 # Enums for type safety
 class RequestType(str, Enum):
@@ -40,6 +41,79 @@ class CustomerType(str, Enum):
     CORPORATE = "corporate"
     PEP = "pep"
     HIGH_RISK = "high_risk"
+
+class EDDTrigger(str, Enum):
+    """Enhanced Due Diligence triggers"""
+    PEP_STATUS = "pep_status"
+    HIGH_RISK_JURISDICTION = "high_risk_jurisdiction"
+    SANCTIONS_MATCH = "sanctions_match"
+    COMPLEX_OWNERSHIP = "complex_ownership"
+    LARGE_TRANSACTION = "large_transaction"
+    UNUSUAL_ACTIVITY = "unusual_activity"
+    SOURCE_OF_FUNDS = "source_of_funds"
+    ADVERSE_MEDIA = "adverse_media"
+
+class OnboardingStatus(str, Enum):
+    """Customer onboarding status"""
+    PENDING = "pending"
+    UNDER_REVIEW = "under_review"
+    PENDING_DOCUMENTS = "pending_documents"
+    EDD_REQUIRED = "edd_required"
+    APPROVED = "approved"
+    APPROVED_RESTRICTED = "approved_restricted"
+    REJECTED = "rejected"
+    SUSPENDED = "suspended"
+
+class AlertType(str, Enum):
+    """Alert types for monitoring"""
+    TRANSACTION_LIMIT = "transaction_limit"
+    VELOCITY_THRESHOLD = "velocity_threshold"
+    UNUSUAL_PATTERN = "unusual_pattern"
+    SANCTIONS_HIT = "sanctions_hit"
+    PEP_ACTIVITY = "pep_activity"
+    GEOGRAPHIC_RISK = "geographic_risk"
+    STRUCTURING = "structuring"
+
+class MonitoringTrigger(str, Enum):
+    """Monitoring triggers"""
+    AMOUNT_THRESHOLD = "amount_threshold"
+    FREQUENCY_PATTERN = "frequency_pattern"
+    CROSS_BORDER = "cross_border"
+    UNUSUAL_TIMING = "unusual_timing"
+    CASH_INTENSIVE = "cash_intensive"
+    HIGH_RISK_COUNTERPARTY = "high_risk_counterparty"
+
+class InvestigationType(str, Enum):
+    """Investigation types"""
+    EDD = "enhanced_due_diligence"
+    SAR = "suspicious_activity_report"
+    SANCTIONS_REVIEW = "sanctions_review"
+    NETWORK_ANALYSIS = "network_analysis"
+    BEHAVIORAL_ANALYSIS = "behavioral_analysis"
+    COMPLIANCE_REVIEW = "compliance_review"
+
+# Todo Management Schemas
+class KYCTodoItem(BaseModel):
+    """Individual todo item for KYC workflow tracking"""
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    content: str = Field(description="Clear, actionable task description")
+    active_form: str = Field(description="Present continuous form for in-progress display")
+    status: Literal["pending", "in_progress", "completed"] = "pending"
+    priority: Literal["low", "medium", "high", "critical"] = "medium"
+    assigned_supervisor: Optional[str] = None
+    created_timestamp: datetime = Field(default_factory=datetime.now)
+    completed_timestamp: Optional[datetime] = None
+    dependencies: List[str] = Field(default_factory=list)
+    findings: List[str] = Field(default_factory=list)
+
+class KYCTodoManagement(BaseModel):
+    """Master Supervisor todo list management"""
+    original_inquiry: str
+    inquiry_complexity: Literal["simple", "moderate", "complex", "critical"]
+    todos: List[KYCTodoItem] = Field(default_factory=list)
+    completion_criteria: List[str] = Field(default_factory=list)
+    inquiry_status: Literal["planning", "executing", "reviewing", "completed"] = "planning"
+    overall_progress_percentage: float = 0.0
 
 class AgentDecision(BaseModel):
     """Individual agent decision with reasoning"""
@@ -253,6 +327,10 @@ class KYCAgentState(BaseModel):
     workflow_status: WorkflowStatus = WorkflowStatus.INITIATED
     workflow_path: List[str] = Field(default_factory=list)
     
+    # Todo Management
+    todo_management: Optional[KYCTodoManagement] = None
+    current_todos: List[KYCTodoItem] = Field(default_factory=list)
+    
     # Risk and Decision Context
     risk_level: RiskLevel = RiskLevel.MEDIUM
     hitl_required: bool = False
@@ -330,6 +408,45 @@ class KYCAgentState(BaseModel):
     def add_reasoning(self, reasoning: str):
         """Add reasoning step to the chain"""
         self.reasoning_chain.append(f"[{datetime.now().isoformat()}] {reasoning}")
+    
+    def add_todo(self, content: str, active_form: str, priority: str = "medium", 
+                assigned_supervisor: Optional[str] = None, dependencies: List[str] = None) -> str:
+        """Add a new todo item to the workflow"""
+        todo = KYCTodoItem(
+            content=content,
+            active_form=active_form,
+            priority=priority,
+            assigned_supervisor=assigned_supervisor,
+            dependencies=dependencies or []
+        )
+        self.current_todos.append(todo)
+        return todo.id
+    
+    def update_todo_status(self, todo_id: str, status: str, findings: List[str] = None):
+        """Update the status of a specific todo item"""
+        for todo in self.current_todos:
+            if todo.id == todo_id:
+                todo.status = status
+                if status == "completed":
+                    todo.completed_timestamp = datetime.now()
+                if findings:
+                    todo.findings.extend(findings)
+                break
+    
+    def get_pending_todos(self) -> List[KYCTodoItem]:
+        """Get all pending todo items"""
+        return [todo for todo in self.current_todos if todo.status == "pending"]
+    
+    def get_in_progress_todos(self) -> List[KYCTodoItem]:
+        """Get all in-progress todo items"""
+        return [todo for todo in self.current_todos if todo.status == "in_progress"]
+    
+    def calculate_progress_percentage(self) -> float:
+        """Calculate overall progress based on completed todos"""
+        if not self.current_todos:
+            return 0.0
+        completed_count = len([todo for todo in self.current_todos if todo.status == "completed"])
+        return (completed_count / len(self.current_todos)) * 100.0
         
     def requires_hitl_approval(self) -> bool:
         """Check if current state requires human approval"""

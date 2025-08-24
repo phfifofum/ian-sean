@@ -28,8 +28,69 @@ from .kyc_state_schemas import (
     KYCAgentState, WorkflowStatus, AgentDecision,
     CustomerProfile, RiskLevel
 )
-from ...services.kyc.kyc_database_service import KYCDatabaseService
-from ...services.kyc.kyc_knowledge_base import KYCKnowledgeBaseService
+
+# Mock services for now - will be replaced with actual implementations
+class MockKYCDatabaseService:
+    async def get_customer_profile(self, customer_id: str):
+        return CustomerProfile(
+            customer_id=customer_id,
+            customer_type="individual",
+            risk_level=RiskLevel.MEDIUM,
+            country_code="GB",
+            pep_status=False,
+            risk_factors=["new_customer"]
+        )
+    
+    async def get_customer_network(self, customer_id: str, depth=2, relationship_types=None):
+        return {
+            "nodes": [
+                {"node_id": f"node_{i}", "node_type": "customer", "name": f"Entity {i}", 
+                 "risk_score": 30 + i*10, "country": "GB", "pep_status": False}
+                for i in range(5)
+            ],
+            "relationships": [
+                {"source": f"node_{i}", "target": f"node_{i+1}", "relationship_type": "counterparty"}
+                for i in range(4)
+            ]
+        }
+    
+    async def get_customer_transactions(self, customer_id: str, start_time=None, end_time=None):
+        return [
+            {"transaction_id": f"txn_{i}", "amount": 1000 + i*100, "currency": "GBP", 
+             "timestamp": "2024-01-15T10:30:00", "country_code": "GB", "payment_method": "bank_transfer"}
+            for i in range(10)
+        ]
+    
+    async def get_customer_alerts(self, customer_id: str):
+        return [
+            {"id": f"alert_{i}", "severity": "medium", "created_at": "2024-01-15T10:30:00"}
+            for i in range(3)
+        ]
+    
+    async def get_transaction_details(self, transaction_id: str):
+        return {
+            "transaction_id": transaction_id,
+            "customer_id": "customer_123",
+            "amount": 5000.00,
+            "currency": "GBP",
+            "timestamp": "2024-01-15T10:30:00",
+            "country_code": "GB"
+        }
+
+class MockKYCKnowledgeBaseService:
+    async def search_knowledge_base(self, query: str, document_types=None, max_results=10):
+        return {
+            "regulations": [
+                {"id": f"reg_{i}", "title": f"Mock Regulation {i}", "content": f"Mock content for {query}",
+                 "score": 0.8 - i*0.1, "jurisdiction": "UK", "source": "FCA"}
+                for i in range(min(3, max_results))
+            ],
+            "policies": [
+                {"id": f"policy_{i}", "title": f"Internal Policy {i}", "content": f"Policy content for {query}",
+                 "score": 0.7 - i*0.1, "applies_to": ["all_customers"]}
+                for i in range(min(2, max_results))
+            ]
+        }
 
 logger = logging.getLogger(__name__)
 
@@ -185,7 +246,7 @@ class BaseSwarmAgent:
             temperature=0.1,
             max_tokens=4000
         )
-        self.database_service = KYCDatabaseService()
+        self.database_service = MockKYCDatabaseService()
         
     async def process_task(self, task_data: Dict[str, Any]) -> Dict[str, Any]:
         """Process specialized task - to be implemented by subclasses"""
@@ -1483,7 +1544,7 @@ class RegulatoryResearchSwarmAgent(BaseSwarmAgent):
     
     def __init__(self):
         super().__init__(SwarmTaskType.REGULATORY_RESEARCH)
-        self.knowledge_base = KYCKnowledgeBaseService()
+        self.knowledge_base = MockKYCKnowledgeBaseService()
     
     async def process_task(self, task_data: Dict[str, Any]) -> Dict[str, Any]:
         """Process regulatory research task"""
@@ -1512,7 +1573,7 @@ class RegulatoryResearchSwarmAgent(BaseSwarmAgent):
                 "error": str(e)
             }
     
-    async def _conduct_regulatory_research(self, query_text: str, research_scope: str, jurisdiction: str) -> RegulatoraryResearchResult:
+    async def _conduct_regulatory_research(self, query_text: str, research_scope: str, jurisdiction: str) -> RegulatoryResearchResult:
         """Conduct comprehensive regulatory research"""
         
         # Search knowledge base for relevant regulations
@@ -1793,7 +1854,7 @@ class KYCSwarmCoordinator:
             SwarmTaskType.REGULATORY_RESEARCH: RegulatoryResearchSwarmAgent()
         }
         
-        self.database_service = KYCDatabaseService()
+        self.database_service = MockKYCDatabaseService()
     
     async def coordinate_swarm_tasks(self, tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Coordinate execution of multiple swarm tasks"""

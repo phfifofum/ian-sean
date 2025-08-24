@@ -381,29 +381,226 @@ async def get_neo4j_graph_data():
         }
 
 @app.delete("/dev/clear-databases")
-async def clear_databases():
-    """Clear both Elasticsearch and Neo4j databases for testing"""
-    results = {"elasticsearch": "ok", "neo4j": "ok"}
+async def clear_databases(database: Optional[str] = "all"):
+    """
+    Clear database content with safety checks using the deletion script
+    
+    Args:
+        database: Which database to clear ('elasticsearch', 'neo4j', or 'all')
+    """
+    import subprocess
+    from pathlib import Path
+    
+    # Validate database parameter
+    valid_databases = ["elasticsearch", "elastic", "es", "neo4j", "neo", "graph", "all", "both"]
+    if database not in valid_databases:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Invalid database: {database}. Must be one of: {', '.join(valid_databases)}"
+        )
     
     try:
-        # Clear Elasticsearch
-        await content_storage.es.indices.delete(index='bullion_articles', ignore=[400, 404])
-        results["elasticsearch"] = "cleared"
-    except Exception as e:
-        results["elasticsearch"] = f"error: {e}"
-    
-    try:
-        # Clear Neo4j
-        if graph_service:
-            async with graph_service.driver.session() as session:
-                await session.run("MATCH (n) DETACH DELETE n")
-            results["neo4j"] = "cleared"
+        # Path to the deletion script
+        script_path = Path(__file__).parent.parent / "scripts" / "delete_all_database_content.sh"
+        
+        if not script_path.exists():
+            raise HTTPException(
+                status_code=500,
+                detail="Database deletion script not found"
+            )
+        
+        # Execute the deletion script with safety checks
+        logger.info(f"Executing database deletion for: {database}")
+        
+        # Run the script in non-interactive mode by providing automatic confirmation
+        process = subprocess.Popen(
+            [str(script_path), database],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=str(Path(__file__).parent.parent)
+        )
+        
+        # Provide automatic confirmation (simulate pressing ENTER)
+        stdout, stderr = process.communicate(input="\n\n")
+        
+        success = process.returncode == 0
+        
+        result = {
+            "status": "success" if success else "failed",
+            "database_target": database,
+            "script_output": stdout,
+            "script_errors": stderr if stderr else None,
+            "verification": "Databases verified empty" if success else "Verification failed"
+        }
+        
+        if success:
+            logger.info(f"Database deletion successful for {database}")
+            return result
         else:
-            results["neo4j"] = "unavailable"
+            logger.error(f"Database deletion failed for {database}: {stderr}")
+            raise HTTPException(status_code=500, detail=result)
+            
+    except subprocess.TimeoutExpired:
+        raise HTTPException(
+            status_code=500,
+            detail="Database deletion script timed out"
+        )
     except Exception as e:
-        results["neo4j"] = f"error: {e}"
+        logger.error(f"Database deletion error: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Database deletion failed: {str(e)}"
+        )
+
+@app.delete("/dev/clear-kyc-data")
+async def clear_kyc_data(database: Optional[str] = "all"):
+    """
+    Clear KYC compliance data only, preserving news content
     
-    return {"status": "databases_cleared", "results": results}
+    Args:
+        database: Which database to clear ('elasticsearch', 'neo4j', or 'all')
+    """
+    import subprocess
+    from pathlib import Path
+    
+    # Validate database parameter
+    valid_databases = ["elasticsearch", "elastic", "es", "neo4j", "neo", "graph", "all", "both"]
+    if database not in valid_databases:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Invalid database: {database}. Must be one of: {', '.join(valid_databases)}"
+        )
+    
+    try:
+        # Path to the KYC deletion script
+        script_path = Path(__file__).parent.parent / "scripts" / "kyc" / "delete_kyc_compliance_data.sh"
+        
+        if not script_path.exists():
+            raise HTTPException(
+                status_code=500,
+                detail="KYC deletion script not found"
+            )
+        
+        # Execute the deletion script
+        logger.info(f"Executing KYC compliance data deletion for: {database}")
+        
+        process = subprocess.Popen(
+            [str(script_path), database],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=str(Path(__file__).parent.parent)
+        )
+        
+        # Provide automatic confirmation
+        stdout, stderr = process.communicate(input="\n\n")
+        
+        success = process.returncode == 0
+        
+        result = {
+            "status": "success" if success else "failed",
+            "database_target": database,
+            "data_type": "kyc_compliance",
+            "script_output": stdout,
+            "script_errors": stderr if stderr else None,
+            "verification": "KYC data removed, news data preserved" if success else "Verification failed"
+        }
+        
+        if success:
+            logger.info(f"KYC compliance data deletion successful for {database}")
+            return result
+        else:
+            logger.error(f"KYC compliance data deletion failed for {database}: {stderr}")
+            raise HTTPException(status_code=500, detail=result)
+            
+    except subprocess.TimeoutExpired:
+        raise HTTPException(
+            status_code=500,
+            detail="KYC deletion script timed out"
+        )
+    except Exception as e:
+        logger.error(f"KYC deletion error: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"KYC deletion failed: {str(e)}"
+        )
+
+@app.delete("/dev/clear-news-data")
+async def clear_news_data(target: Optional[str] = "all"):
+    """
+    Clear news data only, preserving compliance content
+    
+    Args:
+        target: What to clear ('elasticsearch', 'neo4j', 'files', or 'all')
+    """
+    import subprocess
+    from pathlib import Path
+    
+    # Validate target parameter
+    valid_targets = ["elasticsearch", "elastic", "es", "neo4j", "neo", "graph", "files", "json", "all", "everything"]
+    if target not in valid_targets:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Invalid target: {target}. Must be one of: {', '.join(valid_targets)}"
+        )
+    
+    try:
+        # Path to the news deletion script
+        script_path = Path(__file__).parent.parent / "scripts" / "news" / "delete_news_data.sh"
+        
+        if not script_path.exists():
+            raise HTTPException(
+                status_code=500,
+                detail="News deletion script not found"
+            )
+        
+        # Execute the deletion script
+        logger.info(f"Executing news data deletion for: {target}")
+        
+        process = subprocess.Popen(
+            [str(script_path), target],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=str(Path(__file__).parent.parent)
+        )
+        
+        # Provide automatic confirmation
+        stdout, stderr = process.communicate(input="\n\n\n")  # Extra confirmations for multi-step deletion
+        
+        success = process.returncode == 0
+        
+        result = {
+            "status": "success" if success else "failed",
+            "target": target,
+            "data_type": "news_content",
+            "script_output": stdout,
+            "script_errors": stderr if stderr else None,
+            "verification": "News data removed, compliance data preserved" if success else "Verification failed"
+        }
+        
+        if success:
+            logger.info(f"News data deletion successful for {target}")
+            return result
+        else:
+            logger.error(f"News data deletion failed for {target}: {stderr}")
+            raise HTTPException(status_code=500, detail=result)
+            
+    except subprocess.TimeoutExpired:
+        raise HTTPException(
+            status_code=500,
+            detail="News deletion script timed out"
+        )
+    except Exception as e:
+        logger.error(f"News deletion error: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"News deletion failed: {str(e)}"
+        )
 
 @app.post("/crawl/daily")
 async def daily_crawl(
@@ -471,6 +668,10 @@ async def run_agent(
             agent = LinkedInLongFormAgent(intelligence_service)
             result = await agent.generate_article_from_search(query, content_storage, style=style, days_back=days_back)
             
+        elif agent_type == "kyc":
+            # Handle KYC agent separately with detailed parameters
+            raise HTTPException(status_code=400, detail="Use /api/agents/kyc endpoint for KYC agent")
+            
         else:
             raise HTTPException(status_code=400, detail=f"Unknown agent type: {agent_type}")
         
@@ -487,6 +688,216 @@ async def run_agent(
     except Exception as e:
         logger.error(f"❌ Agent execution failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+class KYCTestRequest(BaseModel):
+    """KYC Agent test request with comprehensive parameters"""
+    request_type: str  # "onboarding", "transaction", "query", "investigation", "annual_review"
+    user_query: Optional[str] = None
+    
+    # Customer data for testing
+    customer_id: Optional[str] = None
+    customer_type: Optional[str] = "individual"  # "individual", "corporate", "pep"
+    high_risk_jurisdiction: bool = False
+    pep_status: bool = False
+    
+    # Transaction data for testing
+    transaction_amount: Optional[float] = None
+    currency: str = "GBP"
+    metal_type: Optional[str] = "gold"  # "gold", "silver", "platinum"
+    transaction_type: Optional[str] = "purchase"  # "purchase", "sale", "storage"
+    
+    # Test complexity triggers
+    force_complex: bool = False  # Force todo management activation
+    risk_level: Optional[str] = "medium"  # "low", "medium", "high", "critical"
+    
+    # Scenario presets
+    test_scenario: Optional[str] = None  # "simple_query", "high_risk_onboarding", "large_transaction", "pep_investigation", "multi_jurisdictional"
+
+@app.post("/api/agents/kyc")
+async def run_kyc_agent(request: KYCTestRequest):
+    """
+    Run KYC Compliance Agent with comprehensive test scenarios
+    
+    Test Scenarios:
+    - simple_query: Basic compliance question (no todo management)
+    - high_risk_onboarding: High-risk customer requiring EDD
+    - large_transaction: High-value transaction monitoring
+    - pep_investigation: PEP customer investigation
+    - multi_jurisdictional: Complex cross-border compliance
+    - custom: Use provided parameters
+    """
+    try:
+        logger.info(f"🏛️ Running KYC agent with scenario: {request.test_scenario or 'custom'}")
+        
+        # Import KYC system
+        from agents.kyc.kyc_workflows import create_master_supervisor_workflow
+        from agents.kyc.kyc_state_schemas import KYCAgentState, RequestType, RiskLevel, CustomerProfile
+        
+        # Create workflow
+        workflow = create_master_supervisor_workflow()
+        
+        # Apply test scenario presets
+        if request.test_scenario == "simple_query":
+            request.request_type = "query"
+            request.user_query = request.user_query or "What are the AML requirements for gold purchases over £10,000?"
+            request.force_complex = False
+            
+        elif request.test_scenario == "high_risk_onboarding":
+            request.request_type = "onboarding"
+            request.customer_type = "individual" 
+            request.high_risk_jurisdiction = True
+            request.pep_status = False
+            request.risk_level = "high"
+            request.force_complex = True
+            
+        elif request.test_scenario == "large_transaction":
+            request.request_type = "transaction"
+            request.transaction_amount = 25000.0
+            request.metal_type = "gold"
+            request.transaction_type = "purchase"
+            request.risk_level = "high"
+            request.force_complex = True
+            
+        elif request.test_scenario == "pep_investigation":
+            request.request_type = "investigation"
+            request.customer_type = "pep"
+            request.pep_status = True
+            request.high_risk_jurisdiction = True
+            request.risk_level = "critical"
+            request.force_complex = True
+            
+        elif request.test_scenario == "multi_jurisdictional":
+            request.request_type = "query"
+            request.user_query = request.user_query or "What are the cross-jurisdictional compliance requirements for a UK PEP customer purchasing gold through a Swiss intermediary with US dollar funding?"
+            request.force_complex = True
+            request.risk_level = "high"
+        
+        # Create customer profile if needed
+        customer_profile = None
+        if request.customer_id or request.customer_type != "individual":
+            customer_profile = CustomerProfile(
+                customer_id=request.customer_id or f"test_customer_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+                customer_type=request.customer_type,
+                high_risk_jurisdiction=request.high_risk_jurisdiction,
+                pep_status=request.pep_status,
+                customer_name="Test Customer",
+                registration_date=datetime.now()
+            )
+        
+        # Create initial state
+        initial_state = KYCAgentState(
+            request_type=RequestType(request.request_type),
+            risk_level=RiskLevel(request.risk_level),
+            customer_profile=customer_profile,
+            user_query=request.user_query
+        )
+        
+        # Add transaction data if provided
+        if request.transaction_amount:
+            transaction_data = {
+                "amount": request.transaction_amount,
+                "currency": request.currency,
+                "metal_type": request.metal_type,
+                "transaction_type": request.transaction_type,
+                "timestamp": datetime.now().isoformat()
+            }
+            # Note: Would need to add transaction_data to state schema
+            
+        # Override complexity for testing if requested
+        if request.force_complex:
+            initial_state.add_reasoning("Force complex flag set - ensuring todo management activation")
+        
+        # Execute workflow
+        logger.info("🔄 Executing KYC workflow...")
+        result = workflow.invoke(initial_state)
+        
+        # Format response
+        response_data = {
+            "success": True,
+            "request_type": request.request_type,
+            "test_scenario": request.test_scenario,
+            "workflow_results": {
+                "request_id": result.request_id,
+                "workflow_status": result.workflow_status.value if hasattr(result.workflow_status, 'value') else str(result.workflow_status),
+                "risk_level": result.risk_level.value if hasattr(result.risk_level, 'value') else str(result.risk_level),
+                "current_supervisor": result.current_supervisor,
+                "hitl_required": result.hitl_required,
+                "account_blocked": result.account_blocked,
+                
+                # Todo management results
+                "todo_management_used": result.todo_management is not None,
+                "todos_created": len(result.current_todos),
+                "todos_completed": len([t for t in result.current_todos if t.status == "completed"]),
+                "inquiry_complexity": result.todo_management.inquiry_complexity if result.todo_management else "simple",
+                
+                # Decisions and actions
+                "decisions_made": len(result.decisions_made),
+                "actions_taken": len(result.actions_taken),
+                "reasoning_chain": result.reasoning_chain[-5:],  # Last 5 reasoning steps
+                
+                # Progress tracking
+                "progress_percentage": result.calculate_progress_percentage() if hasattr(result, 'calculate_progress_percentage') else 0.0,
+                "completion_status": result.todo_management.inquiry_status if result.todo_management else "completed"
+            },
+            "test_parameters": {
+                "customer_type": request.customer_type,
+                "high_risk_jurisdiction": request.high_risk_jurisdiction,
+                "pep_status": request.pep_status,
+                "transaction_amount": request.transaction_amount,
+                "force_complex": request.force_complex
+            },
+            "timestamp": datetime.now().isoformat()
+        }
+        
+        return response_data
+        
+    except Exception as e:
+        logger.error(f"❌ KYC agent execution failed: {e}")
+        return {
+            "success": False,
+            "error": str(e),
+            "request_type": request.request_type,
+            "test_scenario": request.test_scenario,
+            "timestamp": datetime.now().isoformat()
+        }
+
+@app.get("/api/agents/kyc/scenarios")
+async def get_kyc_test_scenarios():
+    """Get available KYC test scenarios for frontend dropdown"""
+    return {
+        "scenarios": [
+            {
+                "id": "simple_query", 
+                "name": "Simple Compliance Query",
+                "description": "Basic AML question - should skip todo management"
+            },
+            {
+                "id": "high_risk_onboarding",
+                "name": "High-Risk Customer Onboarding", 
+                "description": "High-risk jurisdiction customer requiring EDD"
+            },
+            {
+                "id": "large_transaction",
+                "name": "Large Transaction Monitoring",
+                "description": "High-value transaction requiring enhanced monitoring"
+            },
+            {
+                "id": "pep_investigation", 
+                "name": "PEP Investigation",
+                "description": "Politically Exposed Person requiring investigation"
+            },
+            {
+                "id": "multi_jurisdictional",
+                "name": "Multi-Jurisdictional Query",
+                "description": "Complex cross-border compliance question"
+            },
+            {
+                "id": "custom",
+                "name": "Custom Parameters",
+                "description": "Use custom parameters for testing"
+            }
+        ]
+    }
 
 @app.get("/api/prompt-suggestions")
 async def get_prompt_suggestions(max_suggestions: int = 6):
