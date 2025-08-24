@@ -16,12 +16,13 @@ class ElasticAndNeoSearch:
     Provides consistent search functionality for agents, UI, and direct API usage
     """
     
-    def __init__(self, content_storage=None, intelligence_service=None, graph_service=None, elasticsearch_index=None):
+    def __init__(self, content_storage=None, intelligence_service=None, graph_service=None, elasticsearch_index=None, neo4j_domain_config=None):
         # Legacy compatibility - we don't actually use content_storage anymore
         self.intelligence_service = intelligence_service
         self.graph_service = graph_service
         self.elasticsearch_index = elasticsearch_index  # Allow custom index specification
-        logger.info(f"Unified Search Utility initialized - using dedicated search utilities with index: {elasticsearch_index or 'default'}")
+        self.neo4j_domain_config = neo4j_domain_config  # Domain-specific Neo4j configuration
+        logger.info(f"Unified Search Utility initialized - using dedicated search utilities with ES index: {elasticsearch_index or 'default'}, Neo4j domain: {neo4j_domain_config.get('name', 'generic') if neo4j_domain_config else 'generic'}")
     
     async def db_search(
         self, 
@@ -105,14 +106,12 @@ class ElasticAndNeoSearch:
             
             # Step 3: Search Elasticsearch using dedicated utility
             logger.info(f"DEBUG: ElasticAndNeoSearch calling ES with params: {search_params}")
-            # Use custom index if specified, otherwise default to ElasticsearchSearch default
-            if self.elasticsearch_index:
-                es_search = ElasticsearchSearch()
-                es_search.index_name = self.elasticsearch_index  # Override the default index
-                logger.info(f"🔍 Using custom Elasticsearch index: {self.elasticsearch_index}")
-            else:
-                es_search = ElasticsearchSearch()
-                logger.info(f"🔍 Using default Elasticsearch index: {es_search.index_name}")
+            # Index must be specified by caller - no defaults in shared utilities
+            if not self.elasticsearch_index:
+                raise ValueError("elasticsearch_index must be specified - shared utilities require explicit configuration")
+            
+            es_search = ElasticsearchSearch(index_name=self.elasticsearch_index)
+            logger.info(f"🔍 Using Elasticsearch index: {self.elasticsearch_index}")
             
             try:
                 local_articles = await es_search.search_articles(search_params)
@@ -125,7 +124,7 @@ class ElasticAndNeoSearch:
             graph_results = []
             if graph_service or self.graph_service:
                 try:
-                    neo_search = Neo4jGraphSearch()
+                    neo_search = Neo4jGraphSearch(domain_config=self.neo4j_domain_config)
                     try:
                         graph_results = await neo_search.graph_discover_articles(query, limit)
                         logger.info(f"🕸️ Graph RAG found {len(graph_results)} articles")
@@ -536,9 +535,9 @@ class ElasticAndNeoSearch:
         return " ".join(summary_parts)
 
 # Convenience function for quick database searches
-async def db_search(content_storage, intelligence_service, query: str, search_type: str = "comprehensive", graph_service=None, elasticsearch_index=None, **kwargs) -> Dict[str, Any]:
+async def db_search(content_storage, intelligence_service, query: str, search_type: str = "comprehensive", graph_service=None, elasticsearch_index=None, neo4j_domain_config=None, **kwargs) -> Dict[str, Any]:
     """
     Convenience function for dual-tier database searches
     """
-    search_util = ElasticAndNeoSearch(content_storage, intelligence_service, graph_service, elasticsearch_index=elasticsearch_index)
+    search_util = ElasticAndNeoSearch(content_storage, intelligence_service, graph_service, elasticsearch_index=elasticsearch_index, neo4j_domain_config=neo4j_domain_config)
     return await search_util.db_search(query, search_type, graph_service=graph_service, **kwargs)

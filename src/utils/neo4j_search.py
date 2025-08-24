@@ -12,17 +12,18 @@ logger = logging.getLogger(__name__)
 class Neo4jGraphSearch:
     """
     Centralized Neo4j Graph RAG search utility
-    Handles relationship-based article discovery
+    Handles relationship-based discovery for any domain model
     """
     
-    def __init__(self, neo4j_uri: str = None, neo4j_user: str = None, neo4j_password: str = None):
+    def __init__(self, neo4j_uri: str = None, neo4j_user: str = None, neo4j_password: str = None, domain_config: dict = None):
         # Use environment variables with fallbacks
         uri = neo4j_uri or os.getenv("NEO4J_URI", "bolt://localhost:7687")
         user = neo4j_user or os.getenv("NEO4J_USER", "neo4j")
         password = neo4j_password or os.getenv("NEO4J_PASSWORD", "devpassword")
         
         self.driver = AsyncGraphDatabase.driver(uri, auth=(user, password))
-        logger.info("Neo4jGraphSearch initialized")
+        self.domain_config = domain_config or {}  # Domain-specific configuration passed by caller
+        logger.info(f"Neo4jGraphSearch initialized with domain: {domain_config.get('name', 'generic') if domain_config else 'generic'}")
     
     async def graph_discover_articles(self, query: str, limit: int = 10) -> List[Dict]:
         """
@@ -38,13 +39,17 @@ class Neo4jGraphSearch:
         try:
             articles = []
             
-            # Try different graph discovery strategies
-            strategies = [
-                self._entity_based_discovery,
-                self._topic_based_discovery,
-                self._source_based_discovery,
-                self._relationship_based_discovery  # New: Find related articles through shared entities
-            ]
+            # Use domain-specific discovery strategies if configured
+            if self.domain_config and self.domain_config.get('discovery_strategies'):
+                strategies = self.domain_config['discovery_strategies']
+            else:
+                # Default to news article discovery strategies
+                strategies = [
+                    self._entity_based_discovery,
+                    self._topic_based_discovery,
+                    self._source_based_discovery,
+                    self._relationship_based_discovery
+                ]
             
             for strategy in strategies:
                 strategy_results = await strategy(query, limit)
@@ -74,10 +79,15 @@ class Neo4jGraphSearch:
     
     async def _entity_based_discovery(self, query: str, limit: int) -> List[Dict]:
         """Discover articles through entity relationships"""
-        query_cypher = """
-        MATCH (e:Entity)
+        # Get node labels from domain config or use defaults
+        entity_label = self.domain_config.get('entity_label', 'Entity')
+        article_label = self.domain_config.get('article_label', 'Article')
+        mentions_relationship = self.domain_config.get('mentions_relationship', 'MENTIONS')
+        
+        query_cypher = f"""
+        MATCH (e:{entity_label})
         WHERE toLower(e.name) CONTAINS toLower($search_term)
-        MATCH (a:Article)-[:MENTIONS]->(e:Entity)
+        MATCH (a:{article_label})-[:{mentions_relationship}]->(e:{entity_label})
         RETURN a.id as id, a.title as title, a.url as url, a.source as source,
                a.published_date as published_date, a.summary as summary,
                a.sentiment as sentiment, a.quality_score as quality_score,
@@ -95,10 +105,15 @@ class Neo4jGraphSearch:
     
     async def _topic_based_discovery(self, query: str, limit: int) -> List[Dict]:
         """Discover articles through topic relationships"""
-        query_cypher = """
-        MATCH (t:Topic)
+        # Get node labels from domain config or use defaults
+        topic_label = self.domain_config.get('topic_label', 'Topic')
+        article_label = self.domain_config.get('article_label', 'Article')
+        covers_relationship = self.domain_config.get('covers_relationship', 'COVERS')
+        
+        query_cypher = f"""
+        MATCH (t:{topic_label})
         WHERE toLower(t.name) CONTAINS toLower($search_term)
-        MATCH (a:Article)-[:COVERS]->(t:Topic)
+        MATCH (a:{article_label})-[:{covers_relationship}]->(t:{topic_label})
         RETURN a.id as id, a.title as title, a.url as url, a.source as source,
                a.published_date as published_date, a.summary as summary,
                a.sentiment as sentiment, a.quality_score as quality_score,
@@ -116,10 +131,15 @@ class Neo4jGraphSearch:
     
     async def _source_based_discovery(self, query: str, limit: int) -> List[Dict]:
         """Discover articles from relevant sources"""
-        query_cypher = """
-        MATCH (s:Source)
+        # Get node labels from domain config or use defaults
+        source_label = self.domain_config.get('source_label', 'Source')
+        article_label = self.domain_config.get('article_label', 'Article')
+        published_by_relationship = self.domain_config.get('published_by_relationship', 'PUBLISHED_BY')
+        
+        query_cypher = f"""
+        MATCH (s:{source_label})
         WHERE toLower(s.domain) CONTAINS toLower($search_term) OR toLower(s.name) CONTAINS toLower($search_term)
-        MATCH (a:Article)-[:PUBLISHED_BY]->(s:Source)
+        MATCH (a:{article_label})-[:{published_by_relationship}]->(s:{source_label})
         RETURN a.id as id, a.title as title, a.url as url, a.source as source,
                a.published_date as published_date, a.summary as summary,
                a.sentiment as sentiment, a.quality_score as quality_score,
@@ -137,14 +157,19 @@ class Neo4jGraphSearch:
     
     async def _relationship_based_discovery(self, query: str, limit: int) -> List[Dict]:
         """Discover related articles through shared entity/topic relationships (2-hop discovery)"""
-        query_cypher = """
+        # Get node labels from domain config or use defaults
+        entity_label = self.domain_config.get('entity_label', 'Entity')
+        article_label = self.domain_config.get('article_label', 'Article')
+        mentions_relationship = self.domain_config.get('mentions_relationship', 'MENTIONS')
+        
+        query_cypher = f"""
         // First find articles that directly match the query
-        MATCH (e:Entity)
+        MATCH (e:{entity_label})
         WHERE toLower(e.name) CONTAINS toLower($search_term)
-        MATCH (primary:Article)-[:MENTIONS]->(e:Entity)
+        MATCH (primary:{article_label})-[:{mentions_relationship}]->(e:{entity_label})
         
         // Then find other articles that share entities with those primary articles
-        MATCH (primary)-[:MENTIONS]->(shared:Entity)<-[:MENTIONS]-(related:Article)
+        MATCH (primary)-[:{mentions_relationship}]->(shared:{entity_label})<-[:{mentions_relationship}]-(related:{article_label})
         WHERE related.id <> primary.id  // Exclude the original articles
         AND NOT toLower(related.title) CONTAINS toLower($search_term)  // Exclude direct matches
         
@@ -238,24 +263,114 @@ class Neo4jGraphSearch:
                 "sources": 0
             }
     
+    async def kyc_compliance_discovery(self, query: str, limit: int = 5) -> List[Dict]:
+        """
+        Discover KYC compliance relationships through graph traversal
+        
+        Args:
+            query: Search query for compliance topics
+            limit: Maximum number of results to return
+            
+        Returns:
+            List of compliance relationships discovered through graph
+        """
+        try:
+            results = []
+            
+            # Strategy 1: Find regulations and their implementing policies
+            cypher_query = """
+            MATCH (r:Regulation) 
+            WHERE toLower(r.content) CONTAINS toLower($search_term) 
+               OR toLower(r.title) CONTAINS toLower($search_term)
+            OPTIONAL MATCH (r)-[:IMPLEMENTED_BY]-(p:Policy)
+            OPTIONAL MATCH (r)-[:DEFINES]-(c:ComplianceRule)
+            RETURN r.id as id, r.title as title, r.authority as authority, 
+                   r.category as category, r.content as content,
+                   collect(DISTINCT p.title) as related_policies,
+                   collect(DISTINCT c.name) as compliance_rules,
+                   "regulation_with_implementations" as discovery_method
+            LIMIT $result_limit
+            """
+            
+            async with self.driver.session() as session:
+                result = await session.run(cypher_query, search_term=query, result_limit=limit)
+                async for record in result:
+                    compliance_result = {
+                        "id": f"neo4j_reg_{record['id']}",
+                        "relationship_type": "REGULATORY_IMPLEMENTATION",
+                        "source_title": record["title"],
+                        "authority": record["authority"],
+                        "category": record["category"],
+                        "related_policies": record["related_policies"],
+                        "compliance_rules": record["compliance_rules"],
+                        "relationship_strength": 0.9,
+                        "match_reason": f"Neo4j discovered regulation '{record['title']}' and its implementing policies related to '{query}'",
+                        "discovery_method": "KYC Graph Traversal",
+                        "_score": 0.9
+                    }
+                    results.append(compliance_result)
+                
+                # Strategy 2: Find policies and their regulatory basis
+                cypher_query = """
+                MATCH (p:Policy) 
+                WHERE toLower(p.content) CONTAINS toLower($search_term)
+                   OR toLower(p.title) CONTAINS toLower($search_term)
+                OPTIONAL MATCH (p)-[:IMPLEMENTED_BY]-(r:Regulation)
+                RETURN p.id as id, p.title as title, p.department as department,
+                       p.policy_type as policy_type,
+                       collect(DISTINCT r.title) as regulatory_basis,
+                       "policy_with_regulations" as discovery_method
+                LIMIT $result_limit
+                """
+                
+                result = await session.run(cypher_query, search_term=query, result_limit=limit)
+                async for record in result:
+                    compliance_result = {
+                        "id": f"neo4j_pol_{record['id']}",
+                        "relationship_type": "POLICY_REGULATORY_BASIS", 
+                        "source_title": record["title"],
+                        "department": record.get("department", ""),
+                        "policy_type": record.get("policy_type", ""),
+                        "regulatory_basis": record["regulatory_basis"],
+                        "relationship_strength": 0.85,
+                        "match_reason": f"Neo4j discovered policy '{record['title']}' and its regulatory basis related to '{query}'",
+                        "discovery_method": "KYC Policy Traversal",
+                        "_score": 0.85
+                    }
+                    results.append(compliance_result)
+            
+            logger.info(f"KYC compliance discovery found {len(results)} relationships")
+            return results
+            
+        except Exception as e:
+            logger.error(f"KYC compliance discovery failed: {e}")
+            return []
+    
+    async def close(self):
+        """Close Neo4j connection"""
+        if self.driver:
+            await self.driver.close()
+            logger.info("Neo4j connection closed")
+    
     async def close(self):
         """Close Neo4j connection"""
         if self.driver:
             await self.driver.close()
 
 # Convenience function
-async def search_neo4j_graph(query: str, limit: int = 10) -> List[Dict]:
+async def search_neo4j_graph(query: str, limit: int = 10, domain_config: dict = None) -> List[Dict]:
     """
     Convenience function for Neo4j graph search
     
     Args:
         query: Search query
         limit: Maximum results
+        domain_config: Domain-specific configuration for node labels and relationships
         
     Returns:
         List of articles discovered through graph relationships
     """
-    graph_search = Neo4jGraphSearch()  # Will use environment variables
+    graph_search = Neo4jGraphSearch(domain_config=domain_config)  # Will use environment variables
     try:
         return await graph_search.graph_discover_articles(query, limit)
     finally:

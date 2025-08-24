@@ -55,11 +55,24 @@ class ComprehensiveNewsAgent:
             # Use centralized search utility for enhanced search
             from utils.elastic_and_neo_search import ElasticAndNeoSearch
             
+            # Define news domain configuration for Neo4j
+            news_domain_config = {
+                'name': 'bullion_news',
+                'entity_label': 'Entity',
+                'article_label': 'Article',  # News uses Article nodes
+                'topic_label': 'Topic',
+                'source_label': 'Source',
+                'mentions_relationship': 'MENTIONS',
+                'covers_relationship': 'COVERS',
+                'published_by_relationship': 'PUBLISHED_BY'
+            }
+            
             search_util = ElasticAndNeoSearch(
                 self.content_storage, 
                 self.intelligence_service, 
                 self.graph_service,
-                elasticsearch_index="bullion_articles"  # Explicitly specify bullion articles index
+                elasticsearch_index="bullion_articles",  # Explicitly specify bullion articles index
+                neo4j_domain_config=news_domain_config  # Pass news domain configuration
             )
             search_result = await search_util.db_search(
                 query=query,

@@ -15,10 +15,10 @@ class ElasticsearchSearch:
     Handles all search operations independently from storage services
     """
     
-    def __init__(self, es_host: str = "localhost", es_port: int = 9200):
+    def __init__(self, es_host: str = "localhost", es_port: int = 9200, index_name: str = None):
         self.es = AsyncElasticsearch([f"http://{es_host}:{es_port}"])
-        self.index_name = "bullion_articles"
-        logger.info(f"ElasticsearchSearch initialized for {es_host}:{es_port}")
+        self.index_name = index_name  # Must be provided by caller - no hardcoded default
+        logger.info(f"ElasticsearchSearch initialized for {es_host}:{es_port} with index: {index_name}")
     
     async def search_articles(self, query_params: Dict[str, Any]) -> List[Dict]:
         """
