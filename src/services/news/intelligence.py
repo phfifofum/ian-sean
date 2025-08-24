@@ -310,29 +310,32 @@ class LocalIntelligenceService(NewsIntelligenceService):
         
         **User Question:** "{user_query}"
         
-        **Elasticsearch Direct Results:**
+        **Elasticsearch Direct Results (documents that directly match the query terms):**
         {json.dumps(es_context, indent=2)}
         
-        **Neo4j Graph Relationships:**
+        **Neo4j Graph Relationships (conceptually related documents discovered through knowledge graph connections):**
         {json.dumps(graph_context, indent=2)}
         
         CRITICAL: Return structured JSON with the following exact format:
-        - primary_answer: Comprehensive text response (string)
+        - primary_answer: Comprehensive text response that EXPLICITLY explains what information comes from direct document matches vs relational connections (string)
         - regulatory_basis: Legal basis like "UK Money Laundering Regulations 2017" (string)
         - confidence_score: 0.0 to 1.0 (number)
-        - elasticsearch_summary: What Elasticsearch results tell us (string)
-        - graph_relationships_summary: Graph insights summary (string)
+        - elasticsearch_summary: What the DIRECT Elasticsearch document matches tell us - be specific about these being exact matches (string)
+        - graph_relationships_summary: What additional insights come from RELATIONAL graph connections - explain these are conceptually related (string)
         - key_requirements: Array of requirement strings (each as separate string in array)
         - practical_steps: Array of implementation step strings (each as separate string in array)  
         - applicable_thresholds: Object with key-value pairs like {{"enhanced_due_diligence": "£10,000"}}
         - most_relevant_sources: Array of document title strings (each title as separate string)
         - supporting_policies: Array of policy name strings (each as separate string)
         
-        IMPORTANT: For arrays, provide actual arrays, not bullet-pointed text. For example:
-        - key_requirements should be: ["Verify customer identity", "Conduct ongoing monitoring"]  
-        - NOT: "- Verify customer identity\n- Conduct ongoing monitoring"
+        IMPORTANT INSTRUCTIONS:
+        1. In your primary_answer, explicitly mention what comes from "direct document matches" vs "relational knowledge connections"
+        2. Use phrases like "According to direct document matches..." and "Through relational analysis, we also discover..."
+        3. For elasticsearch_summary: Focus on what the exact matching documents contain
+        4. For graph_relationships_summary: Focus on what additional concepts/relationships were discovered
+        5. For arrays, provide actual arrays, not bullet-pointed text
         
-        Focus on practical compliance guidance based on the search results provided.
+        Make it clear to the user what information is directly sourced vs what is discovered through relationships.
         """
         
         try:
