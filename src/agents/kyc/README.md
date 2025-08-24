@@ -1,435 +1,1018 @@
-# KYC Agent System
+# KYC Compliance Agent System
 
-A comprehensive Know Your Customer (KYC) agent system built with LangGraph, implementing advanced AI-powered compliance automation with human oversight and interactive query capabilities.
+A comprehensive LangGraph-based multi-agent system for Know Your Customer (KYC) compliance, anti-money laundering (AML) monitoring, and regulatory compliance in precious metals trading.
 
-## 🏗️ System Architecture
+## System Overview
 
-### Master Supervisor Pattern
-The system uses a hierarchical supervisor architecture with intelligent routing and handoff protocols:
+The KYC Agent System implements a hierarchical multi-agent architecture with intelligent decision-making, human-in-the-loop (HITL) approval workflows, and specialized swarm agents for complex analysis tasks. Built using LangGraph and Claude Sonnet 4, the system provides automated compliance monitoring, risk assessment, and regulatory reporting capabilities.
+
+## Architecture
+
+### 🎯 Core Components
+
+```
+📁 kyc/
+├── kyc_system_architecture.md     # Complete system design documentation
+├── kyc_workflows.py              # Master workflow orchestration
+├── kyc_state_schemas.py          # Pydantic state models and schemas
+├── kyc_swarm_agents.py           # Specialized task agents
+├── kyc_onboarding_supervisor.py  # Customer onboarding workflows
+├── kyc_monitoring_supervisor.py  # Transaction monitoring agent
+└── kyc_investigation_supervisor.py # Investigation and EDD workflows
+```
+
+### 🏗️ System Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                           MASTER SUPERVISOR                                 │
-│                    (Intelligent Request Routing)                           │
-│                                                                             │
-│  • Request Classification & Risk Assessment                                 │
-│  • Supervisor Selection & Task Coordination                                │
-│  • ReAct Pattern Decision Making                                           │
-│  • Human-in-the-Loop (HITL) Escalation                                     │
-└─────────────────────────┬───────────────────────────────────────────────────┘
-                          │
-        ┌─────────────────┼─────────────────┐
-        │                 │                 │
-┌───────▼───────┐ ┌──────▼──────┐ ┌────────▼────────┐
-│  ONBOARDING   │ │ MONITORING  │ │ INVESTIGATION   │
-│  SUPERVISOR   │ │ SUPERVISOR  │ │  SUPERVISOR     │
-│               │ │             │ │                 │
-│ • Document    │ │ • Real-time │ │ • Evidence      │
-│   Collection  │ │   Monitoring│ │   Gathering     │
-│ • KYC Provider│ │ • Pattern   │ │ • SAR Prep      │
-│   Integration │ │   Detection │ │ • Network       │
-│ • Risk        │ │ • Alert     │ │   Analysis      │
-│   Assessment  │ │   Generation│ │ • Case Mgmt     │
-│ • EDD         │ │ • Account   │ │ • Compliance    │
-│   Triggering  │ │   Blocking  │ │   Reporting     │
-└───────────────┘ └─────────────┘ └─────────────────┘
-        │                 │                 │
-        └─────────────────┼─────────────────┘
-                          │
-┌─────────────────────────▼───────────────────────────────────────────────────┐
-│                    COMMUNICATION SUPERVISOR                                 │
-│                 (Interactive Query Processing)                              │
-│                                                                             │
-│  • AML Regulation Search & Interpretation                                   │
-│  • Internal Policy Query Processing                                         │
-│  • Customer Report Generation                                               │
-│  • Compliance Question Answering                                            │
-│  • Staff Support & Decision Assistance                                      │
-└─────────────────────────┬───────────────────────────────────────────────────┘
-                          │
-┌─────────────────────────▼───────────────────────────────────────────────────┐
-│                        SWARM AGENTS                                         │
-│                   (Specialized Task Processing)                             │
-│                                                                             │
-│  Document Analysis  │ Network Analysis  │ Risk Assessment                   │
-│  • OCR & Validation │ • Relationship    │ • ML-style Scoring               │
-│  • Fraud Detection │   Mapping         │ • Pattern Recognition             │
-│  • Quality Scoring │ • Cluster Analysis│ • Peer Comparison                 │
-│                     │ • Risk Connections│ • Trend Analysis                  │
-│                                                                             │
-│  Communication Analysis │ Regulatory Research                                │
-│  • Sentiment Analysis  │ • Policy Lookup                                   │
-│  • Risk Indicator      │ • Regulation Search                               │
-│    Detection            │ • Compliance Guidance                             │
-│  • Entity Extraction   │ • Legal Interpretation                            │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-## 🔄 Data Flow Architecture
-
-### 1. Request Processing Flow
-
-```mermaid
-graph TD
-    A[Request Entry] --> B[Master Supervisor]
-    B --> C{Request Type}
-    
-    C -->|Onboarding| D[Onboarding Supervisor]
-    C -->|Transaction| E[Monitoring Supervisor]
-    C -->|Investigation| F[Investigation Supervisor]
-    C -->|Query| G[Communication Supervisor]
-    
-    D --> H[Document Collection]
-    D --> I[KYC Provider Verification]
-    D --> J[Risk Assessment]
-    
-    E --> K[Transaction Analysis]
-    E --> L[Pattern Detection]
-    E --> M[Alert Generation]
-    
-    F --> N[Evidence Gathering]
-    F --> O[Network Analysis]
-    F --> P[SAR Preparation]
-    
-    G --> Q[Knowledge Base Search]
-    G --> R[Customer Report Generation]
-    
-    H --> S[Handoff Evaluation]
-    I --> S
-    J --> S
-    K --> S
-    L --> S
-    M --> S
-    N --> S
-    O --> S
-    P --> S
-    Q --> S
-    R --> S
-    
-    S --> T{Requires Additional Processing?}
-    T -->|Yes| U[Swarm Task Coordination]
-    T -->|No| V[Workflow Finalization]
-    
-    U --> W[Specialized Analysis]
-    W --> V
-    
-    V --> X[Results & Recommendations]
-    X --> Y{HITL Required?}
-    Y -->|Yes| Z[Human Review Queue]
-    Y -->|No| AA[Automated Action]
-```
-
-### 2. State Management Flow
-
-```mermaid
-stateDiagram-v2
-    [*] --> Initiated: Request Created
-    
-    Initiated --> InProgress: Master Supervisor Processing
-    
-    InProgress --> OnboardingActive: Route to Onboarding
-    InProgress --> MonitoringActive: Route to Monitoring  
-    InProgress --> InvestigationActive: Route to Investigation
-    InProgress --> QueryProcessing: Route to Communication
-    
-    OnboardingActive --> HandoffEvaluation: Onboarding Complete
-    MonitoringActive --> HandoffEvaluation: Monitoring Complete
-    InvestigationActive --> HandoffEvaluation: Investigation Complete
-    QueryProcessing --> HandoffEvaluation: Query Response Ready
-    
-    HandoffEvaluation --> SwarmCoordination: Specialized Tasks Required
-    HandoffEvaluation --> Finalization: No Additional Processing
-    HandoffEvaluation --> InvestigationActive: Escalation Required
-    
-    SwarmCoordination --> Finalization: Swarm Tasks Complete
-    
-    Finalization --> PendingHITL: Human Review Required
-    Finalization --> Completed: Automated Completion
-    
-    PendingHITL --> Completed: Human Approval
-    PendingHITL --> InProgress: Revision Required
-    
-    Completed --> [*]
-```
-
-### 3. Database Integration Architecture
-
-```
+│                        KYC COMPLIANCE AGENT SYSTEM                         │
+│                         Master Supervisor Agent                            │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│                          SUB-SUPERVISOR LAYER                              │
+├──────────────────┬──────────────────┬──────────────────┬─────────────────────┤
+│   ONBOARDING     │    MONITORING    │  INVESTIGATION   │   COMMUNICATION     │
+│  Sub-Supervisor  │  Sub-Supervisor  │ Sub-Supervisor   │   Sub-Supervisor    │
+└──────────────────┼──────────────────┼──────────────────┼─────────────────────┘
+                   │                  │                  │
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                        DATA PERSISTENCE LAYER                              │
-└─────────────────────────┬───────────────────────────────────────────────────┘
-                          │
-        ┌─────────────────┼─────────────────┐
-        │                 │                 │
-┌───────▼───────┐ ┌──────▼──────┐ ┌────────▼────────┐
-│  POSTGRESQL   │ │ ELASTICSEARCH│ │     NEO4J       │
-│  (Structured) │ │  (Search &   │ │ (Relationships) │
-│               │ │   Knowledge) │ │                 │
-│ • Customer    │ │ • AML Regs   │ │ • Customer      │
-│   Profiles    │ │ • Internal   │ │   Networks      │
-│ • Transaction │ │   Policies   │ │ • Entity        │
-│   Records     │ │ • Document   │ │   Connections   │
-│ • KYC Data    │ │   Content    │ │ • Risk          │
-│ • Compliance  │ │ • Search     │ │   Propagation   │
-│   Records     │ │   Indexes    │ │ • Pattern       │
-│ • Audit Trail │ │              │ │   Discovery     │
-└───────────────┘ └─────────────┘ └─────────────────┘
+│                              SWARM AGENTS                                  │
+├─────────────────┬─────────────────┬─────────────────┬──────────────────────┤
+│ Document        │ Risk Assessment │ Pattern         │ Network Analysis     │
+│ Analysis        │ Agent           │ Detection       │ Agent                │
+│ Agent           │                 │ Agent           │                      │
+└─────────────────┼─────────────────┼─────────────────┼──────────────────────┘
+                  │                 │                 │
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        INTEGRATION & DATA LAYER                           │
+├─────────────────┬─────────────────┬─────────────────┬──────────────────────┤
+│ KYC Database    │ Knowledge Base  │ Mock KYC        │ HITL Approval        │
+│ Service         │ Service         │ Services        │ Workflows            │
+└─────────────────┴─────────────────┴─────────────────┴──────────────────────┘
 ```
 
-## 📋 Component Overview
+## Key Features
 
-### Core Agents
+### 🚀 Master Supervisor Agent
+- **Intelligent Request Routing**: Classifies and routes requests to appropriate sub-supervisors
+- **Query Processing**: Handles staff compliance/policy/legal questions 
+- **Report Generation**: Coordinates customer KYC reports
+- **Cross-functional Workflows**: Manages complex cases spanning multiple domains
+- **ReAct Pattern**: Uses reasoning-action-observation for complex decisions
 
-#### 1. Master Supervisor (`kyc_workflows.py`)
-- **Purpose**: Central orchestration and intelligent routing
-- **Capabilities**: Request classification, supervisor selection, ReAct pattern decision making
-- **Integration**: Coordinates all sub-supervisors and manages handoff protocols
+### 🎛️ Sub-Supervisor Agents
 
-#### 2. Onboarding Supervisor (`kyc_onboarding_supervisor.py`)
-- **Purpose**: Automate customer onboarding process
-- **Capabilities**: 
-  - Document collection and validation
-  - Third-party KYC provider integration (Onfido/Sumsub)
-  - Risk assessment and approval decisions
-  - Enhanced Due Diligence (EDD) triggering
-  - Customer communication generation
+#### 1. **Onboarding Supervisor** (`kyc_onboarding_supervisor.py`)
+- Customer verification and approval workflows
+- Document collection coordination
+- KYC provider integration (Onfido, Sumsub simulation)
+- Risk assessment and auto-approval decisions
+- HITL triggers for high-risk customers
 
-#### 3. Monitoring Supervisor (`kyc_monitoring_supervisor.py`)
-- **Purpose**: Real-time transaction monitoring and risk detection
-- **Capabilities**:
-  - Transaction pattern analysis
-  - Velocity monitoring and threshold management
-  - Suspicious activity detection
-  - Account blocking for high-risk activities
-  - Alert generation and prioritization
+#### 2. **Monitoring Supervisor** (`kyc_monitoring_supervisor.py`) 
+- Real-time transaction monitoring
+- Pattern detection and anomaly analysis
+- Threshold breach monitoring
+- Cross-border transaction tracking
+- Suspicious activity flagging
 
-#### 4. Investigation Supervisor (`kyc_investigation_supervisor.py`)
-- **Purpose**: Formal investigation management and SAR preparation
-- **Capabilities**:
-  - Evidence gathering coordination
-  - Advanced pattern analysis
-  - Network analysis for related entities
-  - Suspicious Activity Report (SAR) preparation
-  - Case management and quality assurance
+#### 3. **Investigation Supervisor** (`kyc_investigation_supervisor.py`)
+- Enhanced Due Diligence (EDD) workflows
+- Suspicious Activity Report (SAR) preparation  
+- Evidence gathering and case management
+- Regulatory reporting coordination
+- Account blocking recommendations
 
-#### 5. Swarm Agents (`kyc_swarm_agents.py`)
-- **Purpose**: Specialized task processing
-- **Agents**:
-  - Document Analysis: OCR, validation, fraud detection
-  - Network Analysis: Relationship mapping, cluster analysis
-  - Risk Assessment: ML-like scoring, pattern recognition
-  - Communication Analysis: Sentiment analysis, risk indicators
-  - Regulatory Research: Policy lookup, compliance guidance
+#### 4. **Communication Supervisor** (in `kyc_workflows.py`)
+- **Internal Staff Queries**: Immediate compliance/policy/legal guidance (no HITL)
+- **Deep Research Mode**: Multi-source investigation using LangChain Open Deep Research
+- **External Customer Communications**: Draft generation requiring human approval
+- **Knowledge Retrieval**: Graph RAG + Elasticsearch + deep research capabilities
+- **Report Generation**: Standard reports + comprehensive research reports
+- **Gmail Integration**: Automated internal notifications + supervised customer emails
 
-### Core Services
+### 🤖 Swarm Agents (`kyc_swarm_agents.py`)
 
-#### 1. Database Service (`../../services/kyc/kyc_database_service.py`)
-- **Purpose**: Comprehensive data access layer
-- **Capabilities**: Multi-database operations, transaction management, data synchronization
+Specialized task agents for complex analysis:
 
-#### 2. Knowledge Base Service (`../../services/kyc/kyc_knowledge_base.py`)
-- **Purpose**: AML regulation and policy search
-- **Capabilities**: Elasticsearch integration, document retrieval, query processing
+- **Document Analysis Agent**: OCR, validation, fraud detection
+- **Network Analysis Agent**: Relationship mapping, cluster analysis  
+- **Risk Assessment Agent**: ML-style risk scoring, pattern recognition
+- **Communication Analysis Agent**: NLP analysis of customer communications
+- **Regulatory Research Agent**: Policy lookup and interpretation
+- **Pattern Recognition Agent**: Transaction pattern analysis
 
-#### 3. HITL Service (`../../services/kyc/kyc_hitl_service.py`)
-- **Purpose**: Human-in-the-Loop workflow management
-- **Capabilities**: Approval requests, decision support, escalation handling
+### 🕸️ Neo4j Graph RAG Integration
 
-#### 4. Gmail Service (`../../services/kyc/kyc_gmail_service.py`)
-- **Purpose**: Intelligent customer communication
-- **Capabilities**: Template-based emails, context-aware generation, response tracking
+The KYC system leverages Neo4j Graph RAG for intelligent relationship-based knowledge discovery:
 
-#### 5. Mock KYC Providers (`../../services/kyc/mock_kyc_providers.py`)
-- **Purpose**: Testing integration with external KYC services
-- **Capabilities**: Simulated Onfido/Sumsub responses, scenario-based testing
+#### Graph Schema for KYC Compliance
+```
+📋 REGULATION_NODES
+├─ UK MLR 2017 articles
+├─ FCA guidance documents
+├─ FATF recommendations
+└─ EU AML directives
 
-### State Management (`kyc_state_schemas.py`)
+🏢 CUSTOMER_TYPE_NODES          💰 TRANSACTION_NODES
+├─ Individual customers         ├─ Purchase transactions
+├─ Corporate entities          ├─ Sale transactions  
+├─ PEP classifications         ├─ Storage transfers
+└─ High-risk categories        └─ Delivery requests
 
-Comprehensive state schemas for:
-- **Request Management**: ID tracking, type classification, status management
-- **Agent Coordination**: Current agent tracking, handoff protocols, decision logging
-- **Risk Assessment**: Risk levels, compliance flags, escalation triggers
-- **Data Context**: Customer profiles, transaction data, KYC results
-- **HITL Integration**: Approval requirements, review status, decision support
+⚖️ COMPLIANCE_RULE_NODES        🚨 RISK_SCENARIO_NODES
+├─ KYC verification rules      ├─ Suspicious patterns
+├─ Transaction limits          ├─ Velocity thresholds
+├─ EDD requirements           ├─ Geographic risks
+└─ SAR triggers               └─ Sanctions matches
 
-## 🚀 Usage Examples
+🔍 INVESTIGATION_CASE_NODES     👥 HITL_APPROVAL_NODES
+├─ Historical investigations   ├─ Manager approvals
+├─ Evidence patterns          ├─ Risk officer reviews
+├─ Resolution outcomes        ├─ Legal consultations
+└─ Learning cases             └─ Board escalations
+```
 
-### 1. Customer Onboarding
+#### Relationship Types
+```cypher
+// Regulatory relationships
+(regulation)-[:APPLIES_TO]->(customer_type)
+(rule)-[:REQUIRES]->(edd_process)
+(scenario)-[:TRIGGERS]->(investigation)
+
+// Risk assessment relationships  
+(customer)-[:HAS_RISK_LEVEL]->(risk_score)
+(transaction)-[:EXCEEDS]->(threshold)
+(pattern)-[:INDICATES]->(suspicious_activity)
+
+// Investigation relationships
+(case)-[:SIMILAR_TO]->(historical_case)
+(evidence)-[:SUPPORTS]->(conclusion)
+(precedent)-[:GUIDES]->(current_decision)
+
+// Approval workflows
+(decision)-[:REQUIRES_APPROVAL]->(hitl_level)
+(case)-[:ESCALATES_TO]->(senior_review)
+(outcome)-[:INFORMS]->(future_policy)
+```
+
+#### Graph-Enhanced Query Examples
+
+**Query**: "What are the EDD requirements for high-risk PEP customers?"
+
+**Graph Traversal**:
+```cypher
+MATCH (pep:CustomerType {name: 'PEP'})-[:HAS_RISK_LEVEL]->(risk:RiskLevel {level: 'High'})
+MATCH (risk)-[:TRIGGERS]->(edd:EDDRequirement)
+MATCH (edd)-[:INCLUDES]->(procedure:Procedure)
+MATCH (procedure)-[:REQUIRES_APPROVAL]->(hitl:HITLLevel)
+RETURN pep, edd, procedure, hitl
+```
+
+**Enhanced Response**: Provides not just the basic EDD requirements, but also:
+- Related compliance rules and regulatory citations
+- Historical case outcomes for similar customer profiles
+- Required approval levels and escalation paths
+- Connected risk factors and monitoring requirements
+- Precedent cases and resolution strategies
+
+This graph-enhanced approach transforms simple document searches into comprehensive compliance guidance that understands the interconnected nature of KYC regulations and requirements.
+
+### 🔬 LangChain Open Deep Research Integration
+
+For complex, high-risk, or novel compliance scenarios, the KYC system integrates LangChain's Open Deep Research framework to provide comprehensive multi-source investigation capabilities:
+
+#### Deep Research Triggers
+- **Automatic Triggers**: High-risk customers, multi-jurisdictional cases, novel risk patterns, investigation escalations
+- **Manual Selection**: User-requested comprehensive reports, board presentations, policy development
+- **Risk-Based**: System intelligence determines when standard search is insufficient
+
+#### Research Capabilities
 ```python
-from src.agents.kyc import create_master_supervisor_workflow, create_kyc_request
+# Deep Research Pipeline
+deep_research_query = {
+    "primary_question": "Cross-jurisdictional PEP compliance requirements",
+    "research_depth": "comprehensive",
+    "sources": [
+        "regulatory_databases",
+        "legal_precedents", 
+        "expert_opinions",
+        "cross_reference_jurisdictions",
+        "historical_cases"
+    ],
+    "analysis_requirements": [
+        "risk_matrix_generation",
+        "compliance_timeline",
+        "regulatory_citations",
+        "precedent_analysis",
+        "expert_synthesis"
+    ]
+}
+```
+
+#### Output Enhancement
+- **Standard Query**: 1-2 page response with basic citations
+- **Deep Research**: 10-20 page comprehensive report with:
+  - Multi-source regulatory analysis
+  - Cross-jurisdictional compliance matrix  
+  - Historical precedent review
+  - Expert opinion synthesis
+  - Risk assessment with probability scoring
+  - Detailed implementation guidance
+  - Regulatory submission templates
+
+#### Performance Considerations
+- **Standard Queries**: < 30 seconds (immediate staff support)
+- **Deep Research**: 5-15 minutes (comprehensive analysis)
+- **Async Processing**: Non-blocking for other system operations
+- **Caching**: Results cached for similar future queries
+
+### 📊 State Management (`kyc_state_schemas.py`)
+
+Comprehensive Pydantic models for type-safe agent workflows:
+
+```python
+class KYCAgentState(BaseModel):
+    # Request identification
+    request_id: str
+    request_type: RequestType  # onboarding, transaction, query, investigation
+    
+    # Workflow management
+    current_supervisor: str
+    workflow_status: WorkflowStatus
+    risk_level: RiskLevel
+    
+    # Intelligence and decisions
+    decisions_made: List[AgentDecision]
+    actions_taken: List[AgentAction]
+    reasoning_chain: List[str]
+    
+    # Compliance context
+    customer_profile: Optional[CustomerProfile]
+    compliance_flags: ComplianceFlags
+    hitl_required: bool
+```
+
+## Workflow Types
+
+### 🆕 Customer Onboarding
+```python
+# Create onboarding request
+state = create_kyc_request(
+    request_type="onboarding",
+    customer_data={
+        "name": "John Doe",
+        "email": "john@example.com", 
+        "high_risk_jurisdiction": False
+    }
+)
+
+# Execute workflow
+result = workflow.invoke(state)
+```
+
+### 💰 Transaction Processing
+```python
+# Monitor transaction
+state = create_kyc_request(
+    request_type="transaction",
+    customer_id="cust_123",
+    transaction_data={
+        "amount": 15000,
+        "metal_type": "gold",
+        "transaction_type": "purchase"
+    }
+)
+
+result = workflow.invoke(state)
+```
+
+### ❓ Staff Queries
+
+#### Standard Query (Fast Response)
+```python
+# Basic compliance question
+state = create_kyc_request(
+    request_type="query",
+    user_query="What are the AML requirements for gold purchases over £10,000?"
+)
+
+result = workflow.invoke(state)
+```
+
+#### Deep Research Query (Comprehensive Analysis)
+```python
+# Complex compliance scenario requiring detailed research
+state = create_kyc_request(
+    request_type="query",
+    user_query="What are the cross-jurisdictional compliance requirements for a UK PEP customer purchasing gold through a Swiss intermediary with US dollar funding?",
+    research_mode="deep",  # Triggers LangChain Open Deep Research
+    research_options={
+        "include_historical_precedents": True,
+        "cross_reference_jurisdictions": ["UK", "Switzerland", "US"],
+        "include_expert_opinions": True,
+        "generate_risk_matrix": True,
+        "compliance_timeline": True
+    }
+)
+
+result = workflow.invoke(state)
+# Expected processing time: 5-15 minutes
+# Output: Comprehensive 10-20 page research report
+```
+
+#### Auto-Triggered Deep Research
+```python
+# High-risk customer investigation automatically triggers deep research
+state = create_kyc_request(
+    request_type="investigation",
+    customer_id="high_risk_pep_123",
+    investigation_context={
+        "sanctions_match_detected": True,
+        "multi_jurisdictional": True,
+        "novel_risk_pattern": True
+    }
+)
+# System automatically escalates to deep research mode
+result = workflow.invoke(state)
+```
+
+### 🔍 Investigation Requests
+```python
+# Trigger investigation
+state = create_kyc_request(
+    request_type="investigation", 
+    customer_id="cust_456"
+)
+
+result = workflow.invoke(state)
+```
+
+## Request Flow Patterns
+
+### 🔄 Standard Processing Flow
+1. **Request Ingestion** → Master Supervisor receives request
+2. **Classification** → Determines request type (transaction/onboarding/query/investigation)
+3. **Routing** → Routes to appropriate sub-supervisor
+4. **Processing** → Sub-supervisor coordinates specialized agents
+5. **Decision Making** → Agent analysis and recommendations
+6. **HITL Checkpoint** → Human approval if required
+7. **Execution** → Actions taken (approve/block/escalate)
+8. **Completion** → Results returned and logged
+
+### 🚨 High-Risk Escalation Flow
+1. **Risk Detection** → Automated risk indicators identified
+2. **Immediate Flagging** → Account restrictions applied
+3. **Investigation Initiation** → Investigation supervisor activated
+4. **Evidence Gathering** → Swarm agents collect evidence
+5. **Human Review** → Mandatory compliance team review
+6. **Action Decision** → SAR filing, account closure, or continuation
+
+## Human-in-the-Loop (HITL) Integration
+
+### ✅ Automatic HITL Triggers
+- High-risk customer onboarding
+- SAR-worthy suspicious activity
+- Account blocking decisions
+- Policy exception requests
+- Critical compliance violations
+
+### 📋 HITL Request Structure
+```python
+class HITLRequest(BaseModel):
+    request_id: str
+    priority: Literal["low", "medium", "high", "critical"]
+    case_description: str
+    recommended_action: str
+    agent_reasoning: List[str]
+    supporting_evidence: Dict[str, Any]
+    required_approval_level: str
+```
+
+## Integration Points
+
+### 🔌 Mock KYC Services
+- **Onfido Simulator**: Dynamic verification results based on customer patterns
+- **Sumsub Simulator**: Screening results with realistic risk indicators
+- **Testing-Friendly**: Deterministic responses for automated testing
+
+### 📧 Gmail Integration
+- Customer follow-up communications
+- Staff notification emails
+- Compliance reporting delivery
+- Annual review reminders
+
+### 🗄️ Database Integration
+- Customer profile management
+- Transaction history analysis
+- Compliance audit trails
+- Agent decision logging
+
+### 📚 Knowledge Base Integration
+- AML regulation lookup
+- Internal policy search
+- Regulatory guidance retrieval
+- Best practice recommendations
+
+## Usage Examples
+
+### Initialize the System
+```python
+from src.agents.kyc.kyc_workflows import create_master_supervisor_workflow
 
 # Create workflow
 workflow = create_master_supervisor_workflow()
 
-# Create onboarding request
-request = create_kyc_request(
-    request_type="onboarding",
-    customer_id="CUST_001",
-    customer_data={
-        "customer_type": "individual",
-        "risk_indicators": ["high_value_transactions"],
-        "documents_provided": True
-    }
-)
-
-# Process request
-result = await workflow.ainvoke(request)
+# Process different request types
+onboarding_result = workflow.invoke(onboarding_state)
+monitoring_result = workflow.invoke(transaction_state)  
+query_result = workflow.invoke(query_state)
 ```
 
-### 2. Interactive Compliance Query
+### Monitor Workflow State
 ```python
-# Staff compliance query
-query_request = create_kyc_request(
-    request_type="query",
-    user_query="What are the EDD requirements for PEP customers in high-risk jurisdictions?"
-)
-
-result = await workflow.ainvoke(query_request)
-print(result["query_response"])
+# Check workflow status
+if result["workflow_status"] == "pending_hitl":
+    print(f"Human approval required: {result['explanation']}")
+    
+# Review agent decisions
+for decision in result["decisions_made"]:
+    print(f"{decision['agent_name']}: {decision['decision_outcome']}")
+    print(f"Reasoning: {decision['reasoning']}")
 ```
 
-### 3. Transaction Monitoring
+### Access Results
 ```python
-# Transaction monitoring request
-monitoring_request = create_kyc_request(
-    request_type="transaction",
-    customer_id="CUST_001",
-    transaction_data={
-        "amount": 15000,
-        "currency": "GBP",
-        "country_code": "AE",
-        "payment_method": "wire_transfer"
-    }
-)
+# Get final recommendations
+recommendations = result.get("next_actions", [])
+compliance_flags = result.get("compliance_flags", [])
+risk_level = result.get("risk_level", "medium")
 
-result = await workflow.ainvoke(monitoring_request)
+# Check if investigation needed
+investigation_required = result.get("sar_recommended", False)
+account_blocked = result.get("account_blocked", False)
 ```
 
-### 4. Specialized Analysis
-```python
-from src.agents.kyc import KYCSwarmCoordinator
+## Security & Compliance
 
-coordinator = KYCSwarmCoordinator()
+### 🔐 Security Features
+- Role-based agent permissions
+- Immutable audit trails
+- Encrypted sensitive data handling
+- Secure API communications
 
-# Document analysis task
-tasks = [{
-    "task_type": "document_analysis",
-    "document_id": "passport_001",
-    "document_type": "passport",
-    "document_data": {...}
-}]
+### 📋 Compliance Standards
+- UK Money Laundering Regulations
+- FCA compliance requirements
+- GDPR data protection
+- Audit trail requirements
 
-results = await coordinator.coordinate_swarm_tasks(tasks)
+### 🔍 Monitoring & Logging
+- Complete agent decision logging
+- Human approval tracking
+- Performance metrics
+- Error tracking and alerting
+
+## Testing
+
+The system includes comprehensive test coverage for:
+- Individual agent behavior
+- Workflow orchestration
+- HITL integration
+- Mock service responses
+- State management
+- Error handling
+
+See the main project test suite for KYC agent testing patterns.
+
+## Dependencies
+
+- **LangGraph**: Agent workflow orchestration
+- **LangChain Open Deep Research**: Multi-source comprehensive investigation
+- **Claude Sonnet 4**: LLM intelligence and reasoning
+- **Pydantic**: Type-safe data models
+- **AsyncIO**: Concurrent agent processing
+- **FastAPI**: Integration with main application
+- **Neo4j**: Graph RAG relationship discovery
+- **Elasticsearch**: Fast document retrieval
+
+## Configuration
+
+The KYC system integrates with the main application configuration:
+- Database connection settings
+- LLM provider configuration  
+- Gmail integration credentials
+- Mock service toggles
+- Human approval workflow settings
+
+## 🔄 Comprehensive Workflow Schematics
+
+### Master Supervisor Decision Flow
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                            INCOMING REQUESTS                                │
+│  📥 Transactions  │  ❓ Staff Queries  │  🆕 Onboarding  │  🚨 Alerts       │
+└─────────────────┬───────────────────┬───────────────────┬───────────────────┘
+                  │                   │                   │
+                  ▼                   ▼                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        MASTER SUPERVISOR AGENT                             │
+│                         🧠 ReAct Intelligence                              │
+│                                                                             │
+│  🤔 THINK: Analyze request type, risk indicators, context                   │
+│  ⚡ ACT: Route to appropriate sub-supervisor                               │
+│  👀 OBSERVE: Monitor workflow progress and escalations                     │
+│                                                                             │
+│  Decision Matrix:                                                           │
+│  • User Query + Customer ID → Communication (Report Generation)            │
+│  • User Query Only → Communication (Knowledge Search)                      │
+│  • Onboarding + High Risk → Enhanced Onboarding + HITL                    │
+│  • Transaction > £10k → Enhanced Monitoring                               │
+│  • Investigation Request → Investigation Supervisor                         │
+│  • Annual Review → Onboarding (Reuse Logic)                               │
+└─────────────────┬───────────────────┬───────────────────┬───────────────────┘
+                  │                   │                   │
+                  ▼                   ▼                   ▼
+         ONBOARDING           MONITORING            INVESTIGATION
+         SUPERVISOR           SUPERVISOR            SUPERVISOR
 ```
 
-## 🔧 Configuration
+### 🆕 Onboarding Supervisor Workflow
 
-### Environment Variables
-```bash
-# Database Configuration
-POSTGRES_URL=postgresql://user:pass@localhost/kyc_db
-NEO4J_URI=bolt://localhost:7687
-NEO4J_USER=neo4j
-NEO4J_PASSWORD=password
-ELASTICSEARCH_URL=http://localhost:9200
-
-# API Keys
-ANTHROPIC_API_KEY=your_anthropic_key
-ONFIDO_API_KEY=your_onfido_key  
-SUMSUB_API_KEY=your_sumsub_key
-
-# Email Configuration
-GMAIL_CREDENTIALS_PATH=path/to/credentials.json
-SMTP_SERVER=smtp.gmail.com
-SMTP_PORT=587
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         ONBOARDING SUPERVISOR                              │
+│                    Customer Verification Pipeline                          │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│ STAGE 1: DOCUMENT COLLECTION                                               │
+│ ├─ Identity Documents (Passport/License)                                   │
+│ ├─ Proof of Address (Utility Bill/Bank Statement)                          │
+│ ├─ Corporate Documents (if applicable)                                      │
+│ └─ Source of Wealth/Funds Declaration                                       │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│ STAGE 2: KYC PROVIDER VERIFICATION                                         │
+│ ┌─────────────────────┐    ┌─────────────────────┐                        │
+│ │   ONFIDO SERVICE    │    │   SUMSUB SERVICE    │                        │
+│ │                     │    │                     │                        │
+│ │ • ID Verification   │    │ • PEP Screening     │                        │
+│ │ • Document OCR      │    │ • Sanctions Check   │                        │
+│ │ • Liveness Check    │    │ • Adverse Media     │                        │
+│ │ • Address Verify    │    │ • Risk Scoring      │                        │
+│ └─────────────────────┘    └─────────────────────┘                        │
+│              │                           │                                 │
+│              └─────────┬───────────────┘                                   │
+│                        │                                                   │
+│ 📊 MOCK SIMULATION: Returns realistic results based on:                    │
+│    • High-risk jurisdictions → Failed checks                              │
+│    • PEP names → Positive matches                                          │
+│    • Invalid documents → Verification failures                             │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│ STAGE 3: RISK ASSESSMENT & DECISION                                        │
+│                                                                             │
+│ 🎯 Risk Scoring Algorithm:                                                  │
+│ ├─ Document Quality Score (0-100)                                          │
+│ ├─ Verification Confidence (0-1.0)                                         │
+│ ├─ Geographic Risk Factor                                                   │
+│ ├─ PEP/Sanctions Hits                                                       │
+│ ├─ Source of Wealth Verification                                            │
+│ └─ Adverse Media Mentions                                                   │
+│                                                                             │
+│ 🤖 Decision Logic:                                                          │
+│ • Score < 30: AUTO-REJECT                                                  │
+│ • Score 30-70: MANUAL REVIEW                                               │
+│ • Score 70-85: AUTO-APPROVE (Standard Limits)                             │
+│ • Score > 85: AUTO-APPROVE (Enhanced Limits)                              │
+│                                                                             │
+│ 🚨 EDD Triggers:                                                            │
+│ • PEP Status Confirmed                                                      │
+│ • High-Risk Jurisdiction                                                    │
+│ • Sanctions Match (False Positive Review)                                  │
+│ • Source of Wealth Unclear                                                  │
+│ • Previous Compliance Issues                                                │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+                  ┌───────────┴───────────┐
+                  │                       │
+                  ▼                       ▼
+         🟢 STANDARD APPROVAL      🟡 ENHANCED DUE DILIGENCE
+                  │                       │
+                  ▼                       ▼
+         📧 Welcome Email          🔍 EDD Investigation
+         🏦 Account Setup          📋 Additional Documentation
+         💰 Trading Limits         👥 Human Review Required
+         ✅ COMPLETE              📞 Customer Interview
+                                   🕐 Extended Timeline
 ```
 
-### Workflow Configuration
-```python
-# Risk thresholds
-RISK_THRESHOLDS = {
-    "high_value_transaction": 10000,
-    "velocity_multiplier": 3.0,
-    "suspicious_pattern_score": 0.7,
-    "automatic_blocking_threshold": 90
-}
+### 💰 Monitoring Supervisor Workflow
 
-# HITL Requirements
-HITL_TRIGGERS = [
-    "risk_score_above_70",
-    "pep_customer",
-    "high_risk_jurisdiction",
-    "sar_recommended",
-    "account_blocking_required"
-]
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          MONITORING SUPERVISOR                             │
+│                     Real-Time Transaction Analysis                         │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│ PHASE 1: TRANSACTION INGESTION                                             │
+│ ┌─────────────────────────────────────────────────────────────────────────┐ │
+│ │ Transaction Data:                                                       │ │
+│ │ • Amount: £15,000 • Metal: Gold • Type: Purchase                       │ │
+│ │ • Customer: John Doe • Payment: Bank Transfer                          │ │
+│ │ • Location: UK • Cross-border: No                                      │ │
+│ └─────────────────────────────────────────────────────────────────────────┘ │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│ PHASE 2: PATTERN ANALYSIS & RISK DETECTION                                 │
+│                                                                             │
+│ 🔍 Swarm Agent Coordination:                                                │
+│ ┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐              │
+│ │ Pattern Agent   │ │ Risk Agent      │ │ Network Agent   │              │
+│ │                 │ │                 │ │                 │              │
+│ │ • Velocity      │ │ • Amount vs     │ │ • Related       │              │
+│ │   Analysis      │ │   Profile       │ │   Accounts      │              │
+│ │ • Frequency     │ │ • Unusual       │ │ • Connection    │              │
+│ │   Patterns      │ │   Timing        │ │   Mapping       │              │
+│ │ • Structuring   │ │ • Risk Score    │ │ • Cluster       │              │
+│ │   Detection     │ │   Update        │ │   Analysis      │              │
+│ └─────────────────┘ └─────────────────┘ └─────────────────┘              │
+│                                                                             │
+│ 🚨 Alert Generation:                                                        │
+│ • Transaction > Customer Limit                                             │
+│ • Unusual Pattern Detected                                                  │
+│ • Velocity Threshold Breach                                                 │
+│ • Geographic Risk Flag                                                      │
+│ • Source of Funds Mismatch                                                  │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│ PHASE 3: DECISION MATRIX                                                    │
+│                                                                             │
+│ 🎯 Risk-Based Routing:                                                      │
+│                                                                             │
+│ Low Risk (Score 0-30):        Medium Risk (Score 31-70):                   │
+│ ✅ AUTO-APPROVE               🟡 ENHANCED MONITORING                        │
+│ • Process immediately         • Additional checks                           │
+│ • Standard reporting          • Pattern analysis                            │
+│ • No manual review            • Senior review                               │
+│                                                                             │
+│ High Risk (Score 71-90):      Critical Risk (Score 91-100):               │
+│ 🔴 INVESTIGATION TRIGGER      🚨 IMMEDIATE BLOCK                           │
+│ • Block pending review        • Account suspension                          │
+│ • Investigation supervisor    • Legal notification                          │
+│ • Evidence collection         • Regulatory reporting                        │
+│ • SAR consideration           • Law enforcement alert                       │
+└─────────────────┬───────────────┬───────────────┬───────────────────────────┘
+                  │               │               │
+                  ▼               ▼               ▼
+            ✅ APPROVE      🔍 INVESTIGATE    🚫 BLOCK
 ```
 
-## 🧪 Testing
+### 🔍 Investigation Supervisor Workflow
 
-The system includes comprehensive testing capabilities:
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        INVESTIGATION SUPERVISOR                            │
+│                   Complex Case Management System                           │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│ PHASE 1: CASE INITIATION & CLASSIFICATION                                  │
+│                                                                             │
+│ 📋 Case Types:                                                              │
+│ ├─ Suspicious Transaction Activity                                          │
+│ ├─ Customer Behavior Investigation                                          │
+│ ├─ Enhanced Due Diligence (EDD)                                            │
+│ ├─ Sanctions/PEP Investigation                                              │
+│ ├─ Network Analysis Investigation                                           │
+│ └─ Regulatory Compliance Review                                             │
+│                                                                             │
+│ 🎯 Priority Assignment:                                                     │
+│ • CRITICAL: Sanctions hit, terrorism financing                             │
+│ • HIGH: Large suspicious transactions, PEP activity                        │
+│ • MEDIUM: Pattern anomalies, compliance violations                          │
+│ • LOW: Routine EDD, annual reviews                                          │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│ PHASE 2: EVIDENCE GATHERING & ANALYSIS                                     │
+│                                                                             │
+│ 🤖 Multi-Agent Evidence Collection:                                         │
+│ ┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐              │
+│ │ Document Agent  │ │ Network Agent   │ │ Pattern Agent   │              │
+│ │                 │ │                 │ │                 │              │
+│ │ • Transaction   │ │ • Relationship  │ │ • Behavior      │              │
+│ │   Records       │ │   Mapping       │ │   Analysis      │              │
+│ │ • Communication │ │ • Fund Flows    │ │ • Timeline      │              │
+│ │   Logs          │ │ • Entity        │ │   Reconstruction│              │
+│ │ • KYC History   │ │   Connections   │ │ • Risk Scoring  │              │
+│ │ • External Data │ │ • Shell Company │ │ • Probability   │              │
+│ │   Sources       │ │   Detection     │ │   Assessment    │              │
+│ └─────────────────┘ └─────────────────┘ └─────────────────┘              │
+│                                                                             │
+│ 📊 Evidence Synthesis:                                                      │
+│ • Timeline Construction                                                     │
+│ • Risk Factor Correlation                                                   │
+│ • Supporting Document Assembly                                              │
+│ • Contradiction Identification                                              │
+│ • Confidence Score Calculation                                              │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│ PHASE 3: INVESTIGATION OUTCOMES & ACTIONS                                  │
+│                                                                             │
+│ 🎯 Decision Framework:                                                      │
+│                                                                             │
+│ Evidence Score < 30:          Evidence Score 30-70:                        │
+│ ✅ INSUFFICIENT EVIDENCE      🟡 CONTINUE MONITORING                        │
+│ • Close investigation         • Enhanced surveillance                       │
+│ • Return to monitoring        • Periodic review                             │
+│ • Document findings           • Additional data collection                  │
+│                                                                             │
+│ Evidence Score 70-85:         Evidence Score > 85:                         │
+│ 🟠 SAR PREPARATION            🚨 IMMEDIATE ACTION                          │
+│ • Draft SAR report            • Account freezing                           │
+│ • Legal review required       • Law enforcement notification               │
+│ • Compliance approval         • Asset seizure coordination                  │
+│ • Regulatory filing           • Criminal referral                           │
+│                                                                             │
+│ 📋 Mandatory Outcomes:                                                      │
+│ • Investigation Report Generation                                           │
+│ • Risk Profile Updates                                                      │
+│ • Regulatory Filing (if required)                                          │
+│ • Customer Notification (if appropriate)                                    │
+│ • Internal Training Case Study                                              │
+└─────────────────┬───────────────┬───────────────┬───────────────────────────┘
+                  │               │               │
+                  ▼               ▼               ▼
+         📋 CASE CLOSED    📊 SAR FILED    🚔 LAW ENFORCEMENT
+```
 
-- **Unit Tests**: Individual agent testing
-- **Integration Tests**: Multi-agent workflow testing  
-- **End-to-End Tests**: Complete customer journey testing
-- **Performance Tests**: Load and stress testing
-- **Compliance Tests**: Regulatory requirement validation
+### 💬 Communication Supervisor Workflow
 
-See `../../../tests/kyc_testing_matrix.md` for detailed testing strategy.
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                       COMMUNICATION SUPERVISOR                             │
+│                    Query Processing & Response System                      │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│ INPUT CLASSIFICATION                                                        │
+│                                                                             │
+│ 📥 Query Types:                                                             │
+│ ├─ 🏛️ AML/Regulatory Questions                                             │
+│ ├─ 📋 Internal Policy Queries                                              │
+│ ├─ 👤 Customer-Specific Reports                                            │
+│ ├─ ⚖️ Legal Guidance Requests                                              │
+│ └─ 🤔 General Compliance Questions                                          │
+│                                                                             │
+│ 🧠 Query Intelligence & Research Routing:                                   │
+│ • Intent Analysis                                                           │
+│ • Entity Extraction                                                         │
+│ • Complexity Assessment                                                     │
+│ • Risk Level Determination                                                  │
+│ • Research Depth Selection                                                  │
+│ • Source Requirements                                                       │
+│ • Response Format Determination                                             │
+│                                                                             │
+│ 🔬 Research Mode Selection:                                                 │
+│ ┌─────────────────────────────────────────────────────────────────────────┐ │
+│ │ STANDARD SEARCH (Default):                                              │ │
+│ │ • Basic knowledge base lookup                                           │ │
+│ │ • Graph RAG relationship discovery                                      │ │
+│ │ • Fast response (< 30 seconds)                                          │ │
+│ │ • Suitable for routine compliance questions                             │ │
+│ └─────────────────────────────────────────────────────────────────────────┘ │
+│                                                                             │
+│ ┌─────────────────────────────────────────────────────────────────────────┐ │
+│ │ DEEP RESEARCH MODE (High-Risk/Complex Cases):                           │ │
+│ │ • Multi-source investigation using LangChain Open Deep Research         │ │
+│ │ • Comprehensive regulatory analysis                                     │ │
+│ │ • Cross-jurisdictional compliance review                                │ │
+│ │ • Historical precedent analysis                                         │ │
+│ │ • Expert consultation synthesis                                         │ │
+│ │ • Detailed risk assessment with citations                               │ │
+│ │ • Extended processing time (5-15 minutes)                               │ │
+│ │                                                                         │ │
+│ │ 🎯 Auto-Triggered For:                                                   │ │
+│ │ • High-risk customer queries                                            │ │
+│ │ • Multi-jurisdictional compliance questions                             │ │
+│ │ • Novel regulatory scenarios                                            │ │
+│ │ • Investigation-related research                                        │ │
+│ │ • PEP/sanctions complex cases                                           │ │
+│ │                                                                         │ │
+│ │ 👤 User-Requested For:                                                   │ │
+│ │ • Detailed compliance reports                                           │ │
+│ │ • Board-level presentations                                             │ │
+│ │ • Regulatory submission support                                         │ │
+│ │ • Training material development                                         │ │
+│ │ • Policy development guidance                                           │ │
+│ └─────────────────────────────────────────────────────────────────────────┘ │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│ KNOWLEDGE RETRIEVAL & PROCESSING                                           │
+│                                                                             │
+│ 🔍 Hybrid Multi-Source Search Architecture:                                │
+│ ┌─────────────────────────────────────────────────────────────────────────┐ │
+│ │                    ELASTICSEARCH KNOWLEDGE BASE                        │ │
+│ ├─────────────────┬─────────────────┬─────────────────┬─────────────────┤ │
+│ │   Regulations   │  Internal       │  Case Studies   │  Best           │ │
+│ │   & Statutes    │  Policies       │  & Precedents   │  Practices      │ │
+│ │                 │                 │                 │                 │ │
+│ │ • UK MLR 2017   │ • KYC Procedures│ • Investigation │ • Industry      │ │
+│ │ • FCA Guidance  │ • Risk Policies │   Reports       │   Standards     │ │
+│ │ • EU Directives │ • HITL Rules    │ • SAR Examples  │ • Training      │ │
+│ │ • FATF Standards│ • Escalation    │ • Court Cases   │   Materials     │ │
+│ └─────────────────┴─────────────────┴─────────────────┴─────────────────┘ │
+│                                                                             │
+│                                    ↕                                       │
+│                          🔗 ENHANCED WITH                                  │
+│                                                                             │
+│ ┌─────────────────────────────────────────────────────────────────────────┐ │
+│ │                      NEO4J GRAPH RAG SYSTEM                            │ │
+│ │                                                                         │ │
+│ │ 🕸️ Relationship-Based Knowledge Discovery:                              │ │
+│ │                                                                         │ │
+│ │   📋 REGULATION NODES ────APPLIES_TO───→ 🏢 CUSTOMER_TYPE              │ │
+│ │        │                                      │                        │ │
+│ │        │                                      ↓                        │ │
+│ │        ↓                                 💰 TRANSACTION_LIMIT           │ │
+│ │   ⚖️ COMPLIANCE_RULE ←──TRIGGERS──── 🚨 RISK_SCENARIO                  │ │
+│ │        │                                      │                        │ │
+│ │        ↓                                      ↓                        │ │
+│ │   🔍 EDD_REQUIREMENT ────LEADS_TO───→ 👥 HITL_APPROVAL                │ │
+│ │                                                                         │ │
+│ │ 🎯 Intelligent Query Expansion:                                         │ │
+│ │ • Topic Relationships: "PEP" → "Enhanced Due Diligence" → "HITL"       │ │
+│ │ • Entity Connections: "High Risk Country" → "Additional Checks"        │ │
+│ │ • Rule Chains: "Large Transaction" → "Source of Funds" → "SAR"         │ │
+│ │ • Case Precedents: Similar investigations → Applied solutions           │ │
+│ │                                                                         │ │
+│ │ 📊 Graph Traversal Patterns:                                            │ │
+│ │ ├─ 2-hop: Direct rule applications and immediate consequences           │ │
+│ │ ├─ 3-hop: Secondary effects and related compliance requirements         │ │
+│ │ ├─ Pattern matching: Similar case characteristics and outcomes          │ │
+│ │ └─ Anomaly detection: Unusual relationship combinations                  │ │
+│ └─────────────────────────────────────────────────────────────────────────┘ │
+│                                                                             │
+│ 🧠 Hybrid Search Process:                                                   │
+│ 1️⃣ Elasticsearch: Fast text matching + document retrieval                  │
+│ 2️⃣ Neo4j Graph: Relationship discovery + context expansion                 │
+│ 3️⃣ Claude Analysis: Synthesis + reasoning + response generation            │
+│                                                                             │
+│ 📊 Customer Data Integration (if customer-specific):                        │
+│ • Profile Analysis • Transaction History • Compliance Records              │
+│ • Risk Assessment • Alert History • Investigation Status                   │
+│ • Graph Connections • Related Cases • Pattern Matches                      │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+┌─────────────────────────────▼───────────────────────────────────────────────┐
+│ RESPONSE GENERATION & VALIDATION                                           │
+│                                                                             │
+│ 📝 Response Assembly:                                                       │
+│ ├─ Executive Summary                                                        │
+│ ├─ Detailed Analysis                                                        │
+│ ├─ Regulatory References                                                    │
+│ ├─ Action Recommendations                                                   │
+│ ├─ Risk Considerations                                                      │
+│ └─ Follow-up Requirements                                                   │
+│                                                                             │
+│ ✅ Quality Assurance:                                                       │
+│ • Accuracy Verification                                                     │
+│ • Completeness Check                                                        │
+│ • Regulatory Compliance                                                     │
+│ • Source Citation Validation                                                │
+│ • Confidentiality Review                                                    │
+│                                                                             │
+│ 👥 HITL Approval Gate:                                                      │
+│ • Internal Staff Queries: Direct delivery (no HITL required)               │
+│ • External Customer Communications: Mandatory human review before delivery  │
+└─────────────────────────────┬───────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        RESPONSE EXAMPLES                                   │
+│                                                                             │
+│ 🏛️ AML Query: "What are requirements for gold purchases over £10k?"        │
+│ Response: "Under UK MLR 2017, Regulation 33-35..."                         │
+│ + Source citations + Internal procedures + Risk factors                     │
+│                                                                             │
+│ 👤 Customer Report: "Generate KYC report for Customer #12345"              │
+│ Response: Comprehensive report with:                                        │
+│ • Customer profile • Risk assessment • Transaction summary                  │
+│ • Compliance status • Outstanding requirements • Next review date          │
+│                                                                             │
+│ 📋 Policy Query: "How do we handle PEP customers?"                          │
+│ Response: "Internal PEP Policy v2.1 specifies..."                          │
+│ + EDD requirements + Approval workflows + Monitoring procedures             │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
 
-## 📊 Monitoring and Observability
+### 🤝 Human-in-the-Loop (HITL) Integration Points
 
-### Metrics Tracked
-- **Processing Time**: Request completion times by type
-- **Decision Accuracy**: Agent decision quality metrics
-- **HITL Rate**: Human intervention frequency
-- **Risk Detection**: Alert generation and accuracy
-- **Compliance Coverage**: Regulatory requirement adherence
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                           HITL TRIGGER MATRIX                              │
+│                                                                             │
+│ 🔴 MANDATORY HITL (Cannot proceed without human approval):                  │
+│ ├─ 🚨 Account Blocking Decisions                                           │
+│ ├─ 📋 SAR Filing Recommendations                                           │
+│ ├─ 🏛️ Law Enforcement Notifications                                        │
+│ ├─ 💰 High-Value Transaction Approvals (>£50k)                            │
+│ ├─ 👤 PEP Customer Onboarding                                              │
+│ ├─ 🌍 High-Risk Jurisdiction Customers                                     │
+│ └─ 📧 External Customer Communications Only                                │
+│                                                                             │
+│ 🟡 CONDITIONAL HITL (Risk-based triggers):                                 │
+│ ├─ 📊 Medium-High Risk Scores (70-85)                                      │
+│ ├─ 🔍 EDD Investigation Results                                            │
+│ ├─ ⚖️ Policy Exception Requests                                           │
+│ ├─ 🤖 Agent Confidence < 80%                                               │
+│ ├─ 📈 Unusual Pattern Detection                                            │
+│ └─ 🔗 Network Analysis Findings                                            │
+│                                                                             │
+│ 🟢 OPTIONAL HITL (Best practice reviews):                                  │
+│ ├─ 📋 Quarterly Case Reviews                                               │
+│ ├─ 🎓 Training Case Studies                                                │
+│ ├─ 📊 Performance Optimization                                             │
+│ └─ 🔧 System Calibration                                                   │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
 
-### Logging
-- **Structured Logging**: JSON format with correlation IDs
-- **Decision Audit**: Complete decision trail for compliance
-- **Performance Monitoring**: Resource usage and bottlenecks
-- **Error Tracking**: Exception handling and recovery
+### 🌊 Complete System Data Flow
 
-## 🔒 Security and Compliance
-
-### Security Features
-- **Data Encryption**: All sensitive data encrypted at rest and in transit
-- **Access Control**: Role-based permissions and audit trails
-- **API Security**: Rate limiting, authentication, and authorization
-- **Secure Communication**: TLS encryption for all external communications
-
-### Compliance Features
-- **Regulatory Adherence**: Built-in compliance with UK Money Laundering Regulations
-- **Audit Trail**: Complete decision and action logging
-- **Data Retention**: Configurable retention policies
-- **Privacy Controls**: GDPR-compliant data handling
-
-## 🚀 Future Enhancements
-
-### Planned Features
-- **ML Model Integration**: Enhanced pattern detection and risk scoring
-- **Advanced Analytics**: Predictive modeling and trend analysis
-- **API Expansion**: Additional third-party integrations
-- **Mobile Support**: Mobile-first interfaces for field operations
-- **Advanced Reporting**: Executive dashboards and regulatory reports
-
-### Scalability Improvements
-- **Microservices Architecture**: Service decomposition for cloud deployment
-- **Event-Driven Architecture**: Asynchronous processing with message queues
-- **Auto-scaling**: Dynamic resource allocation based on demand
-- **Global Distribution**: Multi-region deployment capabilities
+```
+                            🌐 EXTERNAL TRIGGERS
+    ┌─────────────┬─────────────┬─────────────┬─────────────┬─────────────┐
+    │ Transaction │ New Customer│ Staff Query │ Regulatory  │ System Alert│
+    │ Submitted   │ Application │ Posted      │ Change      │ Generated   │
+    └──────┬──────┴──────┬──────┴──────┬──────┴──────┬──────┴──────┬──────┘
+           │             │             │             │             │
+           ▼             ▼             ▼             ▼             ▼
+    ┌─────────────────────────────────────────────────────────────────────────┐
+    │                    🧠 MASTER SUPERVISOR                                 │
+    │                 Intelligent Request Router                             │
+    │ ┌─ Request Classification  ┌─ Risk Assessment  ┌─ Priority Assignment   │
+    │ │                         │                   │                       │
+    │ ├─ Context Analysis        ├─ Resource Planning├─ Workflow Selection    │
+    │ │                         │                   │                       │
+    │ └─ Supervisor Selection    └─ HITL Prediction  └─ Success Probability  │
+    └──────┬─────────┬─────────┬─────────┬─────────┬─────────┬──────────────┘
+           │         │         │         │         │         │
+           ▼         ▼         ▼         ▼         ▼         ▼
+    ┌─────────┐ ┌────────┐ ┌──────────┐ ┌────────┐ 📚 SWARM 🤖 SPECIALIZED
+    │ONBOARDING│ │MONITOR-│ │INVESTIGA-│ │COMMUNIC-│    AGENTS    SERVICES
+    │SUPERVISOR│ │ING     │ │TION      │ │ATION   │              
+    │          │ │SUPER-  │ │SUPERVISOR│ │SUPER-  │ ┌──────────┐ ┌──────────┐
+    │🔍 KYC    │ │VISOR   │ │          │ │VISOR   │ │Document  │ │Database  │
+    │📋 Docs   │ │        │ │🕵️ Cases │ │        │ │Analysis  │ │Service   │
+    │⚖️ Risk   │ │💰 Trans│ │📊 Evidence│ │💬 Query│ │Agent     │ │Layer     │
+    │✅ Approve│ │🚨 Alerts│ │📋 SAR    │ │📚 KB   │ └──────────┘ └──────────┘
+    └─────────┘ └────────┘ └──────────┘ └────────┘ ┌──────────┐ ┌──────────┐
+           │         │         │         │        │Network   │ │Gmail     │
+           ▼         ▼         ▼         ▼        │Analysis  │ │Service   │
+    ┌─────────────────────────────────────────────┐ │Agent     │ │          │
+    │           🎯 DECISION AGGREGATION           │ └──────────┘ └──────────┘
+    │                                             │ ┌──────────┐ ┌──────────┐
+    │ ├─ Multi-Agent Consensus                    │ │Risk      │ │HITL      │
+    │ ├─ Risk Score Calculation                   │ │Assessment│ │Service   │
+    │ ├─ Compliance Flag Resolution               │ │Agent     │ │          │
+    │ ├─ HITL Requirement Assessment              │ └──────────┘ └──────────┘
+    │ └─ Action Recommendation Generation         │
+    └─────────────────┬───────────────────────────┘
+                      │
+              ┌───────┴───────┐
+              │               │
+              ▼               ▼
+    🟢 AUTOMATED ACTIONS    👥 HUMAN REVIEW REQUIRED
+    ├─ Account Approval     ├─ Compliance Manager Review
+    ├─ Transaction Process  ├─ Senior Risk Officer Input  
+    ├─ Standard Response    ├─ Legal Department Consult
+    ├─ Monitoring Update    ├─ External Expert Opinion
+    └─ System Notification  └─ Board Level Escalation
+              │                          │
+              ▼                          ▼
+    ┌─────────────────────────────────────────────────────────────┐
+    │                    📊 AUDIT & COMPLIANCE                    │
+    │                                                             │
+    │ ├─ Complete Decision Logging                                │
+    │ ├─ Agent Reasoning Capture                                  │
+    │ ├─ Human Approval Tracking                                  │
+    │ ├─ Regulatory Report Generation                             │
+    │ ├─ Performance Metrics                                      │
+    │ └─ Continuous Learning Integration                          │
+    └─────────────────────────────────────────────────────────────┘
+```
 
 ---
 
-## 📞 Support
-
-For technical support or questions about the KYC Agent System:
-
-- **Documentation**: Check component-specific README files
-- **Issues**: Report bugs and feature requests via issue tracker
-- **Support**: Contact the development team for assistance
-
----
-
-*This KYC Agent System represents a comprehensive solution for automated compliance processing with human oversight, designed to meet the complex requirements of modern financial services regulation while maintaining operational efficiency and accuracy.*
+*This comprehensive KYC Agent System provides enterprise-grade compliance automation with full human oversight, regulatory compliance, and audit capabilities for precious metals trading operations.*
