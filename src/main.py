@@ -694,166 +694,54 @@ async def run_agent(
         logger.error(f"❌ Agent execution failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-class KYCTestRequest(BaseModel):
-    """KYC Agent test request with comprehensive parameters"""
-    request_type: str  # "onboarding", "transaction", "query", "investigation", "annual_review"
-    user_query: Optional[str] = None
-    
-    # Customer data for testing
-    customer_id: Optional[str] = None
-    customer_type: Optional[str] = "individual"  # "individual", "corporate", "pep"
-    high_risk_jurisdiction: bool = False
-    pep_status: bool = False
-    
-    # Transaction data for testing
-    transaction_amount: Optional[float] = None
-    currency: str = "GBP"
-    metal_type: Optional[str] = "gold"  # "gold", "silver", "platinum"
-    transaction_type: Optional[str] = "purchase"  # "purchase", "sale", "storage"
-    
-    # Test complexity triggers
-    force_complex: bool = False  # Force todo management activation
-    risk_level: Optional[str] = "medium"  # "low", "medium", "high", "critical"
-    
-    # Scenario presets
-    test_scenario: Optional[str] = None  # "simple_query", "high_risk_onboarding", "large_transaction", "pep_investigation", "multi_jurisdictional"
+class KYCRequest(BaseModel):
+    """KYC Agent request - trigger type and query"""
+    trigger_type: str  # onboarding, transaction, query, investigation, annual_review, alert, enhanced_due_diligence, suspicious_activity_report
+    query: str  # The KYC compliance question or request
 
 @app.post("/api/agents/kyc")
-async def run_kyc_agent(request: KYCTestRequest):
+async def run_kyc_agent(request: KYCRequest):
     """
-    Run KYC Compliance Agent with comprehensive test scenarios
-    
-    Test Scenarios:
-    - simple_query: Basic compliance question (no todo management)
-    - high_risk_onboarding: High-risk customer requiring EDD
-    - large_transaction: High-value transaction monitoring
-    - pep_investigation: PEP customer investigation
-    - multi_jurisdictional: Complex cross-border compliance
-    - custom: Use provided parameters
+    Run KYC Compliance Agent - trigger type and query
     """
     try:
-        logger.info(f"🏛️ Running KYC agent with scenario: {request.test_scenario or 'custom'}")
+        logger.info(f"🏛️ Running KYC agent with trigger_type: {request.trigger_type}, query: {request.query[:50]}...")
         
         # Import KYC system
-        from agents.kyc.kyc_workflows import create_master_supervisor_workflow, create_communication_supervisor_workflow
+        from agents.kyc.kyc_workflows import create_master_supervisor_workflow
         from agents.kyc.kyc_state_schemas import (
             KYCAgentState, RequestType, RiskLevel, CustomerProfile,
             create_kyc_state, add_reasoning_to_state
         )
         
-        # Create compiled workflow (compiled in kyc_workflows.py)
+        # Create compiled workflow
         workflow = create_master_supervisor_workflow()
         
-        # Apply test scenario presets
+        # Create UserQuery object
         import uuid
-        if request.test_scenario == "simple_query":
-            request.request_type = "query"
-            # Create proper UserQuery object
-            query_text = request.user_query or "What are the AML requirements for gold purchases over £10,000?"
-            request.user_query = {
-                "query_id": str(uuid.uuid4()),
-                "user_id": "test_user", 
-                "query_text": query_text,
-                "query_type": "compliance",
-                "customer_id": None,
-                "transaction_id": None,
-                "case_id": None,
-                "processed_query": None,
-                "search_terms": [],
-                "knowledge_domains": [],
-                "response_generated": False,
-                "response_text": None,
-                "source_documents": [],
-                "confidence_score": None
-            }
-            request.force_complex = False
-            
-        elif request.test_scenario == "high_risk_onboarding":
-            request.request_type = "onboarding"
-            request.customer_type = "individual" 
-            request.high_risk_jurisdiction = True
-            request.pep_status = False
-            request.risk_level = "high"
-            request.force_complex = True
-            
-        elif request.test_scenario == "large_transaction":
-            request.request_type = "transaction"
-            request.transaction_amount = 25000.0
-            request.metal_type = "gold"
-            request.transaction_type = "purchase"
-            request.risk_level = "high"
-            request.force_complex = True
-            
-        elif request.test_scenario == "pep_investigation":
-            request.request_type = "investigation"
-            request.customer_type = "pep"
-            request.pep_status = True
-            request.high_risk_jurisdiction = True
-            request.risk_level = "critical"
-            request.force_complex = True
-            
-        elif request.test_scenario == "multi_jurisdictional":
-            request.request_type = "query"
-            request.user_query = request.user_query or "What are the cross-jurisdictional compliance requirements for a UK PEP customer purchasing gold through a Swiss intermediary with US dollar funding?"
-            request.force_complex = True
-            request.risk_level = "high"
-        
-        # For custom scenarios, ensure user_query is in proper format
-        if request.test_scenario in ["custom", None] and isinstance(request.user_query, str):
-            query_text = request.user_query
-            request.user_query = {
-                "query_id": str(uuid.uuid4()),
-                "user_id": "test_user", 
-                "query_text": query_text,
-                "query_type": "compliance",
-                "customer_id": None,
-                "transaction_id": None,
-                "case_id": None,
-                "processed_query": None,
-                "search_terms": [],
-                "knowledge_domains": [],
-                "response_generated": False,
-                "response_text": None,
-                "source_documents": [],
-                "confidence_score": None
-            }
-        
-        # Create customer profile if needed
-        customer_profile = None
-        if request.customer_id or request.customer_type != "individual":
-            customer_profile = CustomerProfile(
-                customer_id=request.customer_id or f"test_customer_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
-                customer_type=request.customer_type,
-                high_risk_jurisdiction=request.high_risk_jurisdiction,
-                pep_status=request.pep_status,
-                customer_name="Test Customer",
-                registration_date=datetime.now()
-            )
+        user_query = {
+            "query_id": str(uuid.uuid4()),
+            "user_id": "api_user", 
+            "query_text": request.query,
+            "query_type": "compliance",
+            "customer_id": None,
+            "transaction_id": None,
+            "case_id": None,
+            "processed_query": None,
+            "search_terms": [],
+            "knowledge_domains": [],
+            "response_generated": False,
+            "response_text": None,
+            "source_documents": [],
+            "confidence_score": None
+        }
         
         # Create initial state using factory function
         initial_state = create_kyc_state(
-            request_type=RequestType(request.request_type),
-            user_query=request.user_query,
-            customer_profile=customer_profile
+            request_type=RequestType(request.trigger_type),
+            user_query=user_query,
+            customer_profile=None
         )
-        
-        # Update with specific values
-        initial_state["risk_level"] = RiskLevel(request.risk_level)
-        
-        # Add transaction data if provided
-        if request.transaction_amount:
-            transaction_data = {
-                "amount": request.transaction_amount,
-                "currency": request.currency,
-                "metal_type": request.metal_type,
-                "transaction_type": request.transaction_type,
-                "timestamp": datetime.now().isoformat()
-            }
-            initial_state["transaction_data"] = transaction_data
-            
-        # Override complexity for testing if requested
-        if request.force_complex:
-            add_reasoning_to_state(initial_state, "Force complex flag set - ensuring todo management activation")
         
         # Execute workflow with checkpointer config
         logger.info("🔄 Executing KYC workflow...")
@@ -883,15 +771,24 @@ async def run_kyc_agent(request: KYCTestRequest):
                 return obj.get(key, default)
             return getattr(obj, key, default)
 
-        # Extract search references for frontend
+        # Extract search references for frontend and deduplicate
         search_references = safe_get(result, "search_references", [])
-        elasticsearch_refs = [r for r in search_references if r.get("type") == "elasticsearch_direct"]
+        
+        # Deduplicate elasticsearch refs by title
+        elasticsearch_refs_raw = [r for r in search_references if r.get("type") == "elasticsearch_direct"]
+        seen_titles = set()
+        elasticsearch_refs = []
+        for ref in elasticsearch_refs_raw:
+            title = ref.get("title", "")
+            if title and title not in seen_titles:
+                seen_titles.add(title)
+                elasticsearch_refs.append(ref)
+        
         neo4j_refs = [r for r in search_references if r.get("type") == "graph_relationship"]
         
         response_data = {
             "success": True,
-            "request_type": request.request_type,
-            "test_scenario": request.test_scenario,
+            "request_type": request.trigger_type,
             "workflow_results": {
                 "request_id": safe_get(result, "request_id", "unknown"),
                 "workflow_status": safe_get(result, "workflow_status", "unknown"),
@@ -936,9 +833,9 @@ async def run_kyc_agent(request: KYCTestRequest):
                     "results": neo4j_refs
                 },
                 "search_summary": {
-                    "elasticsearch_matches": len(elasticsearch_refs),
+                    "elasticsearch_matches": len(set(r.get("title", "") for r in elasticsearch_refs)),  # Count unique titles
                     "graph_relationships": len(neo4j_refs),
-                    "total_references": len(search_references),
+                    "total_references": len(set(r.get("title", "") for r in search_references)),  # Count unique titles
                     "search_coverage": ["UK_AML_Regulations", "Internal_Policies", "Compliance_Procedures"]
                 }
             },
@@ -964,12 +861,9 @@ async def run_kyc_agent(request: KYCTestRequest):
                 "response_time_category": "Fast (<200ms)",
                 "processing_time_ms": len(safe_get(result, "reasoning_chain", [])) * 2
             },
-            "test_parameters": {
-                "customer_type": request.customer_type,
-                "high_risk_jurisdiction": request.high_risk_jurisdiction,
-                "pep_status": request.pep_status,
-                "transaction_amount": request.transaction_amount,
-                "force_complex": request.force_complex
+            "request_parameters": {
+                "trigger_type": request.trigger_type,
+                "query": request.query[:100] + "..." if len(request.query) > 100 else request.query
             },
             "timestamp": datetime.now().isoformat()
         }
@@ -981,8 +875,8 @@ async def run_kyc_agent(request: KYCTestRequest):
         return {
             "success": False,
             "error": str(e),
-            "request_type": request.request_type,
-            "test_scenario": request.test_scenario,
+            "request_type": request.trigger_type,
+            "query": request.query,
             "timestamp": datetime.now().isoformat()
         }
 

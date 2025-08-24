@@ -558,36 +558,14 @@ def create_master_supervisor_workflow(checkpointer=None):
             
             # 2. NEO4J GRAPH RAG SEARCH - KYC Relationships (with deduplication)
             try:
-                # TODO: In production, this would query actual Neo4j KYC relationships
-                # For now, simulate KYC-specific graph relationships that don't duplicate ES results
-                add_reasoning_to_state(state, f"DEBUG: Searching for KYC graph relationships")
+                add_reasoning_to_state(state, f"DEBUG: Searching for KYC graph relationships in Neo4j")
                 
-                # Simulate KYC graph relationships (avoiding duplicates with Elasticsearch)
-                simulated_graph_results = []
-                if "due diligence" in query_text.lower() or "kyc" in query_text.lower() or "aml" in query_text.lower():
-                    # These are conceptual relationships, not direct document matches
-                    simulated_graph_results = [
-                        {
-                            "id": "graph_relationship_1",
-                            "relationship_type": "RELATED_POLICY",
-                            "source_title": "Internal Risk Assessment Procedures",
-                            "connected_topics": ["Risk Scoring", "Customer Classification", "Ongoing Monitoring"],
-                            "relationship_strength": 0.85,
-                            "match_reason": f"Conceptual relationship discovered through policy connections to '{query_text}'"
-                        },
-                        {
-                            "id": "graph_relationship_2", 
-                            "relationship_type": "REGULATORY_CONNECTION",
-                            "source_title": "Financial Sanctions Compliance Framework",
-                            "connected_topics": ["Sanctions Screening", "PEP Identification", "Compliance Reporting"],
-                            "relationship_strength": 0.78,
-                            "match_reason": f"Regulatory framework connection identified through compliance topic analysis"
-                        }
-                    ]
+                # Use real Neo4j queries for KYC compliance relationships
+                neo4j_graph_results = await _search_kyc_neo4j_relationships(query_text, elasticsearch_ids)
                 
                 # DEDUPLICATION: Remove any graph results that match Elasticsearch IDs
                 graph_results = []
-                for graph_result in simulated_graph_results:
+                for graph_result in neo4j_graph_results:
                     graph_id = graph_result.get("id", "")
                     if graph_id not in elasticsearch_ids:  # Not a duplicate
                         graph_results.append(graph_result)
@@ -599,6 +577,7 @@ def create_master_supervisor_workflow(checkpointer=None):
                 
             except Exception as e:
                 add_reasoning_to_state(state, f"KYC Graph RAG search failed: {e}")
+                graph_results = []  # Fallback to empty results
             
             # 3. LLM-POWERED RESPONSE GENERATION using Claude Sonnet 4
             references = []
@@ -679,8 +658,16 @@ def create_master_supervisor_workflow(checkpointer=None):
             
             state["output"] = final_response
             
-            # Store detailed references for audit/debugging
-            state["search_references"] = references
+            # Store detailed references for audit/debugging - deduplicate by title
+            seen_titles = set()
+            unique_references = []
+            for ref in references:
+                title = ref.get("title", "")
+                if title and title not in seen_titles:
+                    seen_titles.add(title)
+                    unique_references.append(ref)
+            
+            state["search_references"] = unique_references
             
             add_reasoning_to_state(state, f"Generated comprehensive response with {len(references)} total references")
             
@@ -690,6 +677,41 @@ def create_master_supervisor_workflow(checkpointer=None):
             state["output"] = f"No specific information found for query: {query_text}. Please ensure KYC knowledge base is populated."
         
         return state
+    
+    async def _search_kyc_neo4j_relationships(query_text: str, elasticsearch_ids: set) -> List[dict]:
+        """Search Neo4j for KYC compliance relationships using centralized utility"""
+        try:
+            from src.utils.neo4j_search import Neo4jGraphSearch
+            
+            # Define KYC domain configuration for Neo4j node labels and relationships
+            kyc_domain_config = {
+                'name': 'kyc_compliance',
+                'entity_label': 'Entity',  # KYC uses same Entity nodes as news
+                'article_label': 'Regulation',  # But primary documents are Regulations, not Articles
+                'topic_label': 'Topic',
+                'source_label': 'Source',
+                'mentions_relationship': 'MENTIONS',
+                'covers_relationship': 'COVERS', 
+                'published_by_relationship': 'PUBLISHED_BY',
+                # KYC-specific relationships
+                'implemented_by_relationship': 'IMPLEMENTED_BY',
+                'defines_relationship': 'DEFINES'
+            }
+            
+            # Use centralized Neo4j search utility with KYC domain config
+            neo4j_search = Neo4jGraphSearch(domain_config=kyc_domain_config)
+            
+            # Use the centralized KYC compliance discovery method
+            neo4j_results = await neo4j_search.kyc_compliance_discovery(query_text, limit=5)
+            
+            # Close the connection
+            await neo4j_search.close()
+            
+            return neo4j_results
+            
+        except Exception as e:
+            logger.error(f"Neo4j KYC relationship search failed: {e}")
+            return []
     
     def simple_onboarding_supervisor(state: KYCAgentState) -> KYCAgentState:
         """Simple onboarding supervisor for testing"""

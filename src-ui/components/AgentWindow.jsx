@@ -14,9 +14,7 @@ const AgentWindow = () => {
   const [lastPromptUpdate, setLastPromptUpdate] = useState(null);
   
   // KYC-specific state
-  const [kycScenario, setKycScenario] = useState('simple_query');
-  const [kycScenarios, setKycScenarios] = useState([]);
-  const [showKycAdvanced, setShowKycAdvanced] = useState(false);
+  const [kycTriggerType, setKycTriggerType] = useState('query');
 
   // Fallback prompts for different agent types (used when dynamic prompts fail)
   const fallbackPrompts = {
@@ -41,28 +39,59 @@ const AgentWindow = () => {
       'ESG investing trends in commodities sector',
       'Geopolitical tensions affecting gold prices'
     ],
-    kyc: [
-      'What are the customer due diligence requirements?',
-      'EDD requirements for PEP customers',
-      'Cross-jurisdictional compliance for Swiss intermediaries',
-      'Transaction monitoring thresholds for precious metals',
-      'Sanctions screening procedures for high-value trades'
-    ]
+    kyc: {
+      query: [
+        'What are the AML requirements for gold purchases over £10,000?',
+        'Customer due diligence requirements for precious metals trading',
+        'EDD requirements for PEP customers',
+        'Cross-jurisdictional compliance for Swiss intermediaries',
+        'Sanctions screening procedures for high-value trades'
+      ],
+      onboarding: [
+        'New customer onboarding for high-value precious metals trading account',
+        'KYC requirements for corporate client onboarding in precious metals',
+        'Enhanced verification process for PEP customer onboarding',
+        'Risk assessment procedure for new institutional client'
+      ],
+      transaction: [
+        'Large gold purchase transaction monitoring requirements',
+        'Suspicious transaction patterns in precious metals trading',
+        'Wire transfer compliance for international bullion purchase',
+        'Cash transaction reporting thresholds for gold sales'
+      ],
+      investigation: [
+        'Investigation into suspicious activity patterns for existing customer',
+        'Enhanced due diligence investigation for PEP-related transactions',
+        'Cross-border compliance investigation for multi-jurisdictional client',
+        'Sanctions screening investigation for flagged entity'
+      ],
+      annual_review: [
+        'Annual KYC review for high-value precious metals customer',
+        'Periodic review of enhanced due diligence measures',
+        'Annual risk assessment update for institutional client',
+        'Compliance review for politically exposed person status'
+      ],
+      alert: [
+        'AML alert triggered by unusual transaction patterns',
+        'Sanctions screening alert for customer transaction',
+        'High-risk jurisdiction alert for wire transfer',
+        'PEP status change alert requiring enhanced monitoring'
+      ],
+      enhanced_due_diligence: [
+        'Enhanced due diligence requirements for high-risk customer',
+        'EDD procedures for customers from sanctioned jurisdictions',
+        'Additional verification measures for shell company clients',
+        'Enhanced monitoring requirements for PEP relationships'
+      ],
+      suspicious_activity_report: [
+        'SAR filing requirements for unusual precious metals transactions',
+        'Suspicious activity reporting for structured transactions',
+        'AML reporting obligations for cash-intensive activities',
+        'Regulatory notification requirements for potential money laundering'
+      ]
+    }
   };
 
-  // Load KYC scenarios when component mounts
-  useEffect(() => {
-    const loadKycScenarios = async () => {
-      try {
-        const response = await axios.get('/api/agents/kyc/scenarios');
-        setKycScenarios(response.data.scenarios || []);
-      } catch (err) {
-        console.error('Failed to load KYC scenarios:', err);
-      }
-    };
-    
-    loadKycScenarios();
-  }, []);
 
   // Don't load dynamic prompts automatically - only when refresh button is clicked
 
@@ -108,6 +137,9 @@ const AgentWindow = () => {
     }
     
     // Fallback to static prompts
+    if (agentType === 'kyc') {
+      return fallbackPrompts.kyc[kycTriggerType] || fallbackPrompts.kyc.query;
+    }
     return fallbackPrompts[agentType] || fallbackPrompts.comprehensive;
   };
 
@@ -127,10 +159,8 @@ const AgentWindow = () => {
       // Handle KYC agent separately
       if (agentType === 'kyc') {
         const kycRequest = {
-          request_type: kycScenario === 'custom' ? 'query' : 'query',
-          user_query: query.trim(),
-          test_scenario: kycScenario,
-          force_complex: kycScenario !== 'simple_query'
+          trigger_type: kycTriggerType,
+          query: query.trim()
         };
         
         response = await axios.post('/api/agents/kyc', kycRequest);
@@ -193,7 +223,7 @@ const AgentWindow = () => {
     <div className="news-agent-wrapper">
       <div className="news-agent-header">
         <h2>🤖 AI Agents</h2>
-        <p>Generate content using different AI agents with intelligent search capabilities</p>
+        <p>Professional AI agents for news analysis and compliance management with intelligent search capabilities</p>
         
         {/* Agent Selection and Configuration */}
         <div className="agent-config">
@@ -254,19 +284,22 @@ const AgentWindow = () => {
             
             {agentType === 'kyc' && (
               <div className="config-group">
-                <label htmlFor="kyc-scenario-select">Test Scenario:</label>
+                <label htmlFor="kyc-trigger-select">Trigger Type:</label>
                 <select 
-                  id="kyc-scenario-select"
-                  className="kyc-scenario-select"
-                  value={kycScenario}
-                  onChange={(e) => setKycScenario(e.target.value)}
+                  id="kyc-trigger-select"
+                  className="kyc-trigger-select"
+                  value={kycTriggerType}
+                  onChange={(e) => setKycTriggerType(e.target.value)}
                   disabled={isLoading}
                 >
-                  {kycScenarios.map(scenario => (
-                    <option key={scenario.id} value={scenario.id}>
-                      {scenario.name}
-                    </option>
-                  ))}
+                  <option value="query">Query</option>
+                  <option value="onboarding">Onboarding</option>
+                  <option value="transaction">Transaction</option>
+                  <option value="investigation">Investigation</option>
+                  <option value="annual_review">Annual Review</option>
+                  <option value="alert">Alert</option>
+                  <option value="enhanced_due_diligence">Enhanced Due Diligence</option>
+                  <option value="suspicious_activity_report">Suspicious Activity Report</option>
                 </select>
               </div>
             )}
@@ -304,7 +337,9 @@ const AgentWindow = () => {
           <input
             type="text"
             className="news-input"
-            placeholder="Enter your query (e.g. 'customer due diligence requirements', 'enhanced due diligence', 'suspicious activity reporting')..."
+            placeholder={agentType === 'kyc' ? 
+              "Enter compliance query (e.g. 'AML requirements for gold purchases', 'customer due diligence', 'suspicious activity reporting')..." :
+              "Enter news query (e.g. 'gold prices', 'Federal Reserve policy', 'Bitcoin trends')..."}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyPress={handleKeyPress}
@@ -412,7 +447,7 @@ const AgentWindow = () => {
               {agentType === 'kyc' ? (
                 <>
                   <span className="stat-item">🏛️ Agent: KYC Compliance</span>
-                  <span className="stat-item">🎯 Scenario: {report.test_scenario || kycScenario}</span>
+                  <span className="stat-item">🎯 Trigger: {report.request_type || kycTriggerType}</span>
                   <span className="stat-item">⚖️ Request: {report.request_type}</span>
                   {report.workflow_results && (
                     <>
@@ -461,10 +496,6 @@ const AgentWindow = () => {
                             {report.workflow_results.risk_level}
                           </span>
                         </div>
-                        <div className="kyc-stat">
-                          <strong>Current Supervisor:</strong> {report.workflow_results.current_supervisor}
-                        </div>
-                        
                         {report.workflow_results.todo_management_used && (
                           <div className="todo-section">
                             <h4>📋 Todo Management</h4>
@@ -491,12 +522,6 @@ const AgentWindow = () => {
                           </div>
                         )}
                         
-                        <div className="decisions-section">
-                          <div className="decision-summary">
-                            <span className="decision-item">🧠 <strong>Decisions:</strong> {report.workflow_results.decisions_made}</span>
-                            <span className="decision-item">⚡ <strong>Actions:</strong> {report.workflow_results.actions_taken}</span>
-                          </div>
-                        </div>
                       </div>
                     )}
                     
@@ -536,8 +561,8 @@ const AgentWindow = () => {
                       </div>
                     )}
                     
-                    {/* 2. SECOND: Show Search Results & References */}
-                    {report.search_results && (
+                    {/* 2. SECOND: Show Search Results & References - Collapsed by default for cleaner UI */}
+                    {report.search_results && false && (
                       <div className="search-results-section">
                         <h3>📚 Search Results & References</h3>
                         
@@ -683,8 +708,10 @@ const AgentWindow = () => {
                       </div>
                     )}
                     
-                    {/* 3. THIRD: Show Debug Information (Reasoning Chain & Audit Trail) */}
-                    <div className="debug-section">
+                    {/* 3. THIRD: Show Debug Information (Reasoning Chain & Audit Trail) - Collapsible */}
+                    <details className="debug-section">
+                      <summary className="debug-summary">🔍 Technical Details & Analysis (Click to expand)</summary>
+                      <div className="debug-content">
                       <h3>🔍 Debug & Analysis Details</h3>
                       
                       {/* Reasoning Chain */}
@@ -772,19 +799,15 @@ const AgentWindow = () => {
                           </div>
                         </div>
                       )}
-                    </div>
+                      </div>
+                    </details>
                     
-                    {report.test_parameters && (
+                    {report.request_parameters && (
                       <div className="test-params">
-                        <h4>🧪 Test Parameters</h4>
+                        <h4>📝 Request Parameters</h4>
                         <div className="param-grid">
-                          <div>Customer Type: <strong>{report.test_parameters.customer_type}</strong></div>
-                          <div>High Risk Jurisdiction: <strong>{report.test_parameters.high_risk_jurisdiction ? 'Yes' : 'No'}</strong></div>
-                          <div>PEP Status: <strong>{report.test_parameters.pep_status ? 'Yes' : 'No'}</strong></div>
-                          {report.test_parameters.transaction_amount && (
-                            <div>Transaction Amount: <strong>£{report.test_parameters.transaction_amount?.toLocaleString()}</strong></div>
-                          )}
-                          <div>Force Complex: <strong>{report.test_parameters.force_complex ? 'Yes' : 'No'}</strong></div>
+                          <div>Trigger Type: <strong>{report.request_parameters.trigger_type}</strong></div>
+                          <div>Query: <strong>{report.request_parameters.query}</strong></div>
                         </div>
                       </div>
                     )}
@@ -793,8 +816,8 @@ const AgentWindow = () => {
                   <div className="kyc-error">
                     <h3>❌ KYC Analysis Failed</h3>
                     <p><strong>Error:</strong> {report.error}</p>
-                    <p><strong>Scenario:</strong> {report.test_scenario}</p>
-                    <p><strong>Request Type:</strong> {report.request_type}</p>
+                    <p><strong>Trigger Type:</strong> {report.request_type}</p>
+                    <p><strong>Query:</strong> {report.query}</p>
                   </div>
                 )}
               </div>
@@ -1500,8 +1523,26 @@ const AgentWindow = () => {
           background: #f8f9fa;
           border: 2px solid #e9ecef;
           border-radius: 8px;
-          padding: 20px;
           margin: 20px 0;
+        }
+        
+        .debug-summary {
+          padding: 15px 20px;
+          cursor: pointer;
+          font-weight: 600;
+          color: #495057;
+          background: #f8f9fa;
+          border-radius: 8px;
+          user-select: none;
+          transition: background-color 0.3s ease;
+        }
+        
+        .debug-summary:hover {
+          background: #e9ecef;
+        }
+        
+        .debug-content {
+          padding: 0 20px 20px 20px;
         }
 
         .debug-section h3 {
