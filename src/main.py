@@ -188,7 +188,12 @@ async def api_search(
         from utils.elastic_and_neo_search import ElasticAndNeoSearch
         
         # Pass-through to utils with minimal orchestration
-        search_util = ElasticAndNeoSearch(content_storage, intelligence_service, graph_service)
+        search_util = ElasticAndNeoSearch(
+            content_storage, 
+            intelligence_service, 
+            graph_service,
+            elasticsearch_index="bullion_articles"  # Explicitly specify bullion articles index for news search
+        )
         search_result = await search_util.db_search(
             query=q,
             agent_type="api",

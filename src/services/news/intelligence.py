@@ -310,7 +310,7 @@ class LocalIntelligenceService(NewsIntelligenceService):
             })
         
         prompt = f"""
-        You are a KYC/AML compliance expert. Generate a comprehensive response to this compliance question:
+        You are a KYC/AML compliance expert writing for front-line staff. Generate a practical, staff-friendly response to this compliance question:
         
         **User Question:** "{user_query}"
         
@@ -320,31 +320,62 @@ class LocalIntelligenceService(NewsIntelligenceService):
         **Neo4j Graph Relationships (conceptually related documents discovered through knowledge graph connections):**
         {json.dumps(graph_context, indent=2)}
         
+        CRITICAL: Structure your primary_answer in this exact order for staff:
+
+        ## STAFF GUIDE: [Query Topic]
+        
+        ### Why This Matters
+        Explain the real-world consequences of getting this wrong (fines, legal issues, business impact).
+        
+        ### When You Must Act
+        Clear trigger scenarios with specific examples (e.g., "When a customer wants to buy £15,000 of gold...")
+        
+        ### What You Need to Do - Step by Step
+        Actionable checklists staff can follow:
+        1. [Specific action with what documents/forms to use]
+        2. [Who to get approval from with contact details if available]
+        3. [What systems to check - be specific about tools like "Onfido", "World-Check" etc.]
+        
+        ### Warning Signs to Watch For
+        Red flags that require immediate escalation to compliance team.
+        
+        ### Who to Call When
+        Clear escalation path: Operations Manager → Compliance Manager → Head of Compliance
+        
+        ### Quick Reference
+        Key thresholds, timelines, and contact information in bullet format.
+        
+        ---
+        
+        ## TECHNICAL IMPLEMENTATION NOTES (For Management)
+        
+        ### Regulatory Basis
+        [Legal framework and regulatory requirements]
+        
+        ### Database Search Results
+        [Technical explanation of what was found in Elasticsearch and why]
+        
+        ### System Integration Details  
+        [Graph relationships and technical implementation notes]
+        
+        IMPORTANT: Use simple language for the staff section. Save technical terms for the management section.
+        - Replace "customer due diligence" → "customer checks"
+        - Replace "beneficial owners" → "the real people who own the company"
+        - Replace "enhanced due diligence" → "extra checks for high-risk customers"
+        - Include specific approval levels, thresholds, and procedures from the database content
+        - Reference actual systems mentioned in documents (Onfido, World-Check, etc.)
+        
         CRITICAL: Return structured JSON with the following exact format:
-        - primary_answer: Comprehensive text response that EXPLICITLY explains what information comes from direct document matches vs relational connections (string)
+        - primary_answer: Staff-friendly response structured as above (string)
         - regulatory_basis: Legal basis like "UK Money Laundering Regulations 2017" (string)
         - confidence_score: 0.0 to 1.0 (number)
-        - elasticsearch_summary: What the DIRECT Elasticsearch document matches tell us - be specific about these being exact matches (string)
-        - graph_relationships_summary: What additional insights come from RELATIONAL graph connections - explain these are conceptually related (string)
-        - key_requirements: Array of requirement strings (each as separate string in array)
-        - practical_steps: Array of implementation step strings (each as separate string in array)  
-        - applicable_thresholds: Object with key-value pairs like {{"enhanced_due_diligence": "£10,000"}}
-        - most_relevant_sources: Array of document title strings (each title as separate string)
-        - supporting_policies: Array of policy name strings (each as separate string)
-        
-        IMPORTANT INSTRUCTIONS:
-        1. In your primary_answer, explicitly mention what comes from "direct document matches" vs "relational knowledge connections"
-        2. Use phrases like "According to direct document matches..." and "Through relational analysis, we also discover..."
-        3. For elasticsearch_summary: EXPLAIN WHY each document was returned (use the "why_returned" field)
-        4. For graph_relationships_summary: EXPLAIN WHY each relationship was discovered (use the "why_returned" field)
-        5. Be specific about match reasons - explain that direct matches contain the actual query terms, while relational matches are conceptually connected
-        6. For arrays, provide actual arrays, not bullet-pointed text
-        
-        CRITICAL: Always explain WHY each result was returned:
-        - Direct matches: "This document was returned because it contains your search terms..."
-        - Relational matches: "This connection was discovered because it relates to your query through..."
-        
-        Make it clear to the user what information is directly sourced vs what is discovered through relationships.
+        - elasticsearch_summary: Technical details about direct matches for management (string)
+        - graph_relationships_summary: Technical details about relationships for management (string)
+        - key_requirements: Array of practical requirements in simple language (each as separate string)
+        - practical_steps: Array of actionable steps staff can follow (each as separate string)
+        - applicable_thresholds: Object with specific thresholds from database (e.g. {{"standard_risk_limit": "£50,000", "enhanced_risk_limit": "£250,000"}})
+        - most_relevant_sources: Array of document titles (each as separate string)
+        - supporting_policies: Array of internal policies mentioned (each as separate string)
         """
         
         try:

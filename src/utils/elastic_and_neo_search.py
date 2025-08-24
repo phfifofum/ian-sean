@@ -16,11 +16,12 @@ class ElasticAndNeoSearch:
     Provides consistent search functionality for agents, UI, and direct API usage
     """
     
-    def __init__(self, content_storage=None, intelligence_service=None, graph_service=None):
+    def __init__(self, content_storage=None, intelligence_service=None, graph_service=None, elasticsearch_index=None):
         # Legacy compatibility - we don't actually use content_storage anymore
         self.intelligence_service = intelligence_service
         self.graph_service = graph_service
-        logger.info("Unified Search Utility initialized - using dedicated search utilities")
+        self.elasticsearch_index = elasticsearch_index  # Allow custom index specification
+        logger.info(f"Unified Search Utility initialized - using dedicated search utilities with index: {elasticsearch_index or 'default'}")
     
     async def db_search(
         self, 
@@ -104,7 +105,15 @@ class ElasticAndNeoSearch:
             
             # Step 3: Search Elasticsearch using dedicated utility
             logger.info(f"DEBUG: ElasticAndNeoSearch calling ES with params: {search_params}")
-            es_search = ElasticsearchSearch()
+            # Use custom index if specified, otherwise default to ElasticsearchSearch default
+            if self.elasticsearch_index:
+                es_search = ElasticsearchSearch()
+                es_search.index_name = self.elasticsearch_index  # Override the default index
+                logger.info(f"🔍 Using custom Elasticsearch index: {self.elasticsearch_index}")
+            else:
+                es_search = ElasticsearchSearch()
+                logger.info(f"🔍 Using default Elasticsearch index: {es_search.index_name}")
+            
             try:
                 local_articles = await es_search.search_articles(search_params)
                 logger.info(f"🔍 Elasticsearch found {len(local_articles)} articles")
@@ -527,9 +536,9 @@ class ElasticAndNeoSearch:
         return " ".join(summary_parts)
 
 # Convenience function for quick database searches
-async def db_search(content_storage, intelligence_service, query: str, search_type: str = "comprehensive", graph_service=None, **kwargs) -> Dict[str, Any]:
+async def db_search(content_storage, intelligence_service, query: str, search_type: str = "comprehensive", graph_service=None, elasticsearch_index=None, **kwargs) -> Dict[str, Any]:
     """
     Convenience function for dual-tier database searches
     """
-    search_util = ElasticAndNeoSearch(content_storage, intelligence_service, graph_service)
+    search_util = ElasticAndNeoSearch(content_storage, intelligence_service, graph_service, elasticsearch_index=elasticsearch_index)
     return await search_util.db_search(query, search_type, graph_service=graph_service, **kwargs)

@@ -55,7 +55,12 @@ class ComprehensiveNewsAgent:
             # Use centralized search utility for enhanced search
             from utils.elastic_and_neo_search import ElasticAndNeoSearch
             
-            search_util = ElasticAndNeoSearch(self.content_storage, self.intelligence_service, self.graph_service)
+            search_util = ElasticAndNeoSearch(
+                self.content_storage, 
+                self.intelligence_service, 
+                self.graph_service,
+                elasticsearch_index="bullion_articles"  # Explicitly specify bullion articles index
+            )
             search_result = await search_util.db_search(
                 query=query,
                 agent_type="comprehensive",

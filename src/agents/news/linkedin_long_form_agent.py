@@ -36,7 +36,12 @@ class LinkedInLongFormAgent:
             # Use centralized search utility
             from utils.elastic_and_neo_search import ElasticAndNeoSearch
             
-            search_util = ElasticAndNeoSearch(content_storage, self.intelligence_service, graph_service=None)  # LinkedIn agents don't need graph for now
+            search_util = ElasticAndNeoSearch(
+                content_storage, 
+                self.intelligence_service, 
+                graph_service=None,  # LinkedIn agents don't need graph for now
+                elasticsearch_index="bullion_articles"  # Explicitly specify bullion articles index
+            )
             search_result = await search_util.db_search(
                 query=query,
                 agent_type="linkedin_long",
