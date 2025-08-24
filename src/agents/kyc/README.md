@@ -56,6 +56,8 @@ The KYC Agent System implements a hierarchical multi-agent architecture with int
 
 ### 🚀 Master Supervisor Agent
 - **Intelligent Request Routing**: Classifies and routes requests to appropriate sub-supervisors
+- **Dynamic Todo Management**: LLM-powered task planning and progress tracking (Claude Code-style)
+- **Sequential Orchestration**: Maintains control until original inquiry is fully addressed
 - **Query Processing**: Handles staff compliance/policy/legal questions 
 - **Report Generation**: Coordinates customer KYC reports
 - **Cross-functional Workflows**: Manages complex cases spanning multiple domains
@@ -178,6 +180,149 @@ RETURN pep, edd, procedure, hitl
 - Precedent cases and resolution strategies
 
 This graph-enhanced approach transforms simple document searches into comprehensive compliance guidance that understands the interconnected nature of KYC regulations and requirements.
+
+### 📋 Dynamic Todo Management System
+
+The Master Supervisor implements a Claude Code-style todo management system for complex inquiries requiring multi-stage processing:
+
+#### Todo Tool Node Integration
+```python
+class KYCTodoItem(BaseModel):
+    """Individual todo item for KYC workflow tracking"""
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    content: str = Field(description="Clear, actionable task description")
+    active_form: str = Field(description="Present continuous form for in-progress display")
+    status: Literal["pending", "in_progress", "completed"] = "pending"
+    priority: Literal["low", "medium", "high", "critical"] = "medium"
+    assigned_supervisor: Optional[str] = None
+    created_timestamp: datetime = Field(default_factory=datetime.now)
+    completed_timestamp: Optional[datetime] = None
+    dependencies: List[str] = Field(default_factory=list)
+    findings: List[str] = Field(default_factory=list)
+
+class KYCTodoManagement(BaseModel):
+    """Master Supervisor todo list management"""
+    original_inquiry: str
+    inquiry_complexity: Literal["simple", "moderate", "complex", "critical"]
+    todos: List[KYCTodoItem] = Field(default_factory=list)
+    completion_criteria: List[str] = Field(default_factory=list)
+    inquiry_status: Literal["planning", "executing", "reviewing", "completed"] = "planning"
+    overall_progress_percentage: float = 0.0
+```
+
+#### Dynamic Todo Orchestration Flow
+```
+📥 Complex Inquiry Received
+         ↓
+🧠 Master Supervisor LLM Analysis:
+   • Break down inquiry into actionable tasks
+   • Identify required sub-supervisors
+   • Establish completion criteria
+   • Create initial todo list
+         ↓
+📋 Initial Todo List Created:
+   ✅ pending - Gather customer profile data
+   ✅ pending - Route to Monitoring for pattern analysis
+   ✅ pending - Route to Investigation for evidence collection
+   ✅ pending - Determine EDD requirements
+   ✅ pending - Generate compliance report
+         ↓
+🔄 Sequential Execution:
+   ✅ completed - Gather customer profile data
+   🔄 in_progress - Route to Monitoring for pattern analysis
+   ✅ pending - Route to Investigation for evidence collection
+         ↓
+🔍 Sub-Supervisor Reports Back:
+   "Suspicious patterns detected, network analysis required"
+         ↓
+🧠 Master Supervisor Updates Todos:
+   ✅ completed - Route to Monitoring for pattern analysis
+   + ✅ pending - [NEW] Network analysis of related entities
+   + ✅ pending - [NEW] Cross-reference with sanctions database
+   🔄 in_progress - Route to Investigation for evidence collection
+         ↓
+♻️  Continue until all todos completed and inquiry fully addressed
+```
+
+#### Todo Management Examples
+
+**Simple Compliance Query**:
+```python
+# "What are AML requirements for £15k gold purchases?"
+todos = [
+    KYCTodoItem(
+        content="Search regulatory knowledge base for transaction limits",
+        active_form="Searching regulatory knowledge base",
+        assigned_supervisor="communication_supervisor"
+    ),
+    KYCTodoItem(
+        content="Generate formatted compliance response",
+        active_form="Generating compliance response", 
+        dependencies=["search_task_id"]
+    )
+]
+```
+
+**Complex Investigation**:
+```python
+# "Investigate PEP customer with suspicious transaction patterns"
+todos = [
+    KYCTodoItem(
+        content="Gather complete customer profile and transaction history",
+        active_form="Gathering customer data",
+        priority="high"
+    ),
+    KYCTodoItem(
+        content="Analyze transaction patterns for velocity and structuring",
+        active_form="Analyzing transaction patterns",
+        assigned_supervisor="monitoring_supervisor"
+    ),
+    KYCTodoItem(
+        content="Conduct network analysis for related entities",
+        active_form="Conducting network analysis",
+        assigned_supervisor="investigation_supervisor"
+    ),
+    KYCTodoItem(
+        content="Determine EDD requirements and triggers",
+        active_form="Assessing EDD requirements"
+    ),
+    KYCTodoItem(
+        content="Evaluate SAR filing requirements",
+        active_form="Evaluating SAR requirements",
+        dependencies=["pattern_analysis_id", "network_analysis_id"]
+    ),
+    KYCTodoItem(
+        content="Generate comprehensive investigation report",
+        active_form="Generating investigation report",
+        dependencies=["all_analysis_complete"]
+    )
+]
+```
+
+#### Completion Criteria Intelligence
+The Master Supervisor uses LLM reasoning to determine when the original inquiry is fully addressed:
+
+```python
+def evaluate_inquiry_completion(state: KYCAgentState) -> bool:
+    """LLM-powered completion assessment"""
+    
+    completion_analysis = llm_with_structured_output.invoke({
+        "original_inquiry": state["original_inquiry"],
+        "completed_todos": [t for t in state["todos"] if t.status == "completed"],
+        "findings_collected": state["investigation_findings"],
+        "compliance_requirements": state["compliance_flags"],
+        "risk_assessment": state["risk_level"]
+    })
+    
+    return completion_analysis.inquiry_fully_addressed
+```
+
+#### Benefits of Todo System:
+- **Transparency**: Users see Master Supervisor's planning and progress
+- **Adaptability**: Todo list evolves as sub-supervisors provide new information
+- **Persistence**: Maintains context across multiple handoffs and sessions
+- **Completion Control**: Master Supervisor determines when inquiry is satisfied
+- **Audit Trail**: Complete record of task progression and decision points
 
 ### 🔬 LangChain Open Deep Research Integration
 
@@ -491,6 +636,7 @@ See the main project test suite for KYC agent testing patterns.
 - **LangGraph**: Agent workflow orchestration
 - **LangChain Open Deep Research**: Multi-source comprehensive investigation
 - **Claude Sonnet 4**: LLM intelligence and reasoning
+- **Todo Management System**: Claude Code-style dynamic task tracking
 - **Pydantic**: Type-safe data models
 - **AsyncIO**: Concurrent agent processing
 - **FastAPI**: Integration with main application
@@ -519,19 +665,20 @@ The KYC system integrates with the main application configuration:
                   ▼                   ▼                   ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │                        MASTER SUPERVISOR AGENT                             │
-│                         🧠 ReAct Intelligence                              │
+│                    🧠 ReAct Intelligence + 📋 Todo Management              │
 │                                                                             │
 │  🤔 THINK: Analyze request type, risk indicators, context                   │
-│  ⚡ ACT: Route to appropriate sub-supervisor                               │
-│  👀 OBSERVE: Monitor workflow progress and escalations                     │
+│  📋 PLAN: Create dynamic todo list for complex inquiries                   │
+│  ⚡ ACT: Route to appropriate sub-supervisor sequentially                  │
+│  👀 OBSERVE: Collect results, update todos, assess completion              │
+│  ✅ CONTROL: Determine when original inquiry is fully addressed            │
 │                                                                             │
-│  Decision Matrix:                                                           │
-│  • User Query + Customer ID → Communication (Report Generation)            │
-│  • User Query Only → Communication (Knowledge Search)                      │
-│  • Onboarding + High Risk → Enhanced Onboarding + HITL                    │
-│  • Transaction > £10k → Enhanced Monitoring                               │
-│  • Investigation Request → Investigation Supervisor                         │
-│  • Annual Review → Onboarding (Reuse Logic)                               │
+│  Todo-Driven Decision Matrix:                                               │
+│  • Simple Query → Direct routing + basic todo tracking                     │
+│  • Complex Investigation → Multi-stage todo orchestration                  │
+│  • Sub-supervisor completion → Todo updates + completion assessment        │
+│  • New findings discovered → Dynamic todo list expansion                   │
+│  • All todos complete → Final inquiry resolution                           │
 └─────────────────┬───────────────────┬───────────────────┬───────────────────┘
                   │                   │                   │
                   ▼                   ▼                   ▼
