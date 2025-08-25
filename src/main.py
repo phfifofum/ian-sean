@@ -49,6 +49,16 @@ sys.path.insert(0, str(script_dir))
 
 logger = logging.getLogger(__name__)
 
+def safe_get(dictionary, key, default_value):
+    """Safely get a value from a dictionary with a default fallback"""
+    try:
+        if isinstance(dictionary, dict):
+            return dictionary.get(key, default_value)
+        else:
+            return default_value
+    except (AttributeError, TypeError):
+        return default_value
+
 def add_workflow_log(message, level="info", customer_id=None):
     """Add a log entry to the workflow logs"""
     with logs_lock:
@@ -952,6 +962,11 @@ async def run_kyc_agent(request: KYCRequest):
         logger.info(f"Final result: {final_result}")
         logger.info(f"Workflow status: {workflow_status}")
         logger.info(f"Assigned supervisor: {assigned_supervisor}")
+        
+        # Initialize search result references for system performance tracking
+        search_results = safe_get(result, "search_results", {})
+        elasticsearch_refs = search_results.get("articles", [])
+        neo4j_refs = search_results.get("graph_results", [])
         
         response_data = {
             "success": True,

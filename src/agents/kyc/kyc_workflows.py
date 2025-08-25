@@ -10,7 +10,7 @@ A clean master supervisor that routes to 3 subgraphs:
 Uses LLM-driven routing with tool nodes, same structure as onboarding supervisor.
 """
 
-from typing import Dict, List, Any, Optional, TypedDict, Annotated
+from typing import Dict, List, Any, Optional, TypedDict, Annotated, Literal
 from datetime import datetime
 import logging
 from enum import Enum
@@ -59,6 +59,13 @@ class KYCMasterState(TypedDict):
     sumsub_verification: Optional[Dict[str, Any]]  # From onboarding state  
     risk_evaluation: Optional[Dict[str, Any]]  # From onboarding state
     
+    # COMMUNICATION SUPERVISOR RESULTS
+    query_response: Optional[str]  # From communication supervisor
+    search_results: Optional[Dict[str, Any]]  # From communication supervisor
+    search_references: Optional[List[Dict[str, Any]]]  # From communication supervisor
+    query_type: Optional[str]  # From communication supervisor
+    confidence_score: Optional[float]  # From communication supervisor
+    
     # Master completion
     final_result: Optional[Dict[str, Any]]
     error_details: Optional[str]
@@ -67,27 +74,55 @@ class KYCMasterState(TypedDict):
 
 @tool
 def handoff_to_subgraph(
-    subgraph_name: str,
+    subgraph_name: Literal["communication_supervisor", "onboarding_supervisor", "monitoring_supervisor", "investigation_supervisor", "END"],
     task_description: str,
     reasoning: str,
     tool_call_id: Annotated[str, InjectedToolCallId],
     priority: str = "medium"
 ) -> Command[str]:
-    """Route request to appropriate KYC subgraph based on LLM analysis"""
-    return Command(
-        goto=subgraph_name,
-        update={
-            "assigned_supervisor": subgraph_name,
-            "workflow_status": "processing",
-            "priority": priority,
-            "messages": [
-                ToolMessage(
-                    content=f"Routing to {subgraph_name}: {task_description}. Reasoning: {reasoning}",
-                    tool_call_id=tool_call_id
-                )
-            ]
-        }
-    )
+    """Route KYC request to specialized supervisor subgraph or end workflow.
+    
+    Available options:
+    - communication_supervisor: STAFF QUERIES, policy questions, compliance guidance, general knowledge requests, "query" request_type
+    - onboarding_supervisor: NEW CUSTOMER ONBOARDING with actual customer data and documents
+    - monitoring_supervisor: Transaction monitoring, suspicious activity detection
+    - investigation_supervisor: Formal compliance investigations, SAR preparation
+    - END: Use when workflow is complete and results are ready to return
+    
+    CRITICAL ROUTING RULES:
+    - If request_type="query" OR no customer_data provided OR asking about policies/procedures → use communication_supervisor
+    - If workflow is complete with final results available → use END
+    """
+    if subgraph_name == "END":
+        # End the workflow
+        return Command(
+            goto="__end__",
+            update={
+                "workflow_status": "completed",
+                "messages": [
+                    ToolMessage(
+                        content=f"Workflow completed: {task_description}. Reasoning: {reasoning}",
+                        tool_call_id=tool_call_id
+                    )
+                ]
+            }
+        )
+    else:
+        # Route to subgraph
+        return Command(
+            goto=subgraph_name,
+            update={
+                "assigned_supervisor": subgraph_name,
+                "workflow_status": "processing",
+                "priority": priority,
+                "messages": [
+                    ToolMessage(
+                        content=f"Routing to {subgraph_name}: {task_description}. Reasoning: {reasoning}",
+                        tool_call_id=tool_call_id
+                    )
+                ]
+            }
+        )
 
 # ==================== NODES ====================
 
@@ -103,60 +138,8 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     user_query = state.get("user_query")
     current_status = state.get("workflow_status", "pending")
     
-    # Check if we're returning from a subgraph with results
-    if current_status == "processing" and state.get("assigned_supervisor"):
-        assigned_supervisor = state.get("assigned_supervisor")
-        logger.info(f"🔄 Master supervisor: Checking completion from {assigned_supervisor}")
-        
-        # Check onboarding completion
-        if assigned_supervisor == "onboarding_supervisor":
-            assessment_result = state.get("assessment_result")
-            sumsub_verification = state.get("sumsub_verification") 
-            risk_evaluation = state.get("risk_evaluation")
-            
-            if assessment_result and sumsub_verification and risk_evaluation:
-                logger.info("✅ Onboarding workflow completed successfully")
-                
-                # Create final result from onboarding components
-                final_result = {
-                    "supervisor": "onboarding_supervisor",
-                    "status": "completed",
-                    "summary": f"Customer onboarding completed - Risk Level: {risk_evaluation.get('risk_level', 'Unknown')}",
-                    "components": {
-                        "document_collection": assessment_result,
-                        "kyc_verification": sumsub_verification,
-                        "risk_assessment": risk_evaluation
-                    },
-                    "recommendation": risk_evaluation.get("recommendation", "Manual review required")
-                }
-                
-                return {
-                    "workflow_status": "completed",
-                    "final_result": final_result,
-                    "messages": [HumanMessage(content=f"KYC onboarding completed: {final_result['summary']}")]
-                }
-            else:
-                logger.info("🔄 Onboarding still in progress, continuing workflow")
-                return {
-                    "messages": [HumanMessage(content="Onboarding workflow continuing...")]
-                }
-        
-        # Check other subgraph completions (monitoring, investigation)
-        elif state.get("final_result"):
-            logger.info(f"✅ {assigned_supervisor} completed successfully")
-            return {
-                "workflow_status": "completed",
-                "messages": [HumanMessage(content=f"KYC workflow completed: {state.get('final_result', {}).get('summary', 'No summary')}")]
-            }
     
-    # If we already have a completed final result, return it
-    if current_status == "completed" and state.get("final_result"):
-        logger.info("✅ Master supervisor: Workflow already completed, returning results")
-        return {
-            "messages": [HumanMessage(content=f"KYC workflow completed successfully: {state.get('final_result', {}).get('summary', 'No summary')}")]
-        }
-    
-    # Create LLM for supervisor decisions
+    # Create LLM for supervisor routing decisions
     llm = get_supervisor_llm(tools=[handoff_to_subgraph])
     
     # Build context for routing decision
@@ -171,6 +154,9 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     risk_context = "; ".join(risk_indicators) if risk_indicators else "No specific risk indicators"
     
     # Create routing context
+    final_result = state.get("final_result")
+    query_response = state.get("query_response")
+    
     context = f"""
     Request Details:
     - Type: {request_type}
@@ -183,22 +169,41 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     - Name: {customer_data.get('first_name', '')} {customer_data.get('last_name', '')}
     - Email: {customer_data.get('email', '')}
     - Country: {customer_data.get('country', '')}
+    
+    Completion Status:
+    - Final Result Available: {'Yes' if final_result else 'No'}
+    - Query Response Available: {'Yes' if query_response else 'No'}
+    - Final Result: {str(final_result)[:200] + '...' if final_result and len(str(final_result)) > 200 else str(final_result) if final_result else 'None'}
     """
     
     # Create routing prompt
-    system_msg = """You are the KYC Master Supervisor. Route requests to the appropriate specialized subgraph.
+    system_msg = """You are the KYC Master Supervisor. Route requests to specialized subgraphs or end completed workflows.
 
-Available Subgraphs:
-- onboarding_supervisor: Handles customer onboarding, document collection, identity verification, compliance decisions
-- monitoring_supervisor: Handles transaction monitoring, suspicious activity detection, pattern analysis  
-- investigation_supervisor: Handles formal investigations, evidence gathering, SAR preparation, complex cases
+CRITICAL ROUTING RULES - FOLLOW EXACTLY:
+1. IF workflow_status="completed" AND final_result exists → use END (workflow is finished)
+2. IF request_type="query" → use communication_supervisor (staff knowledge query)
+3. IF no customer_data provided → use communication_supervisor (general inquiry)
+4. IF asking about policies/procedures/requirements → use communication_supervisor (knowledge request)
 
-Routing Guidelines:
-1. onboarding_supervisor: New customers, account setup, document verification, KYC compliance
-2. monitoring_supervisor: Existing customers with transaction alerts, suspicious patterns, ongoing monitoring
-3. investigation_supervisor: Serious compliance concerns, regulatory investigations, complex cases requiring deep analysis
+Available Options:
+- communication_supervisor: Staff queries, policy questions, compliance guidance, general knowledge, "query" requests
+- onboarding_supervisor: NEW CUSTOMER ONBOARDING ONLY with actual customer data and documents
+- monitoring_supervisor: Transaction monitoring for existing customers  
+- investigation_supervisor: Formal compliance investigations
+- END: Use when workflow is complete with final results ready
 
-Analyze the request and use handoff_to_subgraph tool to route to the most appropriate specialist."""
+COMPLETION DETECTION:
+- Check "Completion Status" section in context
+- IF "Final Result Available: Yes" OR "Query Response Available: Yes" AND workflow_status="completed" → use END
+- IMPORTANT: Look for completed results in the context - when you see results available, the workflow is done
+
+EXAMPLES:
+- workflow_status="completed" + final_result exists → END
+- "What are customer due diligence requirements?" → communication_supervisor
+- "Process customer John Smith's onboarding" + customer_data → onboarding_supervisor
+- request_type="query" + any question → communication_supervisor
+
+Use handoff_to_subgraph tool with the correct option."""
 
     human_msg = f"""Analyze this KYC request and route to the appropriate subgraph:
 
@@ -235,15 +240,19 @@ Which specialized supervisor should handle this request? Use the handoff_to_subg
     except Exception as e:
         logger.error(f"❌ Master supervisor routing failed: {e}")
         
-        # Fallback routing logic
-        if request_type == "onboarding":
+        # Explicit routing logic - deterministic for key request types
+        if request_type == "query":
+            # ALWAYS route "query" requests to communication supervisor (staff queries)
+            fallback_subgraph = "communication_supervisor"
+        elif request_type == "onboarding":
             fallback_subgraph = "onboarding_supervisor"
         elif request_type == "monitoring":
             fallback_subgraph = "monitoring_supervisor"
         elif request_type == "investigation":
             fallback_subgraph = "investigation_supervisor"
         else:
-            fallback_subgraph = "onboarding_supervisor"  # Default fallback
+            # Default fallback: use communication supervisor for unknown request types
+            fallback_subgraph = "communication_supervisor"
         
         logger.info(f"🔄 Fallback routing to: {fallback_subgraph}")
         return {
@@ -306,8 +315,13 @@ def create_kyc_master_workflow():
     
     # Add subgraph nodes
     from .kyc_onboarding_supervisor import SimpleOnboardingSupervisor
+    from .kyc_communication_supervisor import CommunicationSupervisor
+    
     onboarding_subgraph = SimpleOnboardingSupervisor.create_compiled_subgraph()
+    communication_subgraph = CommunicationSupervisor.create_compiled_subgraph()
+    
     workflow.add_node("onboarding_supervisor", onboarding_subgraph)
+    workflow.add_node("communication_supervisor", communication_subgraph)
     workflow.add_node("monitoring_supervisor", monitoring_supervisor_placeholder)
     workflow.add_node("investigation_supervisor", investigation_supervisor_placeholder)
     
@@ -324,8 +338,10 @@ def create_kyc_master_workflow():
     # Supervisor tools route back to master supervisor (for completion check)
     workflow.add_edge("supervisor_tools", "master_supervisor")
     
-    # Subgraphs return to master supervisor for completion
+    # NOTE: No hardcoded edges TO subgraphs - Command pattern handles dynamic routing
+    # Return paths FROM subgraphs back to master supervisor for completion processing
     workflow.add_edge("onboarding_supervisor", "master_supervisor")
+    workflow.add_edge("communication_supervisor", "master_supervisor")
     workflow.add_edge("monitoring_supervisor", "master_supervisor")
     workflow.add_edge("investigation_supervisor", "master_supervisor")
     
@@ -356,6 +372,13 @@ def create_kyc_request(
         assessment_result=None,
         sumsub_verification=None,
         risk_evaluation=None,
+        # Communication supervisor fields
+        query_response=None,
+        search_results=None,
+        search_references=None,
+        query_type=None,
+        confidence_score=None,
+        # Master completion
         final_result=None,
         error_details=None
     )

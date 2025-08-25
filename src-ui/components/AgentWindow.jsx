@@ -267,7 +267,9 @@ const AgentWindow = () => {
           query: query.trim()
         };
         
+        console.log('🔵 KYC REQUEST SENDING:', kycRequest);
         response = await axios.post('/api/agents/kyc', kycRequest);
+        console.log('🟢 KYC RESPONSE RECEIVED:', response.data);
       } else {
         // Handle regular news agents
         response = await axios.post('/api/agents/run', null, {
@@ -281,18 +283,30 @@ const AgentWindow = () => {
       }
 
       if (response.data.success || agentType === 'kyc') {
+        console.log('🟡 SETTING REPORT:', response.data);
         setReport(response.data);
         
         // Capture workflow results for KYC agents
         if (agentType === 'kyc' && response.data.workflow_results) {
+          console.log('🔵 KYC WORKFLOW RESULTS FOUND:', response.data.workflow_results);
           addWorkflowResult(response.data);
           
-          // Parse KYC results for the summary box
-          console.log('KYC Response Data:', response.data);
-          console.log('Workflow Results:', response.data.workflow_results);
-          const finalResult = response.data.workflow_results.final_result;
-          console.log('Final Result:', finalResult);
-          if (finalResult && finalResult.components) {
+          // Parse KYC results for the summary box - only for onboarding workflows
+          if (kycTriggerType === 'onboarding') {
+            console.log('🟠 ONBOARDING WORKFLOW - Processing KYC results');
+            console.log('KYC Response Data:', response.data);
+            console.log('Workflow Results:', response.data.workflow_results);
+            const finalResult = response.data.workflow_results.final_result;
+            console.log('Final Result:', finalResult);
+          } else {
+            console.log('🟣 QUERY WORKFLOW - kycTriggerType:', kycTriggerType);
+            console.log('🟣 Query workflow results processing - assigned_supervisor:', response.data.workflow_results.assigned_supervisor);
+          }
+          
+          // Only process finalResult for onboarding workflows
+          if (kycTriggerType === 'onboarding') {
+            const finalResult = response.data.workflow_results.final_result;
+            if (finalResult && finalResult.components) {
             const kycResultsData = {
               status: finalResult.summary || 'No status available',
               recommendation: finalResult.recommendation || 'No recommendation',
@@ -322,13 +336,15 @@ const AgentWindow = () => {
             };
             console.log('Setting KYC Results:', kycResultsData);
             setKycResults(kycResultsData);
+            }
           }
         }
       } else {
         setError(response.data.result?.error || response.data.error || 'Failed to generate report');
       }
     } catch (error) {
-      console.error('Agent execution error:', error);
+      console.error('🔴 AGENT EXECUTION ERROR:', error);
+      console.error('🔴 Error response:', error.response?.data);
       setError(`Failed to generate report: ${error.message}`);
     } finally {
       setIsLoading(false);
@@ -808,8 +824,8 @@ const AgentWindow = () => {
 
           </div>
         </div>
-      ) : agentType !== 'kyc' ? (
-        /* Normal Prompt/Search Interface - Hidden for KYC agents */
+      ) : (agentType !== 'kyc' || (agentType === 'kyc' && kycTriggerType !== 'onboarding')) ? (
+        /* Normal Prompt/Search Interface - Show for non-KYC agents OR KYC staff queries */
         <>
           {/* Row 4: Example Prompts Above Input Box */}
           <div className="example-prompts-section">
@@ -912,8 +928,8 @@ const AgentWindow = () => {
                 </select>
               </div>
             )}
-            {/* Only show Run Agent button for non-KYC agents since KYC workflows are triggered automatically */}
-            {agentType !== 'kyc' && (
+            {/* Show Run Agent button for non-KYC agents OR KYC staff queries (not onboarding workflows) */}
+            {(agentType !== 'kyc' || (agentType === 'kyc' && kycTriggerType !== 'onboarding')) && (
               <button 
                 className={`news-generate-btn ${(isLoading || !query.trim()) ? 'disabled' : ''}`}
                 onClick={generateReport} 
@@ -4470,8 +4486,8 @@ const AgentWindow = () => {
         </div>
       )}
 
-      {/* KYC Results Summary - Between report and graph outputs */}
-      {kycResults && (
+      {/* KYC Results Summary - Only for onboarding workflows */}
+      {kycResults && kycTriggerType === 'onboarding' && (
         <div className="kyc-results-container" style={{marginTop: '30px', marginBottom: '20px'}}>
           <div className="kyc-results-header" style={{
             padding: '12px',
@@ -4554,7 +4570,8 @@ const AgentWindow = () => {
         </div>
       )}
 
-      {/* Graph Outputs - Bottom Position */}
+      {/* Graph Outputs - Only for onboarding workflows */}
+      {kycTriggerType === 'onboarding' && (
       <div className="workflow-logs" style={{marginTop: '30px', marginBottom: '20px'}}>
           <div className="logs-header" style={{
             padding: '12px',
@@ -4613,6 +4630,7 @@ const AgentWindow = () => {
             )}
           </div>
         </div>
+      )}
 
       {/* Customer Registration Modal */}
       <CustomerRegistrationModal
