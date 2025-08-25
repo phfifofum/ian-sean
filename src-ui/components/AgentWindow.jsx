@@ -324,35 +324,24 @@ const AgentWindow = () => {
             )}
             
             {agentType === 'kyc' && (
-              <>
-                <div className="option-group">
-                  <label>Trigger Type:</label>
-                  <select 
-                    className="option-select"
-                    value={kycTriggerType}
-                    onChange={(e) => setKycTriggerType(e.target.value)}
-                    disabled={isLoading}
-                  >
-                    <option value="query">Query</option>
-                    <option value="onboarding">Onboarding</option>
-                    <option value="transaction">Transaction</option>
-                    <option value="investigation">Investigation</option>
-                    <option value="annual_review">Annual Review</option>
-                    <option value="alert">Alert</option>
-                    <option value="enhanced_due_diligence">Enhanced Due Diligence</option>
-                    <option value="suspicious_activity_report">Suspicious Activity Report</option>
-                  </select>
-                </div>
-                <div className="option-group">
-                  <button 
-                    className="create-customer-btn"
-                    onClick={() => setShowCustomerModal(true)}
-                    disabled={isLoading}
-                  >
-                    ➕ Create Customer
-                  </button>
-                </div>
-              </>
+              <div className="option-group">
+                <label>Trigger Type:</label>
+                <select 
+                  className="option-select"
+                  value={kycTriggerType}
+                  onChange={(e) => setKycTriggerType(e.target.value)}
+                  disabled={isLoading}
+                >
+                  <option value="query">Query</option>
+                  <option value="onboarding">Onboarding</option>
+                  <option value="transaction">Transaction</option>
+                  <option value="investigation">Investigation</option>
+                  <option value="annual_review">Annual Review</option>
+                  <option value="alert">Alert</option>
+                  <option value="enhanced_due_diligence">Enhanced Due Diligence</option>
+                  <option value="suspicious_activity_report">Suspicious Activity Report</option>
+                </select>
+              </div>
             )}
           </div>
         </div>
@@ -396,104 +385,166 @@ const AgentWindow = () => {
         </div>
       )}
 
-      {/* Row 4: Example Prompts Above Input Box */}
-      <div className="example-prompts-section">
-        <div className="prompts-header-inline">
-          <div className="prompts-title-section">
-            <h4>
-              {dynamicPrompts.length > 0 ? '🎯 Smart Prompts (Based on Latest Articles):' : 'Example Prompts:'}
-            </h4>
-            <button
-              className={`refresh-icon-btn ${isLoadingPrompts ? 'loading' : ''}`}
-              onClick={loadDynamicPrompts}
-              disabled={isLoadingPrompts || isLoading}
-              title={`Refresh prompts based on latest articles${lastPromptUpdate ? ' - Last updated: ' + lastPromptUpdate.toLocaleTimeString() : ''}`}
+      {/* Conditional Content Based on Agent Type and Trigger */}
+      {agentType === 'kyc' && kycTriggerType === 'onboarding' ? (
+        /* KYC Onboarding: Show Customer Creation Form */
+        <div className="kyc-onboarding-section">
+          <div className="onboarding-header">
+            <h4>👤 Create New Customer for KYC Onboarding</h4>
+            <p>Enter customer details to start the KYC onboarding workflow</p>
+          </div>
+          
+          <div className="onboarding-form">
+            <div className="form-row">
+              <div className="form-group">
+                <label>First Name *</label>
+                <input type="text" placeholder="Enter first name" />
+              </div>
+              <div className="form-group">
+                <label>Last Name *</label>
+                <input type="text" placeholder="Enter last name" />
+              </div>
+            </div>
+            
+            <div className="form-row">
+              <div className="form-group">
+                <label>Email Address *</label>
+                <input type="email" placeholder="customer@example.com" />
+              </div>
+              <div className="form-group">
+                <label>Phone Number</label>
+                <input type="tel" placeholder="+44 20 1234 5678" />
+              </div>
+            </div>
+            
+            <div className="form-row">
+              <div className="form-group">
+                <label>Customer Type *</label>
+                <select>
+                  <option value="individual">Individual</option>
+                  <option value="corporate">Corporate</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label>Country *</label>
+                <input type="text" placeholder="Enter country" />
+              </div>
+            </div>
+            
+            <div className="form-actions">
+              <button 
+                className="create-customer-btn-primary"
+                onClick={() => setShowCustomerModal(true)}
+                disabled={isLoading}
+              >
+                📝 Open Full Registration Form
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Normal Prompt/Search Interface */
+        <>
+          {/* Row 4: Example Prompts Above Input Box */}
+          <div className="example-prompts-section">
+            <div className="prompts-header-inline">
+              <div className="prompts-title-section">
+                <h4>
+                  {dynamicPrompts.length > 0 ? '🎯 Smart Prompts (Based on Latest Articles):' : 'Example Prompts:'}
+                </h4>
+                <button
+                  className={`refresh-icon-btn ${isLoadingPrompts ? 'loading' : ''}`}
+                  onClick={loadDynamicPrompts}
+                  disabled={isLoadingPrompts || isLoading}
+                  title={`Refresh prompts based on latest articles${lastPromptUpdate ? ' - Last updated: ' + lastPromptUpdate.toLocaleTimeString() : ''}`}
+                >
+                  {isLoadingPrompts ? (
+                    <div className="mini-spinner"></div>
+                  ) : (
+                    '🔄'
+                  )}
+                </button>
+              </div>
+              {dynamicPrompts.length > 0 && (
+                <div className="prompt-legend-inline">
+                  <span className="legend-item">
+                    <span className="legend-color category-trending"></span>
+                    Trending
+                  </span>
+                  <span className="legend-item">
+                    <span className="legend-color category-breaking"></span>
+                    Breaking
+                  </span>
+                  <span className="legend-item">
+                    <span className="legend-color category-market_focus"></span>
+                    Market Focus
+                  </span>
+                  <span className="legend-item">
+                    <span className="legend-color category-analysis"></span>
+                    Analysis
+                  </span>
+                </div>
+              )}
+            </div>
+            
+            <div className="prompts-container-inline">
+              {getPrompts().map((prompt, index) => {
+                // Find the dynamic prompt data for enhanced display
+                const dynamicPrompt = dynamicPrompts.find(p => p.prompt === prompt);
+                
+                return (
+                  <button
+                    key={`${prompt}-${index}`}
+                    className={`prompt-btn-inline ${dynamicPrompt ? `category-${dynamicPrompt.category}` : 'fallback'}`}
+                    onClick={() => handleExampleClick(prompt)}
+                    disabled={isLoading || isLoadingPrompts}
+                    title={dynamicPrompt ? 
+                      `Category: ${dynamicPrompt.category} | Source: ${dynamicPrompt.source_channel} | ${dynamicPrompt.article_count} articles` : 
+                      'Fallback prompt'
+                    }
+                  >
+                    <span className="prompt-text">{prompt}</span>
+                    {dynamicPrompt && (
+                      <span className="prompt-metadata">
+                        <span className="category-tag">{dynamicPrompt.category}</span>
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Row 5: Search Input */}
+          <div className="news-input-container">
+            <input
+              type="text"
+              className="news-input"
+              placeholder={agentType === 'kyc' ? 
+                "Enter compliance query (e.g. 'AML requirements for gold purchases', 'customer due diligence', 'suspicious activity reporting')..." :
+                "Enter news query (e.g. 'gold prices', 'Federal Reserve policy', 'Bitcoin trends')..."}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyPress={handleKeyPress}
+              disabled={isLoading}
+            />
+            <button 
+              className={`news-generate-btn ${(isLoading || !query.trim()) ? 'disabled' : ''}`}
+              onClick={generateReport} 
+              disabled={isLoading || !query.trim()}
             >
-              {isLoadingPrompts ? (
-                <div className="mini-spinner"></div>
+              {isLoading ? (
+                <>
+                  <div className="spinner inline-spinner"></div>
+                  Generating...
+                </>
               ) : (
-                '🔄'
+                '🚀 Run Agent'
               )}
             </button>
           </div>
-          {dynamicPrompts.length > 0 && (
-            <div className="prompt-legend-inline">
-              <span className="legend-item">
-                <span className="legend-color category-trending"></span>
-                Trending
-              </span>
-              <span className="legend-item">
-                <span className="legend-color category-breaking"></span>
-                Breaking
-              </span>
-              <span className="legend-item">
-                <span className="legend-color category-market_focus"></span>
-                Market Focus
-              </span>
-              <span className="legend-item">
-                <span className="legend-color category-analysis"></span>
-                Analysis
-              </span>
-            </div>
-          )}
-        </div>
-        
-        <div className="prompts-container-inline">
-          {getPrompts().map((prompt, index) => {
-            // Find the dynamic prompt data for enhanced display
-            const dynamicPrompt = dynamicPrompts.find(p => p.prompt === prompt);
-            
-            return (
-              <button
-                key={`${prompt}-${index}`}
-                className={`prompt-btn-inline ${dynamicPrompt ? `category-${dynamicPrompt.category}` : 'fallback'}`}
-                onClick={() => handleExampleClick(prompt)}
-                disabled={isLoading || isLoadingPrompts}
-                title={dynamicPrompt ? 
-                  `Category: ${dynamicPrompt.category} | Source: ${dynamicPrompt.source_channel} | ${dynamicPrompt.article_count} articles` : 
-                  'Fallback prompt'
-                }
-              >
-                <span className="prompt-text">{prompt}</span>
-                {dynamicPrompt && (
-                  <span className="prompt-metadata">
-                    <span className="category-tag">{dynamicPrompt.category}</span>
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Row 5: Search Input */}
-      <div className="news-input-container">
-        <input
-          type="text"
-          className="news-input"
-          placeholder={agentType === 'kyc' ? 
-            "Enter compliance query (e.g. 'AML requirements for gold purchases', 'customer due diligence', 'suspicious activity reporting')..." :
-            "Enter news query (e.g. 'gold prices', 'Federal Reserve policy', 'Bitcoin trends')..."}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyPress={handleKeyPress}
-          disabled={isLoading}
-        />
-        <button 
-          className={`news-generate-btn ${(isLoading || !query.trim()) ? 'disabled' : ''}`}
-          onClick={generateReport} 
-          disabled={isLoading || !query.trim()}
-        >
-          {isLoading ? (
-            <>
-              <div className="spinner inline-spinner"></div>
-              Generating...
-            </>
-          ) : (
-            '🚀 Run Agent'
-          )}
-        </button>
-      </div>
+        </>
+      )}
 
       {report && (
         <div className="report-container">
@@ -3129,6 +3180,102 @@ const AgentWindow = () => {
         /* Add spacing between prompts and input */
         .news-input-container {
           margin-top: 20px;
+        }
+
+        /* KYC Onboarding Form Styles */
+        .kyc-onboarding-section {
+          margin-bottom: 25px;
+          padding: 20px;
+          background: #f8f9fa;
+          border: 1px solid #e9ecef;
+          border-radius: 8px;
+        }
+
+        .onboarding-header {
+          margin-bottom: 20px;
+          text-align: center;
+        }
+
+        .onboarding-header h4 {
+          margin: 0 0 5px 0;
+          color: #495057;
+          font-size: 18px;
+          font-weight: 600;
+        }
+
+        .onboarding-header p {
+          margin: 0;
+          color: #6c757d;
+          font-size: 14px;
+        }
+
+        .onboarding-form {
+          max-width: 600px;
+          margin: 0 auto;
+        }
+
+        .form-row {
+          display: flex;
+          gap: 15px;
+          margin-bottom: 15px;
+        }
+
+        .form-group {
+          flex: 1;
+        }
+
+        .form-group label {
+          display: block;
+          margin-bottom: 5px;
+          font-weight: 500;
+          color: #495057;
+          font-size: 14px;
+        }
+
+        .form-group input,
+        .form-group select {
+          width: 100%;
+          padding: 8px 12px;
+          border: 1px solid #ced4da;
+          border-radius: 4px;
+          font-size: 14px;
+          background: white;
+          box-sizing: border-box;
+        }
+
+        .form-group input:focus,
+        .form-group select:focus {
+          outline: none;
+          border-color: #667eea;
+          box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.1);
+        }
+
+        .form-actions {
+          text-align: center;
+          margin-top: 20px;
+        }
+
+        .create-customer-btn-primary {
+          padding: 12px 24px;
+          background: #667eea;
+          color: white;
+          border: none;
+          border-radius: 6px;
+          cursor: pointer;
+          font-size: 16px;
+          font-weight: 500;
+          transition: all 0.2s ease;
+        }
+
+        .create-customer-btn-primary:hover:not(:disabled) {
+          background: #5a6fd8;
+          transform: translateY(-1px);
+        }
+
+        .create-customer-btn-primary:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+          transform: none;
         }
       `}</style>
 
