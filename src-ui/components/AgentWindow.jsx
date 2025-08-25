@@ -357,31 +357,6 @@ const AgentWindow = () => {
           </div>
         </div>
         
-        {/* Refresh Prompts Button */}
-        <div className="refresh-prompts-container" style={{marginBottom: '10px', textAlign: 'left'}}>
-          <button
-            className={`refresh-prompts-btn ${isLoadingPrompts ? 'loading' : ''}`}
-            onClick={loadDynamicPrompts}
-            disabled={isLoadingPrompts || isLoading}
-            title="Refresh prompts based on latest articles"
-          >
-            {isLoadingPrompts ? (
-              <>
-                <div className="mini-spinner"></div>
-                Loading...
-              </>
-            ) : (
-              <>
-                🔄 Refresh Prompts
-              </>
-            )}
-          </button>
-          {lastPromptUpdate && (
-            <span className="prompt-update-info" style={{marginLeft: '10px', fontSize: '12px', color: '#666'}}>
-              Last updated: {lastPromptUpdate.toLocaleTimeString()}
-            </span>
-          )}
-        </div>
 
 
         
@@ -405,31 +380,6 @@ const AgentWindow = () => {
           </div>
         )}
         
-        {/* Row 3: Refresh Prompts Button */}
-        <div className="refresh-section">
-          <button
-            className={`refresh-prompts-btn ${isLoadingPrompts ? 'loading' : ''}`}
-            onClick={loadDynamicPrompts}
-            disabled={isLoadingPrompts || isLoading}
-            title="Refresh prompts based on latest articles"
-          >
-            {isLoadingPrompts ? (
-              <>
-                <div className="mini-spinner"></div>
-                Loading...
-              </>
-            ) : (
-              <>
-                🔄 Refresh Prompts
-              </>
-            )}
-          </button>
-          {lastPromptUpdate && (
-            <span className="prompt-update-info">
-              Last updated: {lastPromptUpdate.toLocaleTimeString()}
-            </span>
-          )}
-        </div>
       </div>
 
       {error && (
@@ -447,14 +397,48 @@ const AgentWindow = () => {
       )}
 
       {/* Row 4: Example Prompts Above Input Box */}
-      <div className="example-prompts-carousel">
-        <div className="prompts-header">
-          <h4>
-            {dynamicPrompts.length > 0 ? '🎯 Smart Prompts (Based on Latest Articles):' : 'Example Prompts:'}
-          </h4>
+      <div className="example-prompts-section">
+        <div className="prompts-header-inline">
+          <div className="prompts-title-section">
+            <h4>
+              {dynamicPrompts.length > 0 ? '🎯 Smart Prompts (Based on Latest Articles):' : 'Example Prompts:'}
+            </h4>
+            <button
+              className={`refresh-icon-btn ${isLoadingPrompts ? 'loading' : ''}`}
+              onClick={loadDynamicPrompts}
+              disabled={isLoadingPrompts || isLoading}
+              title={`Refresh prompts based on latest articles${lastPromptUpdate ? ' - Last updated: ' + lastPromptUpdate.toLocaleTimeString() : ''}`}
+            >
+              {isLoadingPrompts ? (
+                <div className="mini-spinner"></div>
+              ) : (
+                '🔄'
+              )}
+            </button>
+          </div>
+          {dynamicPrompts.length > 0 && (
+            <div className="prompt-legend-inline">
+              <span className="legend-item">
+                <span className="legend-color category-trending"></span>
+                Trending
+              </span>
+              <span className="legend-item">
+                <span className="legend-color category-breaking"></span>
+                Breaking
+              </span>
+              <span className="legend-item">
+                <span className="legend-color category-market_focus"></span>
+                Market Focus
+              </span>
+              <span className="legend-item">
+                <span className="legend-color category-analysis"></span>
+                Analysis
+              </span>
+            </div>
+          )}
         </div>
         
-        <div className="prompts-container">
+        <div className="prompts-container-inline">
           {getPrompts().map((prompt, index) => {
             // Find the dynamic prompt data for enhanced display
             const dynamicPrompt = dynamicPrompts.find(p => p.prompt === prompt);
@@ -462,7 +446,7 @@ const AgentWindow = () => {
             return (
               <button
                 key={`${prompt}-${index}`}
-                className={`prompt-btn ${dynamicPrompt ? `category-${dynamicPrompt.category}` : 'fallback'}`}
+                className={`prompt-btn-inline ${dynamicPrompt ? `category-${dynamicPrompt.category}` : 'fallback'}`}
                 onClick={() => handleExampleClick(prompt)}
                 disabled={isLoading || isLoadingPrompts}
                 title={dynamicPrompt ? 
@@ -474,34 +458,12 @@ const AgentWindow = () => {
                 {dynamicPrompt && (
                   <span className="prompt-metadata">
                     <span className="category-tag">{dynamicPrompt.category}</span>
-                    <span className="channel-tag">{dynamicPrompt.source_channel.replace('_', ' ')}</span>
                   </span>
                 )}
               </button>
             );
           })}
         </div>
-        
-        {dynamicPrompts.length > 0 && (
-          <div className="prompt-legend">
-            <span className="legend-item">
-              <span className="legend-color category-trending"></span>
-              Trending
-            </span>
-            <span className="legend-item">
-              <span className="legend-color category-breaking"></span>
-              Breaking
-            </span>
-            <span className="legend-item">
-              <span className="legend-color category-market_focus"></span>
-              Market Focus
-            </span>
-            <span className="legend-item">
-              <span className="legend-color category-analysis"></span>
-              Analysis
-            </span>
-          </div>
-        )}
       </div>
 
       {/* Row 5: Search Input */}
@@ -3019,6 +2981,154 @@ const AgentWindow = () => {
           flex-shrink: 0;
           min-width: 200px;
           max-width: 280px;
+        }
+
+        /* Inline Prompts Layout */
+        .example-prompts-section {
+          margin-bottom: 25px;
+          padding: 15px;
+          background: #f8f9fa;
+          border: 1px solid #e9ecef;
+          border-radius: 8px;
+        }
+
+        .prompts-header-inline {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-bottom: 10px;
+          flex-wrap: wrap;
+        }
+
+        .prompts-header-inline h4 {
+          margin: 0;
+          color: #495057;
+          font-size: 16px;
+          font-weight: 600;
+        }
+
+        .prompt-legend-inline {
+          display: flex;
+          gap: 15px;
+          flex-wrap: wrap;
+        }
+
+        .prompts-title-section {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+
+        .refresh-icon-btn {
+          padding: 4px 6px;
+          background: #28a745;
+          color: white;
+          border: none;
+          border-radius: 4px;
+          cursor: pointer;
+          transition: all 0.2s ease;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 14px;
+          min-width: 26px;
+          height: 26px;
+        }
+
+        .refresh-icon-btn:hover:not(:disabled) {
+          background: #218838;
+          transform: scale(1.1);
+        }
+
+        .refresh-icon-btn:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+
+        .refresh-icon-btn.loading {
+          background: #ffc107;
+          color: #212529;
+        }
+
+        .prompts-container-inline {
+          display: flex;
+          gap: 8px;
+          overflow-x: auto;
+          padding-bottom: 10px;
+          scrollbar-width: thin;
+        }
+
+        .prompts-container-inline::-webkit-scrollbar {
+          height: 6px;
+        }
+
+        .prompts-container-inline::-webkit-scrollbar-track {
+          background: #f1f1f1;
+          border-radius: 3px;
+        }
+
+        .prompts-container-inline::-webkit-scrollbar-thumb {
+          background: #c1c1c1;
+          border-radius: 3px;
+        }
+
+        .prompt-btn-inline {
+          padding: 6px 12px;
+          border: 1px solid #ced4da;
+          background: white;
+          border-radius: 4px;
+          cursor: pointer;
+          transition: all 0.2s ease;
+          font-size: 13px;
+          white-space: nowrap;
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+
+        .prompt-btn-inline:hover:not(:disabled) {
+          border-color: #667eea;
+          background: #f8f9ff;
+        }
+
+        .prompt-btn-inline:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+
+        .prompt-btn-inline .category-tag {
+          font-size: 10px;
+          padding: 2px 6px;
+          border-radius: 3px;
+          background: #e9ecef;
+          color: #495057;
+          font-weight: 500;
+        }
+
+        .prompt-btn-inline.category-trending .category-tag {
+          background: #d4edda;
+          color: #155724;
+        }
+
+        .prompt-btn-inline.category-breaking .category-tag {
+          background: #f8d7da;
+          color: #721c24;
+        }
+
+        .prompt-btn-inline.category-market_focus .category-tag {
+          background: #d1ecf1;
+          color: #0c5460;
+        }
+
+        .prompt-btn-inline.category-analysis .category-tag {
+          background: #e2e3e5;
+          color: #383d41;
+        }
+
+        /* Add spacing between prompts and input */
+        .news-input-container {
+          margin-top: 20px;
         }
       `}</style>
 
