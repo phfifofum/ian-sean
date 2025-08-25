@@ -61,6 +61,39 @@ def add_workflow_log(message, level="info", customer_id=None):
         workflow_logs.append(log_entry)
         logger.info(f"WORKFLOW LOG: {message}")
 
+# Custom log handler to capture all application logs for UI display
+class WorkflowLogHandler(logging.Handler):
+    """Custom log handler that captures all logs for UI display"""
+    
+    def emit(self, record):
+        try:
+            # Skip certain noisy logs
+            if any(skip in record.name for skip in ['uvicorn', 'httpx', 'elastic_transport', 'asyncio']):
+                return
+                
+            # Skip if workflow_logs not initialized yet
+            if not hasattr(self, '_initialized'):
+                return
+            
+            # Format the log message
+            message = record.getMessage()
+            
+            # Add to workflow logs for UI display
+            with logs_lock:
+                log_entry = {
+                    "timestamp": datetime.fromtimestamp(record.created).isoformat(),
+                    "message": message,
+                    "level": record.levelname.lower(),
+                    "logger": record.name
+                }
+                workflow_logs.append(log_entry)
+        except Exception:
+            pass  # Don't let log handler errors break the application
+    
+    def initialize(self):
+        """Mark the handler as initialized"""
+        self._initialized = True
+
 # Global services
 content_storage = None
 intelligence_service = None
@@ -126,9 +159,8 @@ async def handle_kyc_trigger_notification(connection, pid, channel, payload):
         add_workflow_log("🚀 Calling KYC endpoint with trigger data...", "info")
         
         # Call the KYC endpoint directly (same as HTTP call but internal)
+        # NOTE: The workflow will generate its own detailed logs, no need to log completion here
         result = await run_kyc_agent(kyc_request)
-        
-        add_workflow_log(f"✅ KYC workflow completed successfully for {customer_name} ({customer_number})", "info")
         
     except Exception as e:
         add_workflow_log(f"❌ Failed to process KYC trigger notification: {e}", "error")
@@ -158,6 +190,9 @@ class DailyCrawlRequest(BaseModel):
 async def startup_event():
     """Initialize services on startup"""
     global content_storage, intelligence_service, graph_service
+    
+    # TODO: Set up custom log handler after all services are initialized
+    # Temporarily disabled to ensure stable startup
     
     logger.info("=== Bullion Agents MVP Starting ===")
     
@@ -806,147 +841,133 @@ async def run_kyc_agent(request: KYCRequest):
         customer_info = f" for customer {customer_database_id}" if customer_database_id else ""
         logger.info(f"🏛️ Running KYC agent with trigger_type: {request.trigger_type}{customer_info}, query: {request.query[:50]}...")
         
-        # Import KYC system
-        from agents.kyc.kyc_workflows import create_master_supervisor_workflow
-        from agents.kyc.kyc_state_schemas import (
-            KYCAgentState, RequestType, RiskLevel, CustomerProfile,
-            create_kyc_state, add_reasoning_to_state
-        )
+        # Import KYC system - NEW MASTER SUPERVISOR
+        from agents.kyc.kyc_workflows import create_master_supervisor_workflow, create_kyc_request
         
         # Create compiled workflow
         workflow = create_master_supervisor_workflow()
         
+        # Extract customer ID and prepare customer data for new master supervisor
+        customer_id = None
         if request.customer_data:
-            customer_database_id = request.customer_data.get('customer_id')
-            # Create customer profile from database data if this is an onboarding request
-            if request.trigger_type == 'onboarding' and customer_database_id:
-                try:
-                    from agents.kyc.kyc_state_schemas import create_customer_profile_from_db
-                    # Convert customer_data to format expected by create_customer_profile_from_db
-                    db_record = {
-                        'id': customer_database_id,
-                        'customer_number': request.customer_data.get('customer_number'),
-                        'customer_type': request.customer_data.get('customer_type', 'individual'),
-                        'first_name': request.customer_data.get('first_name'),
-                        'last_name': request.customer_data.get('last_name'),
-                        'email': request.customer_data.get('email'),
-                        'country': request.customer_data.get('country'),
-                        'nationality': request.customer_data.get('country'),  # Use country as nationality fallback
-                        'kyc_status': request.customer_data.get('kyc_status', 'pending'),
-                        'is_pep': request.customer_data.get('is_pep', False),
-                        'expected_monthly_volume': request.customer_data.get('expected_monthly_volume'),
-                        'trading_experience': request.customer_data.get('trading_experience'),
-                        'preferred_metals': [],
-                        'risk_factors': [],
-                        'identity_verified': False,
-                        'address_verified': False,
-                        'sanctions_match_found': False,
-                        'created_at': request.customer_data.get('created_at'),
-                        'updated_at': request.customer_data.get('created_at')
-                    }
-                    customer_profile = create_customer_profile_from_db(db_record)
-                    logger.info(f"Created customer profile for onboarding: {customer_profile.get_full_name()}")
-                except Exception as e:
-                    logger.warning(f"Failed to create customer profile from data: {e}")
+            customer_id = request.customer_data.get('customer_number', request.customer_data.get('customer_id'))
         
-        # Create UserQuery object
+        # Create KYC request using new master supervisor function
         import uuid
-        user_query = {
-            "query_id": str(uuid.uuid4()),
-            "user_id": "database_trigger" if request.customer_data else "api_user", 
-            "query_text": request.query,
-            "query_type": "onboarding" if request.trigger_type == "onboarding" else "compliance",
-            "customer_id": customer_database_id,
-            "transaction_id": None,
-            "case_id": None,
-            "processed_query": None,
-            "search_terms": [],
-            "knowledge_domains": [],
-            "response_generated": False,
-            "response_text": None,
-            "source_documents": [],
-            "confidence_score": None
-        }
-        
-        # Create initial state using factory function with customer data
-        initial_state = create_kyc_state(
-            request_type=RequestType(request.trigger_type),
-            user_query=user_query,
-            customer_profile=customer_profile,
-            customer_database_id=customer_database_id
+        kyc_request = create_kyc_request(
+            request_type=request.trigger_type,
+            customer_id=customer_id,
+            user_query=request.query,
+            customer_data=request.customer_data or {}
         )
         
-        # Execute workflow with checkpointer config
-        logger.info("🔄 Executing KYC workflow...")
-        thread_id = str(uuid.uuid4())
-        config = {
-            "configurable": {
-                "thread_id": thread_id,
-                "checkpoint_ns": "kyc_workflow",
-                "checkpoint_id": str(uuid.uuid4())
-            }
-        }
-        result = await workflow.ainvoke(initial_state, config=config)
+        # Execute workflow - NEW MASTER SUPERVISOR
+        logger.info("🔄 Executing KYC master supervisor workflow...")
         
-        # Debug: Check what we got back
-        logger.info(f"Workflow result type: {type(result)}")
-        logger.info(f"Workflow result is dict: {isinstance(result, dict)}")
-        if isinstance(result, dict):
-            logger.info(f"Result keys: {list(result.keys())}")
-            if "reasoning_chain" not in result:
-                logger.error("ERROR: result missing 'reasoning_chain' key")
-        else:
-            logger.error(f"ERROR: result is not a dict: {result}")
+        result = await workflow.ainvoke(kyc_request)
         
-        # Format response with safe access
-        def safe_get(obj, key, default=None):
-            if isinstance(obj, dict):
-                return obj.get(key, default)
-            return getattr(obj, key, default)
-
-        # Extract search references for frontend and deduplicate
-        search_references = safe_get(result, "search_references", [])
+        # Extract and display key workflow information
+        final_result = result.get('final_result', {})
+        workflow_status = result.get('workflow_status', 'unknown')
         
-        # Deduplicate elasticsearch refs by title
-        elasticsearch_refs_raw = [r for r in search_references if r.get("type") == "elasticsearch_direct"]
-        seen_titles = set()
-        elasticsearch_refs = []
-        for ref in elasticsearch_refs_raw:
-            title = ref.get("title", "")
-            if title and title not in seen_titles:
-                seen_titles.add(title)
-                elasticsearch_refs.append(ref)
+        if final_result and isinstance(final_result, dict):
+            add_workflow_log("=== KYC WORKFLOW SUMMARY ===")
+            
+            # Overall status and risk
+            summary = final_result.get('summary', 'No summary available')
+            add_workflow_log(f"📋 Status: {summary}")
+            
+            components = final_result.get('components', {})
+            
+            # Document Collection Details
+            if 'document_collection' in components:
+                doc_info = components['document_collection']
+                add_workflow_log("📄 DOCUMENT COLLECTION:")
+                add_workflow_log(f"   Status: {doc_info.get('collection_status', 'Unknown')}")
+                add_workflow_log(f"   Requested: {', '.join(doc_info.get('requested_documents', []))}")
+                add_workflow_log(f"   Received: {', '.join(doc_info.get('received_documents', []))}")
+                
+                if doc_info.get('email_sent'):
+                    email_details = doc_info.get('email_details', {})
+                    add_workflow_log(f"   ✉️ Email sent to: {email_details.get('to', 'Unknown')}")
+                    add_workflow_log(f"   Subject: {email_details.get('subject', 'Unknown')}")
+            
+            # KYC Verification Details  
+            if 'kyc_verification' in components:
+                kyc_info = components['kyc_verification']
+                add_workflow_log("🔍 KYC VERIFICATION:")
+                add_workflow_log(f"   Status: {kyc_info.get('verification_status', 'Unknown')}")
+                add_workflow_log(f"   Confidence Score: {kyc_info.get('confidence_score', 0)}")
+                add_workflow_log(f"   Risk Score: {kyc_info.get('risk_score', 0)}")
+                
+                doc_checks = kyc_info.get('document_checks', [])
+                if doc_checks:
+                    add_workflow_log("   Document Checks:")
+                    for check in doc_checks:
+                        doc_type = str(check.get('document_type', 'Unknown')).replace('<DocumentType.', '').replace('>', '').split(':')[0]
+                        status = str(check.get('status', 'Unknown')).replace('<VerificationStatus.', '').replace('>', '').split(':')[0]
+                        confidence = check.get('confidence_score', 0)
+                        add_workflow_log(f"     {doc_type}: {status} ({confidence})")
+            
+            # Risk Assessment Details
+            if 'risk_assessment' in components:
+                risk_info = components['risk_assessment']  
+                add_workflow_log("⚠️ RISK ASSESSMENT:")
+                add_workflow_log(f"   Risk Level: {risk_info.get('risk_level', 'Unknown')}")
+                add_workflow_log(f"   Risk Score: {risk_info.get('overall_risk_score', 0)}/100")
+                add_workflow_log(f"   Recommendation: {risk_info.get('recommendation', 'None')}")
+                add_workflow_log(f"   Enhanced DD Required: {risk_info.get('requires_edd', False)}")
+                add_workflow_log(f"   Human Review Required: {risk_info.get('requires_human_review', False)}")
+            
+            # Final Recommendation
+            recommendation = final_result.get('recommendation', 'No recommendation')
+            add_workflow_log(f"💡 Final Recommendation: {recommendation}")
+            
+            add_workflow_log("=" * 50)
         
-        neo4j_refs = [r for r in search_references if r.get("type") == "graph_relationship"]
+        # Send raw graph key-value pairs to workflow logs for debugging
+        add_workflow_log("=== RAW GRAPH OUTPUTS (Debug) ===")
+        for key, value in result.items():
+            # Format different types of values appropriately
+            if key == 'messages':
+                add_workflow_log(f"{key}: [{len(value)} messages]")
+            elif isinstance(value, dict) and value and key != 'final_result':  # Skip final_result since we formatted it above
+                add_workflow_log(f"{key}: {value}")
+            elif isinstance(value, list):
+                add_workflow_log(f"{key}: [{len(value)} items]")
+            elif value is not None and key != 'final_result':
+                add_workflow_log(f"{key}: {value}")
+            elif key != 'final_result':
+                add_workflow_log(f"{key}: None")
+        
+        # Debug: Check master supervisor result
+        logger.info(f"Master supervisor result type: {type(result)}")
+        logger.info(f"Master supervisor result keys: {list(result.keys()) if isinstance(result, dict) else 'Not a dict'}")
+        
+        # Extract key information from master supervisor result
+        final_result = result.get('final_result', {})
+        workflow_status = result.get('workflow_status', 'unknown')
+        assigned_supervisor = result.get('assigned_supervisor', 'unknown')
+        
+        logger.info(f"Final result: {final_result}")
+        logger.info(f"Workflow status: {workflow_status}")
+        logger.info(f"Assigned supervisor: {assigned_supervisor}")
         
         response_data = {
             "success": True,
             "request_type": request.trigger_type,
             "workflow_results": {
-                "request_id": safe_get(result, "request_id", "unknown"),
-                "workflow_status": safe_get(result, "workflow_status", "unknown"),
-                "risk_level": safe_get(result, "risk_level", "unknown"),
-                "current_supervisor": safe_get(result, "current_supervisor", "unknown"),
-                "hitl_required": safe_get(result, "hitl_required", False),
-                "account_blocked": safe_get(result, "account_blocked", False),
-                
-                # Todo management results
-                "todo_management_used": safe_get(result, "todo_management") is not None,
-                "todos_created": len(safe_get(result, "current_todos", [])),
-                "todos_completed": len([t for t in safe_get(result, "current_todos", []) if hasattr(t, 'status') and t.status == "completed"]),
-                "inquiry_complexity": "simple",
-                
-                # Decisions and actions
-                "decisions_made": len(safe_get(result, "decisions_made", [])),
-                "actions_taken": len(safe_get(result, "actions_taken", [])),
-                "reasoning_chain": safe_get(result, "reasoning_chain", []),  # Full reasoning chain for frontend
+                "request_id": result.get("request_id", "unknown"),
+                "workflow_status": workflow_status,
+                "assigned_supervisor": assigned_supervisor,
+                "final_result": final_result,
                 
                 # Progress tracking
-                "progress_percentage": 100.0,
-                "completion_status": "completed"
+                "progress_percentage": 100.0 if workflow_status == "completed" else 50.0,
+                "completion_status": workflow_status
             },
             "compliance_response": {
-                "primary_answer": safe_get(result, "output", "No response generated"),
+                "primary_answer": final_result.get('summary', 'KYC workflow processing') if final_result else "KYC workflow initiated",
                 "regulatory_basis": "UK Money Laundering Regulations 2017",
                 "confidence_score": 0.95,
                 "applicable_thresholds": {
@@ -1125,25 +1146,88 @@ async def create_customer(customer_request: CustomerRegistrationRequest):
             customer_number = customer_record.get('customer_number', 'Unknown') if customer_record else 'Unknown'
             
             logger.info(f"✅ Customer created: {customer_number} (ID: {customer_id})")
-            logger.info(f"📞 PostgreSQL trigger should automatically call KYC workflow endpoint")
             add_workflow_log(f"✅ Customer created successfully: {customer_number} (ID: {customer_id})", customer_id=customer_id)
-            add_workflow_log(f"🔄 PostgreSQL trigger should fire and update workflow_state to 'kyc_trigger_fired'", customer_id=customer_id)
             
-            return {
-                "success": True,
-                "customer_id": customer_id,
-                "customer_number": customer_number,
-                "message": f"Customer {customer_request.first_name} {customer_request.last_name} created successfully",
-                "kyc_workflow_triggered": True,
-                "workflow_status": "Database trigger will automatically start KYC onboarding process",
-                "next_steps": [
-                    "PostgreSQL trigger calls /api/agents/kyc endpoint",
-                    "Master Supervisor delegates to Onboarding Supervisor", 
-                    "Complete KYC workflow with document collection",
-                    "Risk assessment and compliance checking",
-                    "Final onboarding decision"
-                ]
-            }
+            # Call KYC workflow directly and await results
+            add_workflow_log(f"🚀 Starting KYC workflow directly for {customer_number}")
+            
+            try:
+                # Create KYC request data (same as PostgreSQL trigger would send)
+                from agents.kyc.kyc_workflows import create_master_supervisor_workflow, create_kyc_request
+                
+                trigger_data = {
+                    "trigger_type": "onboarding",
+                    "query": f"New customer onboarding for {customer_request.first_name} {customer_request.last_name} ({customer_number}). Please initiate comprehensive KYC process including document collection, risk assessment, and compliance screening.",
+                    "customer_data": {
+                        "customer_id": customer_id,
+                        "customer_number": customer_number,
+                        **customer_data  # Include all the customer data
+                    }
+                }
+                
+                # Execute KYC workflow
+                workflow = create_master_supervisor_workflow()
+                kyc_request = create_kyc_request(
+                    request_type=trigger_data["trigger_type"],
+                    customer_id=customer_number,
+                    user_query=trigger_data["query"],
+                    customer_data=trigger_data["customer_data"]
+                )
+                
+                add_workflow_log(f"🔄 Executing KYC workflow for {customer_number}...")
+                logger.info(f"🔄 About to execute KYC workflow for {customer_number}")
+                
+                kyc_result = await workflow.ainvoke(kyc_request)
+                
+                logger.info(f"✅ KYC workflow completed for {customer_number}")
+                logger.info(f"📊 KYC Result type: {type(kyc_result)}")
+                logger.info(f"📊 KYC Result keys: {list(kyc_result.keys()) if isinstance(kyc_result, dict) else 'Not a dict'}")
+                if isinstance(kyc_result, dict):
+                    if 'final_result' in kyc_result:
+                        logger.info(f"📊 Final Result: {kyc_result.get('final_result')}")
+                    if 'workflow_status' in kyc_result:
+                        logger.info(f"📊 Workflow Status: {kyc_result.get('workflow_status')}")
+                    if 'assessment_result' in kyc_result:
+                        logger.info(f"📊 Assessment Result: {kyc_result.get('assessment_result')}")
+                    if 'sumsub_verification' in kyc_result:
+                        logger.info(f"📊 Sumsub Verification: {kyc_result.get('sumsub_verification')}")
+                    if 'risk_evaluation' in kyc_result:
+                        logger.info(f"📊 Risk Evaluation: {kyc_result.get('risk_evaluation')}")
+                
+                add_workflow_log(f"✅ KYC workflow completed for {customer_number}")
+                add_workflow_log(f"📊 Workflow returned: {kyc_result}")
+                
+                return {
+                    "success": True,
+                    "customer_id": customer_id,
+                    "customer_number": customer_number,
+                    "message": f"Customer {customer_request.first_name} {customer_request.last_name} created and KYC completed",
+                    "kyc_workflow_triggered": True,
+                    "workflow_status": "completed",
+                    "workflow_results": kyc_result,  # Include the complete KYC results
+                    "next_steps": [
+                        "KYC workflow completed successfully",
+                        "Results available for review"
+                    ]
+                }
+                
+            except Exception as kyc_error:
+                logger.error(f"KYC workflow failed for {customer_number}: {kyc_error}")
+                add_workflow_log(f"❌ KYC workflow failed for {customer_number}: {str(kyc_error)}")
+                
+                return {
+                    "success": True,  # Customer creation succeeded
+                    "customer_id": customer_id,
+                    "customer_number": customer_number,
+                    "message": f"Customer {customer_request.first_name} {customer_request.last_name} created, but KYC workflow failed",
+                    "kyc_workflow_triggered": False,
+                    "workflow_status": "failed",
+                    "kyc_error": str(kyc_error),
+                    "next_steps": [
+                        "Customer created successfully",
+                        "KYC workflow failed - manual intervention required"
+                    ]
+                }
         else:
             logger.error("Failed to create customer - database insertion failed")
             raise HTTPException(status_code=500, detail="Failed to create customer record")

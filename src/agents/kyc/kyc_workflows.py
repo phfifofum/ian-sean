@@ -31,6 +31,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# KYC Workflow logging - show key state transitions and outputs
+
 # ==================== STATE SCHEMA ====================
 
 class KYCMasterState(TypedDict):
@@ -92,7 +94,7 @@ def handoff_to_subgraph(
 async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     """Master supervisor that triages requests to appropriate subgraphs"""
     logger.info("=" * 60)
-    logger.info("🎯 KYC MASTER SUPERVISOR STARTING")
+    logger.info("🎯 KYC MASTER SUPERVISOR STARTING")  
     logger.info("=" * 60)
     
     request_type = state.get("request_type")

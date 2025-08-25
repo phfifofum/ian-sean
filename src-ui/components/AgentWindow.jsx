@@ -28,6 +28,7 @@ const AgentWindow = () => {
   const [workflowLogs, setWorkflowLogs] = useState([]);
   const [customerCreationSuccess, setCustomerCreationSuccess] = useState(null);
   const [kycFormData, setKycFormData] = useState({});
+  const [kycResults, setKycResults] = useState(null);
   const [isGeneratingData, setIsGeneratingData] = useState(false);
   const [workflowResults, setWorkflowResults] = useState([]);
   const [expandedResults, setExpandedResults] = useState({});
@@ -285,6 +286,43 @@ const AgentWindow = () => {
         // Capture workflow results for KYC agents
         if (agentType === 'kyc' && response.data.workflow_results) {
           addWorkflowResult(response.data);
+          
+          // Parse KYC results for the summary box
+          console.log('KYC Response Data:', response.data);
+          console.log('Workflow Results:', response.data.workflow_results);
+          const finalResult = response.data.workflow_results.final_result;
+          console.log('Final Result:', finalResult);
+          if (finalResult && finalResult.components) {
+            const kycResultsData = {
+              status: finalResult.summary || 'No status available',
+              recommendation: finalResult.recommendation || 'No recommendation',
+              documentCollection: finalResult.components.document_collection ? {
+                status: finalResult.components.document_collection.collection_status,
+                requested: finalResult.components.document_collection.requested_documents,
+                received: finalResult.components.document_collection.received_documents,
+                emailSent: finalResult.components.document_collection.email_sent,
+                emailTo: finalResult.components.document_collection.email_details?.to
+              } : null,
+              kycVerification: finalResult.components.kyc_verification ? {
+                status: String(finalResult.components.kyc_verification.verification_status).replace(/^.*\./, '').replace(':', ''),
+                confidence: finalResult.components.kyc_verification.confidence_score,
+                riskScore: finalResult.components.kyc_verification.risk_score,
+                documentChecks: finalResult.components.kyc_verification.document_checks?.map(check => ({
+                  type: String(check.document_type).replace(/^.*\./, '').replace(':', ''),
+                  status: String(check.status).replace(/^.*\./, '').replace(':', ''),
+                  confidence: check.confidence_score
+                }))
+              } : null,
+              riskAssessment: finalResult.components.risk_assessment ? {
+                level: finalResult.components.risk_assessment.risk_level,
+                score: finalResult.components.risk_assessment.overall_risk_score,
+                enhancedDD: finalResult.components.risk_assessment.requires_edd,
+                humanReview: finalResult.components.risk_assessment.requires_human_review
+              } : null
+            };
+            console.log('Setting KYC Results:', kycResultsData);
+            setKycResults(kycResultsData);
+          }
         }
       } else {
         setError(response.data.result?.error || response.data.error || 'Failed to generate report');
@@ -396,6 +434,45 @@ const AgentWindow = () => {
           workflow_status: response.data.workflow_status,
           next_steps: response.data.next_steps
         });
+        
+        // Parse KYC results if workflow completed
+        if (response.data.workflow_results && response.data.workflow_results.final_result) {
+          console.log('Customer Creation - KYC Results:', response.data.workflow_results);
+          const finalResult = response.data.workflow_results.final_result;
+          
+          if (finalResult.components) {
+            const kycResultsData = {
+              status: finalResult.summary || 'No status available',
+              recommendation: finalResult.recommendation || 'No recommendation',
+              documentCollection: finalResult.components.document_collection ? {
+                status: finalResult.components.document_collection.collection_status,
+                requested: finalResult.components.document_collection.requested_documents,
+                received: finalResult.components.document_collection.received_documents,
+                emailSent: finalResult.components.document_collection.email_sent,
+                emailTo: finalResult.components.document_collection.email_details?.to
+              } : null,
+              kycVerification: finalResult.components.kyc_verification ? {
+                status: String(finalResult.components.kyc_verification.verification_status).replace(/^.*\./, '').replace(':', ''),
+                confidence: finalResult.components.kyc_verification.confidence_score,
+                riskScore: finalResult.components.kyc_verification.risk_score,
+                documentChecks: finalResult.components.kyc_verification.document_checks?.map(check => ({
+                  type: String(check.document_type).replace(/^.*\./, '').replace(':', ''),
+                  status: String(check.status).replace(/^.*\./, '').replace(':', ''),
+                  confidence: check.confidence_score
+                }))
+              } : null,
+              riskAssessment: finalResult.components.risk_assessment ? {
+                level: finalResult.components.risk_assessment.risk_level,
+                score: finalResult.components.risk_assessment.overall_risk_score,
+                enhancedDD: finalResult.components.risk_assessment.requires_edd,
+                humanReview: finalResult.components.risk_assessment.requires_human_review
+              } : null
+            };
+            
+            console.log('Setting KYC Results from Customer Creation:', kycResultsData);
+            setKycResults(kycResultsData);
+          }
+        }
         
         // Clear form
         setKycFormData({});
@@ -731,8 +808,8 @@ const AgentWindow = () => {
 
           </div>
         </div>
-      ) : (
-        /* Normal Prompt/Search Interface */
+      ) : agentType !== 'kyc' ? (
+        /* Normal Prompt/Search Interface - Hidden for KYC agents */
         <>
           {/* Row 4: Example Prompts Above Input Box */}
           <div className="example-prompts-section">
@@ -854,7 +931,7 @@ const AgentWindow = () => {
             )}
           </div>
         </>
-      )}
+      ) : null}
 
       {report && (
         <div className="report-container">
@@ -4393,7 +4470,91 @@ const AgentWindow = () => {
         </div>
       )}
 
-      {/* Live Workflow Logs - Bottom Position */}
+      {/* KYC Results Summary - Between report and graph outputs */}
+      {kycResults && (
+        <div className="kyc-results-container" style={{marginTop: '30px', marginBottom: '20px'}}>
+          <div className="kyc-results-header" style={{
+            padding: '12px',
+            backgroundColor: '#e7f3ff',
+            border: '2px solid #007bff',
+            borderBottom: 'none',
+            borderRadius: '8px 8px 0 0',
+            fontWeight: 'bold',
+            color: '#0056b3'
+          }}>
+            <span>📋 KYC Results Summary</span>
+          </div>
+          <div className="kyc-results-content" style={{
+            padding: '16px',
+            backgroundColor: '#fff',
+            border: '2px solid #007bff',
+            borderTop: 'none',
+            borderRadius: '0 0 8px 8px',
+            fontFamily: 'Monaco, monospace',
+            fontSize: '13px',
+            lineHeight: '1.4'
+          }}>
+            {/* Overall Status */}
+            <div style={{marginBottom: '16px', padding: '12px', backgroundColor: '#f8f9fa', borderRadius: '6px'}}>
+              <strong>📋 Status:</strong> {kycResults.status}
+            </div>
+
+            {/* Document Collection */}
+            {kycResults.documentCollection && (
+              <div style={{marginBottom: '16px', padding: '12px', backgroundColor: '#fff3cd', borderRadius: '6px', border: '1px solid #ffc107'}}>
+                <strong>📄 DOCUMENT COLLECTION</strong>
+                <div style={{marginTop: '8px', paddingLeft: '16px'}}>
+                  <div><strong>Status:</strong> {kycResults.documentCollection.status}</div>
+                  <div><strong>Requested:</strong> {kycResults.documentCollection.requested?.join(', ')}</div>
+                  <div><strong>Received:</strong> {kycResults.documentCollection.received?.join(', ')}</div>
+                  {kycResults.documentCollection.emailSent && (
+                    <div style={{marginTop: '4px', color: '#0066cc'}}>
+                      ✉️ <strong>Email sent to:</strong> {kycResults.documentCollection.emailTo}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* KYC Verification */}
+            {kycResults.kycVerification && (
+              <div style={{marginBottom: '16px', padding: '12px', backgroundColor: '#d1ecf1', borderRadius: '6px', border: '1px solid #17a2b8'}}>
+                <strong>🔍 KYC VERIFICATION</strong>
+                <div style={{marginTop: '8px', paddingLeft: '16px'}}>
+                  <div><strong>Status:</strong> {kycResults.kycVerification.status}</div>
+                  <div><strong>Confidence Score:</strong> {kycResults.kycVerification.confidence}</div>
+                  <div><strong>Risk Score:</strong> {kycResults.kycVerification.riskScore}</div>
+                  {kycResults.kycVerification.documentChecks?.map((check, idx) => (
+                    <div key={idx} style={{marginLeft: '16px', fontSize: '12px'}}>
+                      <strong>{check.type}:</strong> {check.status} ({check.confidence})
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Risk Assessment */}
+            {kycResults.riskAssessment && (
+              <div style={{marginBottom: '16px', padding: '12px', backgroundColor: '#f8d7da', borderRadius: '6px', border: '1px solid #dc3545'}}>
+                <strong>⚠️ RISK ASSESSMENT</strong>
+                <div style={{marginTop: '8px', paddingLeft: '16px'}}>
+                  <div><strong>Risk Level:</strong> <span style={{color: kycResults.riskAssessment.level === 'HIGH' ? '#dc3545' : '#28a745'}}>{kycResults.riskAssessment.level}</span></div>
+                  <div><strong>Risk Score:</strong> {kycResults.riskAssessment.score}/100</div>
+                  <div><strong>Enhanced DD Required:</strong> {kycResults.riskAssessment.enhancedDD ? '✅ Yes' : '❌ No'}</div>
+                  <div><strong>Human Review Required:</strong> {kycResults.riskAssessment.humanReview ? '✅ Yes' : '❌ No'}</div>
+                </div>
+              </div>
+            )}
+
+            {/* Final Recommendation */}
+            <div style={{padding: '12px', backgroundColor: '#d4edda', borderRadius: '6px', border: '1px solid #28a745'}}>
+              <strong>💡 Final Recommendation:</strong> {kycResults.recommendation}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Graph Outputs - Bottom Position */}
       <div className="workflow-logs" style={{marginTop: '30px', marginBottom: '20px'}}>
           <div className="logs-header" style={{
             padding: '12px',
@@ -4406,7 +4567,7 @@ const AgentWindow = () => {
             justifyContent: 'space-between',
             alignItems: 'center'
           }}>
-            <span>🔍 Live Workflow Logs</span>
+            <span>📊 Graph Outputs</span>
             <button 
               onClick={() => setWorkflowLogs([])}
               style={{
