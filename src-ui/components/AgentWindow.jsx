@@ -250,31 +250,48 @@ const AgentWindow = () => {
         <h2>🤖 AI Agents</h2>
         <p>Professional AI agents for news analysis and compliance management with intelligent search capabilities</p>
         
-        {/* Agent Selection and Configuration */}
-        <div className="agent-config">
-          <div className="config-row">
-            <div className="config-group">
-              <label htmlFor="agent-select">Agent Type:</label>
-              <select 
-                id="agent-select"
-                className="agent-select"
-                value={agentType}
-                onChange={(e) => setAgentType(e.target.value)}
-                disabled={isLoading}
-              >
-                <option value="comprehensive">📰 Comprehensive News</option>
-                <option value="linkedin_short">📝 LinkedIn Short Post</option>
-                <option value="linkedin_long">📄 LinkedIn Article</option>
-                <option value="kyc">🏛️ KYC Compliance Agent</option>
-              </select>
-            </div>
-            
+        {/* Row 1: Agent Selection Buttons */}
+        <div className="agent-selection-row">
+          <div className="agent-buttons">
+            <button 
+              className={`agent-btn ${agentType === 'comprehensive' ? 'active' : ''}`}
+              onClick={() => setAgentType('comprehensive')}
+              disabled={isLoading}
+            >
+              📰 Comprehensive News
+            </button>
+            <button 
+              className={`agent-btn ${agentType === 'linkedin_short' ? 'active' : ''}`}
+              onClick={() => setAgentType('linkedin_short')}
+              disabled={isLoading}
+            >
+              📝 LinkedIn Short
+            </button>
+            <button 
+              className={`agent-btn ${agentType === 'linkedin_long' ? 'active' : ''}`}
+              onClick={() => setAgentType('linkedin_long')}
+              disabled={isLoading}
+            >
+              📄 LinkedIn Article
+            </button>
+            <button 
+              className={`agent-btn ${agentType === 'kyc' ? 'active' : ''}`}
+              onClick={() => setAgentType('kyc')}
+              disabled={isLoading}
+            >
+              🏛️ KYC Compliance
+            </button>
+          </div>
+        </div>
+        
+        {/* Row 2: Agent Options */}
+        <div className="agent-options-row">
+          <div className="options-container">
             {agentType !== 'kyc' && (
-              <div className="config-group">
-                <label htmlFor="days-select">Days Back:</label>
+              <div className="option-group">
+                <label>Days Back:</label>
                 <select 
-                  id="days-select"
-                  className="days-select"
+                  className="option-select"
                   value={daysBack}
                   onChange={(e) => setDaysBack(parseInt(e.target.value))}
                   disabled={isLoading}
@@ -290,11 +307,10 @@ const AgentWindow = () => {
             )}
             
             {(agentType === 'linkedin_short' || agentType === 'linkedin_long') && (
-              <div className="config-group">
-                <label htmlFor="style-select">Style:</label>
+              <div className="option-group">
+                <label>Style:</label>
                 <select 
-                  id="style-select"
-                  className="style-select"
+                  className="option-select"
                   value={style}
                   onChange={(e) => setStyle(e.target.value)}
                   disabled={isLoading}
@@ -308,25 +324,35 @@ const AgentWindow = () => {
             )}
             
             {agentType === 'kyc' && (
-              <div className="config-group">
-                <label htmlFor="kyc-trigger-select">Trigger Type:</label>
-                <select 
-                  id="kyc-trigger-select"
-                  className="kyc-trigger-select"
-                  value={kycTriggerType}
-                  onChange={(e) => setKycTriggerType(e.target.value)}
-                  disabled={isLoading}
-                >
-                  <option value="query">Query</option>
-                  <option value="onboarding">Onboarding</option>
-                  <option value="transaction">Transaction</option>
-                  <option value="investigation">Investigation</option>
-                  <option value="annual_review">Annual Review</option>
-                  <option value="alert">Alert</option>
-                  <option value="enhanced_due_diligence">Enhanced Due Diligence</option>
-                  <option value="suspicious_activity_report">Suspicious Activity Report</option>
-                </select>
-              </div>
+              <>
+                <div className="option-group">
+                  <label>Trigger Type:</label>
+                  <select 
+                    className="option-select"
+                    value={kycTriggerType}
+                    onChange={(e) => setKycTriggerType(e.target.value)}
+                    disabled={isLoading}
+                  >
+                    <option value="query">Query</option>
+                    <option value="onboarding">Onboarding</option>
+                    <option value="transaction">Transaction</option>
+                    <option value="investigation">Investigation</option>
+                    <option value="annual_review">Annual Review</option>
+                    <option value="alert">Alert</option>
+                    <option value="enhanced_due_diligence">Enhanced Due Diligence</option>
+                    <option value="suspicious_activity_report">Suspicious Activity Report</option>
+                  </select>
+                </div>
+                <div className="option-group">
+                  <button 
+                    className="create-customer-btn"
+                    onClick={() => setShowCustomerModal(true)}
+                    disabled={isLoading}
+                  >
+                    ➕ Create Customer
+                  </button>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -357,37 +383,6 @@ const AgentWindow = () => {
           )}
         </div>
 
-        {/* KYC New Customer Button */}
-        {agentType === 'kyc' && (
-          <div className="new-customer-section" style={{marginBottom: '20px'}}>
-            <button
-              className="new-customer-btn"
-              onClick={() => setShowCustomerModal(true)}
-              disabled={isLoading}
-            >
-              ➕ New Customer Registration
-            </button>
-            
-            {customerCreationSuccess && (
-              <div className="customer-success-banner">
-                <div className="success-header">
-                  ✅ Customer Created Successfully!
-                </div>
-                <div className="success-details">
-                  <strong>{customerCreationSuccess.name}</strong> (ID: {customerCreationSuccess.customer_number})
-                  <br />
-                  <small>PostgreSQL trigger automatically started KYC onboarding workflow</small>
-                </div>
-                <button 
-                  className="close-success"
-                  onClick={() => setCustomerCreationSuccess(null)}
-                >
-                  ✕
-                </button>
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Search Input */}
         <div className="news-input-container">
@@ -418,62 +413,109 @@ const AgentWindow = () => {
           </button>
         </div>
         
-        {/* Dynamic Prompt Suggestions */}
-        <div className="example-prompts">
-          <div className="prompts-header">
-            <h4>
-              {dynamicPrompts.length > 0 ? '🎯 Smart Prompts (Based on Latest Articles):' : 'Example Prompts:'}
-            </h4>
-          </div>
-          
-          <div className="prompt-buttons">
-            {getPrompts().map((prompt, index) => {
-              // Find the dynamic prompt data for enhanced display
-              const dynamicPrompt = dynamicPrompts.find(p => p.prompt === prompt);
-              
-              return (
-                <button
-                  key={`${prompt}-${index}`}
-                  className={`prompt-btn ${dynamicPrompt ? `category-${dynamicPrompt.category}` : 'fallback'}`}
-                  onClick={() => handleExampleClick(prompt)}
-                  disabled={isLoading || isLoadingPrompts}
-                  title={dynamicPrompt ? 
-                    `Category: ${dynamicPrompt.category} | Source: ${dynamicPrompt.source_channel} | ${dynamicPrompt.article_count} articles` : 
-                    'Fallback prompt'
-                  }
-                >
-                  <span className="prompt-text">{prompt}</span>
-                  {dynamicPrompt && (
-                    <span className="prompt-metadata">
-                      <span className="category-tag">{dynamicPrompt.category}</span>
-                      <span className="channel-tag">{dynamicPrompt.source_channel.replace('_', ' ')}</span>
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-          
-          {dynamicPrompts.length > 0 && (
-            <div className="prompt-legend">
-              <span className="legend-item">
-                <span className="legend-color category-trending"></span>
-                Trending
-              </span>
-              <span className="legend-item">
-                <span className="legend-color category-breaking"></span>
-                Breaking
-              </span>
-              <span className="legend-item">
-                <span className="legend-color category-market_focus"></span>
-                Market Focus
-              </span>
-              <span className="legend-item">
-                <span className="legend-color category-analysis"></span>
-                Analysis
-              </span>
+        {/* Customer Creation Success Banner */}
+        {agentType === 'kyc' && customerCreationSuccess && (
+          <div className="customer-success-banner" style={{marginBottom: '20px'}}>
+            <div className="success-header">
+              ✅ Customer Created Successfully!
             </div>
-          )}
+            <div className="success-details">
+              <strong>{customerCreationSuccess.name}</strong> (ID: {customerCreationSuccess.customer_number})
+              <br />
+              <small>PostgreSQL trigger automatically started KYC onboarding workflow</small>
+            </div>
+            <button 
+              className="close-success"
+              onClick={() => setCustomerCreationSuccess(null)}
+            >
+              ✕
+            </button>
+          </div>
+        )}
+        
+        {/* Row 3: Refresh Prompts and Example Prompts Carousel */}
+        <div className="prompts-row">
+          <div className="refresh-section">
+            <button
+              className={`refresh-prompts-btn ${isLoadingPrompts ? 'loading' : ''}`}
+              onClick={loadDynamicPrompts}
+              disabled={isLoadingPrompts || isLoading}
+              title="Refresh prompts based on latest articles"
+            >
+              {isLoadingPrompts ? (
+                <>
+                  <div className="mini-spinner"></div>
+                  Loading...
+                </>
+              ) : (
+                <>
+                  🔄 Refresh Prompts
+                </>
+              )}
+            </button>
+            {lastPromptUpdate && (
+              <span className="prompt-update-info">
+                Last updated: {lastPromptUpdate.toLocaleTimeString()}
+              </span>
+            )}
+          </div>
+          
+          <div className="example-prompts-carousel">
+            <div className="prompts-header">
+              <h4>
+                {dynamicPrompts.length > 0 ? '🎯 Smart Prompts (Based on Latest Articles):' : 'Example Prompts:'}
+              </h4>
+            </div>
+            
+            <div className="prompts-container">
+              {getPrompts().map((prompt, index) => {
+                // Find the dynamic prompt data for enhanced display
+                const dynamicPrompt = dynamicPrompts.find(p => p.prompt === prompt);
+                
+                return (
+                  <button
+                    key={`${prompt}-${index}`}
+                    className={`prompt-btn ${dynamicPrompt ? `category-${dynamicPrompt.category}` : 'fallback'}`}
+                    onClick={() => handleExampleClick(prompt)}
+                    disabled={isLoading || isLoadingPrompts}
+                    title={dynamicPrompt ? 
+                      `Category: ${dynamicPrompt.category} | Source: ${dynamicPrompt.source_channel} | ${dynamicPrompt.article_count} articles` : 
+                      'Fallback prompt'
+                    }
+                  >
+                    <span className="prompt-text">{prompt}</span>
+                    {dynamicPrompt && (
+                      <span className="prompt-metadata">
+                        <span className="category-tag">{dynamicPrompt.category}</span>
+                        <span className="channel-tag">{dynamicPrompt.source_channel.replace('_', ' ')}</span>
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            
+            {dynamicPrompts.length > 0 && (
+              <div className="prompt-legend">
+                <span className="legend-item">
+                  <span className="legend-color category-trending"></span>
+                  Trending
+                </span>
+                <span className="legend-item">
+                  <span className="legend-color category-breaking"></span>
+                  Breaking
+                </span>
+                <span className="legend-item">
+                  <span className="legend-color category-market_focus"></span>
+                  Market Focus
+                </span>
+                <span className="legend-item">
+                  <span className="legend-color category-analysis"></span>
+                  Analysis
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -2835,6 +2877,148 @@ const AgentWindow = () => {
             opacity: 1;
             transform: translateY(0);
           }
+        }
+
+        /* New Clean Layout Styles */
+        
+        /* Row 1: Agent Selection Buttons */
+        .agent-selection-row {
+          margin-bottom: 20px;
+        }
+        
+        .agent-buttons {
+          display: flex;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+        
+        .agent-btn {
+          padding: 12px 20px;
+          border: 2px solid #e9ecef;
+          background: white;
+          border-radius: 8px;
+          cursor: pointer;
+          transition: all 0.2s ease;
+          font-weight: 500;
+          white-space: nowrap;
+        }
+        
+        .agent-btn:hover {
+          border-color: #667eea;
+          background: #f8f9ff;
+        }
+        
+        .agent-btn.active {
+          border-color: #667eea;
+          background: #667eea;
+          color: white;
+        }
+        
+        .agent-btn:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+        
+        /* Row 2: Agent Options */
+        .agent-options-row {
+          margin-bottom: 20px;
+        }
+        
+        .options-container {
+          display: flex;
+          gap: 20px;
+          align-items: center;
+          flex-wrap: wrap;
+        }
+        
+        .option-group {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+        
+        .option-group label {
+          font-weight: 500;
+          color: #495057;
+          white-space: nowrap;
+        }
+        
+        .option-select {
+          padding: 8px 12px;
+          border: 1px solid #ced4da;
+          border-radius: 4px;
+          background: white;
+          min-width: 120px;
+        }
+        
+        .create-customer-btn {
+          padding: 8px 16px;
+          background: #28a745;
+          color: white;
+          border: none;
+          border-radius: 4px;
+          cursor: pointer;
+          font-weight: 500;
+        }
+        
+        .create-customer-btn:hover {
+          background: #218838;
+        }
+        
+        /* Row 3: Prompts Row */
+        .prompts-row {
+          margin-bottom: 20px;
+        }
+        
+        .refresh-section {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          margin-bottom: 15px;
+        }
+        
+        .prompt-update-info {
+          font-size: 12px;
+          color: #666;
+        }
+        
+        .example-prompts-carousel {
+          border: 1px solid #e9ecef;
+          border-radius: 8px;
+          padding: 15px;
+          background: #f8f9fa;
+        }
+        
+        .example-prompts-carousel .prompts-header {
+          margin-bottom: 10px;
+        }
+        
+        .prompts-container {
+          display: flex;
+          gap: 10px;
+          overflow-x: auto;
+          padding-bottom: 10px;
+          scrollbar-width: thin;
+        }
+        
+        .prompts-container::-webkit-scrollbar {
+          height: 6px;
+        }
+        
+        .prompts-container::-webkit-scrollbar-track {
+          background: #f1f1f1;
+          border-radius: 3px;
+        }
+        
+        .prompts-container::-webkit-scrollbar-thumb {
+          background: #c1c1c1;
+          border-radius: 3px;
+        }
+        
+        .prompt-btn {
+          flex-shrink: 0;
+          min-width: 200px;
+          max-width: 280px;
         }
       `}</style>
 
