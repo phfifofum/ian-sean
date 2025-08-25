@@ -363,7 +363,7 @@ class CommunicationSupervisor:
                         f"Search completed: {results_count} results found",
                         f"Response generated with {compliance_response.confidence_score:.2f} confidence"
                     ],
-                    "messages": [HumanMessage(content=f"Communication supervisor completed: {analysis.query_type} query processed")]
+                    "messages": [HumanMessage(content="COMMUNICATION_SUPERVISOR TASK COMPLETE")]
                 }
                 
             except Exception as e:

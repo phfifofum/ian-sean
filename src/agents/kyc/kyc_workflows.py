@@ -132,6 +132,23 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     logger.info("🎯 KYC MASTER SUPERVISOR STARTING")  
     logger.info("=" * 60)
     
+    # Check for completion messages from subgraphs
+    messages = state.get("messages", [])
+    for message in messages:
+        if hasattr(message, 'content') and isinstance(message.content, str):
+            if "COMMUNICATION_SUPERVISOR TASK COMPLETE" in message.content:
+                logger.info("✅ Detected communication supervisor completion")
+                return {
+                    "workflow_status": "completed",
+                    "messages": [HumanMessage(content="Communication supervisor completed - workflow finished")]
+                }
+            elif "ONBOARDING_SUPERVISOR TASK COMPLETE" in message.content:
+                logger.info("✅ Detected onboarding supervisor completion") 
+                return {
+                    "workflow_status": "completed",
+                    "messages": [HumanMessage(content="Onboarding supervisor completed - workflow finished")]
+                }
+    
     request_type = state.get("request_type")
     customer_id = state.get("customer_id")
     customer_data = state.get("customer_data", {})
@@ -157,11 +174,10 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     final_result = state.get("final_result")
     query_response = state.get("query_response")
     
-    # EXPLICIT COMPLETION DETECTION - Following LangGraph best practices
-    is_query_complete = bool(query_response and request_type == "query")
-    is_workflow_complete = bool(final_result and current_status == "completed")
+    # UNIFIED COMPLETION DETECTION - All subgraphs set workflow_status = "completed" when done
+    is_workflow_complete = bool(current_status == "completed")
     
-    completion_status = "READY_TO_END" if (is_query_complete or is_workflow_complete) else "NEEDS_PROCESSING"
+    completion_status = "READY_TO_END" if is_workflow_complete else "NEEDS_PROCESSING"
     
     context = f"""
     Request Details:
@@ -178,9 +194,7 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     
     COMPLETION DETECTION (Following LangGraph Best Practices):
     - Completion Status: {completion_status}
-    - Query Complete: {'YES - query_response exists' if is_query_complete else 'NO'}
-    - Workflow Complete: {'YES - final_result exists' if is_workflow_complete else 'NO'}
-    - Query Response Length: {len(str(query_response)) if query_response else 0} characters
+    - Workflow Complete: {'YES - workflow completed' if is_workflow_complete else 'NO'}
     - Action Required: {'ROUTE TO END' if completion_status == 'READY_TO_END' else 'ROUTE TO SUPERVISOR'}
     """
     

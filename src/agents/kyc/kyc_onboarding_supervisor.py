@@ -71,6 +71,13 @@ class SumsubVerificationResponse(BaseModel):
     additional_notes: str = Field(description="Additional verification notes")
     recommendation: str = Field(description="Recommendation for next steps")
 
+class OnboardingSupervisorDecision(BaseModel):
+    """Structured decision from onboarding supervisor"""
+    workflow_status: str = Field(description="Current workflow status: 'processing' or 'completed'")
+    next_action: str = Field(description="Next action needed: worker name or 'complete'")
+    reasoning: str = Field(description="Explanation of the decision")
+    completion_message: Optional[str] = Field(description="Completion message if workflow is done")
+
 # ==================== STATE SCHEMA ====================
 
 class SimpleOnboardingState(TypedDict):
@@ -277,6 +284,12 @@ Workflow Logic:
 4. Workers will search compliance policies as needed for their specific tasks
 5. Use handoff_to_worker tool to route to the appropriate worker
 6. Only route to one worker at a time
+
+🚨 CRITICAL COMPLETION RULE:
+If all three stages are completed (Document Collection, KYC Verification, Risk Assessment):
+1. DO NOT use any tools
+2. Your response MUST contain exactly this phrase: "ONBOARDING_SUPERVISOR TASK COMPLETE"
+3. You can provide analysis, but the phrase above MUST be included in your response
 
 Decide the next step based on the current workflow state."""
     
