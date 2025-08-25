@@ -10,6 +10,10 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph.state import Command
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from langchain_anthropic import ChatAnthropic
+from langchain_core.tools import tool
+from langgraph.prebuilt import ToolNode, tools_condition
+from pydantic import BaseModel
+from langgraph.graph.message import add_messages
 import uuid
 from datetime import datetime
 import logging
@@ -21,7 +25,7 @@ from .kyc_state_schemas import (
     add_reasoning_to_state, create_kyc_state, add_todo_to_state, 
     get_pending_todos_from_state, update_workflow_status
 )
-from .kyc_onboarding_supervisor import OnboardingSupervisorAgent
+from .kyc_onboarding_supervisor import SimpleOnboardingSupervisor
 from .kyc_monitoring_supervisor import MonitoringSupervisorAgent
 from .kyc_investigation_supervisor import InvestigationSupervisorAgent
 from .kyc_swarm_agents import KYCSwarmCoordinator
@@ -30,8 +34,27 @@ from utils.elastic_and_neo_search import ElasticAndNeoSearch
 
 logger = logging.getLogger(__name__)
 
-# Initialize LLM for todo management
+# Initialize LLM for todo management and supervisor routing
 llm = ChatAnthropic(model="claude-sonnet-4-20250514", temperature=0)
+
+# ==================== TOOLS ====================
+
+@tool
+def handoff_to_supervisor(
+    supervisor_name: str,
+    task_description: str,
+    reasoning: str
+) -> Command[KYCAgentState]:
+    """Route task to appropriate supervisor based on LLM analysis"""
+    return Command(
+        goto=supervisor_name,
+        update={
+            "workflow_stage": "delegating",
+            "current_supervisor": supervisor_name,
+            "delegation_reasoning": reasoning,
+            "task_description": task_description
+        }
+    )
 
 # Todo Management Schemas for LLM structured output
 class TodoPlanningResponse(BaseModel):
@@ -280,9 +303,9 @@ def create_master_supervisor_workflow(checkpointer=None):
     
     def master_supervisor_node(state: KYCAgentState) -> Command[KYCAgentState]:
         """
-        Master Supervisor: Central orchestrator for ALL KYC requests
+        Master Supervisor: Central orchestrator for ALL KYC requests with LLM-driven routing
         - Receives all requests
-        - Creates plans and todos
+        - Uses LLM to analyze and route intelligently
         - Delegates via tool calls and Command functions  
         - Collects and assimilates outputs from delegated work
         - Controls completion and iteration
@@ -290,72 +313,114 @@ def create_master_supervisor_workflow(checkpointer=None):
         """
         request_type = state["request_type"]
         user_query = state.get("user_query", None)
-        workflow_stage = state.get("workflow_stage", "initial")  # Track workflow progress
+        workflow_stage = state.get("workflow_stage", "initial")
         
         reasoning = []
         reasoning.append(f"=== MASTER SUPERVISOR: Stage '{workflow_stage}' ===")
         
-        # STAGE 1: Initial Request Processing & Planning
+        # STAGE 1: Initial Request Processing & LLM-Driven Routing
         if workflow_stage == "initial":
             reasoning.append(f"Initial request received: {request_type}, query: {user_query}")
             
-            # Create plan and todos based on request
-            plan = f"Process {request_type} request"
-            todos = []
-            delegation_targets = []
+            # Use LLM to intelligently analyze and route the request
+            llm_with_tools = llm.bind_tools([handoff_to_supervisor])
             
-            # Route based on request_type first (deterministic routing)
-            if request_type == "onboarding":
-                plan = "Complete customer onboarding process"
-                todos = ["Collect documents", "Verify identity", "Assess risk", "Make onboarding decision"]
-                delegation_targets = ["onboarding_supervisor"]
-                risk_level = "medium"
+            # Build context for LLM routing decision
+            customer_data = state.get("customer_data", {})
+            risk_indicators = []
+            
+            # Gather risk context
+            if customer_data.get("pep_status"):
+                risk_indicators.append("Customer is a Politically Exposed Person (PEP)")
+            if customer_data.get("high_value_customer"):
+                risk_indicators.append("High-value customer status")
+            if state.get("compliance_flags"):
+                risk_indicators.append(f"{len(state.get('compliance_flags', []))} compliance flags present")
+            
+            risk_context = "; ".join(risk_indicators) if risk_indicators else "No specific risk indicators"
+            
+            # Create intelligent routing prompt
+            routing_prompt = f"""You are the KYC Master Supervisor. Analyze this request and determine the best supervisor to handle it.
+
+Request Details:
+- Type: {request_type}
+- User Query: {user_query if user_query else 'None provided'}
+- Customer Risk Context: {risk_context}
+- Customer Data Available: {bool(customer_data)}
+
+Available Supervisors:
+- onboarding_supervisor: Handles customer onboarding, document collection, identity verification, risk assessment, compliance decisions
+- monitoring_supervisor: Handles transaction monitoring, pattern analysis, suspicious activity detection
+- investigation_supervisor: Handles compliance investigations, detailed analysis, evidence gathering, complex cases
+- communication_supervisor: Handles queries about policies, regulations, compliance guidance, general questions
+
+Routing Guidelines:
+1. onboarding_supervisor: For new customer setup, document verification, KYC compliance, risk assessment
+2. monitoring_supervisor: For transaction analysis, monitoring alerts, pattern detection
+3. investigation_supervisor: For suspicious activity cases, complex investigations, high-risk scenarios
+4. communication_supervisor: For policy questions, compliance guidance, general inquiries
+
+Based on the request details, use the handoff_to_supervisor tool to route to the most appropriate supervisor with clear reasoning."""
+
+            try:
+                # Get LLM routing decision
+                routing_response = llm_with_tools.invoke([HumanMessage(content=routing_prompt)])
                 
-            elif request_type == "transaction":
-                plan = "Process transaction monitoring"
-                todos = ["Analyze transaction", "Check patterns", "Assess risk", "Make monitoring decision"]
-                delegation_targets = ["monitoring_supervisor"]
-                risk_level = "medium"
+                # Check if LLM made tool calls for routing
+                if hasattr(routing_response, 'tool_calls') and routing_response.tool_calls:
+                    reasoning.append("LLM made routing tool calls - returning to supervisor_tools")
+                    
+                    # Update state to track that we're in initial routing phase
+                    state["workflow_stage"] = "routing"
+                    state["current_supervisor"] = "master_supervisor"
+                    
+                    for reason in reasoning:
+                        add_reasoning_to_state(state, reason)
+                    
+                    # Return the LLM response with tool calls - ToolNode will execute them
+                    return {
+                        "messages": [routing_response]
+                    }
                 
-            elif request_type == "investigation":
-                plan = "Conduct compliance investigation"
-                todos = ["Gather evidence", "Analyze patterns", "Prepare case", "Make investigation decision"]
-                delegation_targets = ["investigation_supervisor"]
-                risk_level = "high"
+                else:
+                    # Fallback if no tool calls made
+                    reasoning.append("LLM did not make tool call - using fallback routing")
+                    fallback_supervisor = "communication_supervisor"
+                    
+                    state["workflow_stage"] = "delegating"
+                    state["master_plan"] = f"Process {request_type} request"
+                    state["delegation_targets"] = [fallback_supervisor]
+                    state["delegated_results"] = {}
+                    state["current_supervisor"] = "master_supervisor"
+                    
+                    for reason in reasoning:
+                        add_reasoning_to_state(state, reason)
+                    
+                    return Command(update=state, goto=fallback_supervisor)
+                    
+            except Exception as e:
+                reasoning.append(f"LLM routing failed: {e} - using fallback routing")
                 
-            elif user_query:
-                # Fallback for generic compliance queries
-                plan = f"Answer compliance query: {user_query}"
-                todos = ["Search AML regulations", "Search internal policies", "Synthesize response"]
-                delegation_targets = ["communication_supervisor"]
-                risk_level = "low"
+                # Simple fallback routing logic
+                if request_type == "onboarding":
+                    fallback_supervisor = "onboarding_supervisor"
+                elif request_type == "transaction":
+                    fallback_supervisor = "monitoring_supervisor"
+                elif request_type == "investigation":
+                    fallback_supervisor = "investigation_supervisor"
+                else:
+                    fallback_supervisor = "communication_supervisor"
                 
-            else:
-                # Default fallback
-                plan = "Process compliance request"
-                todos = ["Analyze request", "Determine appropriate response"]
-                delegation_targets = ["communication_supervisor"]
-                risk_level = "low"
-            
-            # Update state with plan and prepare for delegation
-            state["workflow_stage"] = "delegating"
-            state["master_plan"] = plan
-            state["todos"] = todos
-            state["delegation_targets"] = delegation_targets
-            state["risk_level"] = risk_level
-            state["delegated_results"] = {}
-            state["current_supervisor"] = "master_supervisor"
-            for reason in reasoning:
-                add_reasoning_to_state(state, reason)
-            
-            reasoning.append(f"Created plan: {plan}")
-            reasoning.append(f"Will delegate to: {delegation_targets}")
-            
-            # Delegate to first target
-            first_target = delegation_targets[0] if delegation_targets else "communication_supervisor"
-            reasoning.append(f"Delegating to: {first_target}")
-            
-            return Command(update=state, goto=first_target)
+                state["workflow_stage"] = "delegating"
+                state["master_plan"] = f"Process {request_type} request"
+                state["delegation_targets"] = [fallback_supervisor]
+                state["delegated_results"] = {}
+                state["current_supervisor"] = "master_supervisor"
+                
+                for reason in reasoning:
+                    add_reasoning_to_state(state, reason)
+                
+                return Command(update=state, goto=fallback_supervisor)
         
         # STAGE 2: Collection & Assimilation (when sub-supervisors return)
         elif workflow_stage == "collecting":
@@ -484,24 +549,7 @@ def create_master_supervisor_workflow(checkpointer=None):
                 add_reasoning_to_state(state, reason)
             return Command(update=state, goto="__end__")
     
-    def route_to_subsupervisor(state: KYCAgentState) -> str:
-        """Routing logic to determine next sub-supervisor"""
-        request_type = state["request_type"]
-        user_query = state.get("user_query")
-        
-        # Direct routing for clear request types (no LLM needed)
-        if request_type in ["onboarding", "annual_review"]:
-            return "onboarding_supervisor"
-        elif request_type == "transaction":
-            return "monitoring_supervisor"
-        elif request_type in ["investigation", "alert"]:
-            return "investigation_supervisor"
-        elif request_type == "query" and user_query:
-            # Generic queries go to communication supervisor for knowledge base search
-            return "communication_supervisor"
-        else:
-            # Fallback: let master supervisor use LLM planning to decide routing
-            return "master_supervisor"
+    # Removed hardcoded routing function - master supervisor now uses LLM for all routing decisions
     
     # Build the workflow graph
     workflow = StateGraph(KYCAgentState)
@@ -510,8 +558,12 @@ def create_master_supervisor_workflow(checkpointer=None):
     workflow.add_node("todo_planning", todo_planning_node)
     workflow.add_node("todo_management", todo_management_node)
     
-    # Add master supervisor node
+    # Add master supervisor node with LLM routing tools
     workflow.add_node("master_supervisor", master_supervisor_node)
+    
+    # Add supervisor tools node for LLM routing decisions
+    supervisor_tools = ToolNode([handoff_to_supervisor])
+    workflow.add_node("supervisor_tools", supervisor_tools)
     
     # Create simple pass-through supervisor nodes for testing
     async def enhanced_communication_supervisor(state: KYCAgentState) -> KYCAgentState:
@@ -785,7 +837,7 @@ def create_master_supervisor_workflow(checkpointer=None):
         return state
     
     # Add onboarding supervisor as compiled subgraph
-    onboarding_subgraph = OnboardingSupervisorAgent.create_compiled_subgraph()
+    onboarding_subgraph = SimpleOnboardingSupervisor.create_compiled_subgraph()
     workflow.add_node("onboarding_supervisor", onboarding_subgraph)
     workflow.add_node("monitoring_supervisor", simple_monitoring_supervisor)
     workflow.add_node("investigation_supervisor", simple_investigation_supervisor)
@@ -794,224 +846,22 @@ def create_master_supervisor_workflow(checkpointer=None):
     # ALL requests go directly to master supervisor
     workflow.set_entry_point("master_supervisor")
     
-    # Note: todo_planning uses Command routing - no static edges needed
-    
-    # Master supervisor uses Command function for orchestration - no static edges needed
-    # The master supervisor will return Command(goto="target_supervisor") to route dynamically
-    
-    # Add handoff protocols for complex cases
-    workflow.add_node("evaluate_handoff", evaluate_handoff_requirements)
-    workflow.add_node("coordinate_swarm_tasks", coordinate_specialized_tasks)
-    workflow.add_node("finalize_workflow", finalize_workflow_results)
-    
-    # Sub-supervisors return to master supervisor for collection & completion control
-    # Need to update workflow_stage to "collecting" when returning
-    workflow.add_node("return_to_master_from_onboarding", lambda state: {**state, "workflow_stage": "collecting", "current_supervisor": "onboarding_supervisor"})
-    workflow.add_node("return_to_master_from_monitoring", lambda state: {**state, "workflow_stage": "collecting", "current_supervisor": "monitoring_supervisor"})
-    workflow.add_node("return_to_master_from_investigation", lambda state: {**state, "workflow_stage": "collecting", "current_supervisor": "investigation_supervisor"})
-    workflow.add_node("return_to_master_from_communication", lambda state: {**state, "workflow_stage": "collecting", "current_supervisor": "communication_supervisor"})
-    
-    # Sub-supervisors go to return nodes, which then go to master
-    workflow.add_edge("onboarding_supervisor", "return_to_master_from_onboarding")
-    workflow.add_edge("monitoring_supervisor", "return_to_master_from_monitoring") 
-    workflow.add_edge("investigation_supervisor", "return_to_master_from_investigation")
-    workflow.add_edge("communication_supervisor", "return_to_master_from_communication")
-    
-    # Return nodes go to master supervisor
-    workflow.add_edge("return_to_master_from_onboarding", "master_supervisor")
-    workflow.add_edge("return_to_master_from_monitoring", "master_supervisor")
-    workflow.add_edge("return_to_master_from_investigation", "master_supervisor")
-    workflow.add_edge("return_to_master_from_communication", "master_supervisor")
-    
-    # Todo management also returns to master supervisor for completion decisions
-    workflow.add_node("return_to_master_from_todo", lambda state: {**state, "workflow_stage": "iterating"})
-    workflow.add_edge("todo_management", "return_to_master_from_todo")
-    workflow.add_edge("return_to_master_from_todo", "master_supervisor")
-    
-    # Conditional handoff routing
+    # Master supervisor uses LLM routing via tools_condition
     workflow.add_conditional_edges(
-        "evaluate_handoff",
-        determine_handoff_action,
-        {
-            "investigation_escalation": "investigation_supervisor",
-            "swarm_coordination": "coordinate_swarm_tasks",
-            "finalize": "finalize_workflow"
-        }
+        "master_supervisor",
+        tools_condition,
+        {"tools": "supervisor_tools", END: END}
     )
     
-    workflow.add_edge("coordinate_swarm_tasks", "finalize_workflow")
-    workflow.add_edge("finalize_workflow", END)
+    # Supervisor tools route back to master supervisor
+    workflow.add_edge("supervisor_tools", "master_supervisor")
+    
+    # All other routing is handled by Command functions in the nodes
+    # No hardcoded edges needed - LLM makes intelligent routing decisions
     
     return workflow.compile(checkpointer=checkpointer)
 
-# Advanced Handoff Protocol Functions
-
-def evaluate_handoff_requirements(state: KYCAgentState) -> KYCAgentState:
-    """Evaluate if handoff to another supervisor or specialized tasks is required"""
-    logger.info("=== EVALUATING HANDOFF REQUIREMENTS ===")
-    
-    reasoning = state.get("reasoning", [])
-    decisions_made = state.get("decisions_made", [])
-    workflow_status = state.get("workflow_status", "completed")
-    
-    # Analyze the current state to determine next steps
-    handoff_reasoning = []
-    
-    # Check for investigation escalation triggers
-    investigation_triggers = [
-        state.get("sar_recommended", False),
-        "investigation" in str(decisions_made).lower(),
-        state.get("risk_level") == "critical",
-        len(state.get("compliance_flags", [])) > 3
-    ]
-    
-    if any(investigation_triggers):
-        handoff_reasoning.append("Investigation escalation required due to high-risk indicators")
-        next_action = "investigation_escalation"
-    
-    # Check for specialized swarm task requirements
-    elif any("network_analysis" in str(decisions_made).lower() or 
-             "document_analysis" in str(decisions_made).lower() or
-             "risk_assessment" in str(decisions_made).lower()
-             for decision in decisions_made):
-        handoff_reasoning.append("Specialized swarm tasks required for comprehensive analysis")
-        next_action = "swarm_coordination"
-    
-    # Default to finalization
-    else:
-        handoff_reasoning.append("No additional handoffs required - proceeding to finalization")
-        next_action = "finalize"
-    
-    # Update state with handoff evaluation
-    updated_state = state.copy()
-    updated_state.update({
-        "reasoning": reasoning + handoff_reasoning,
-        "next_handoff_action": next_action
-    })
-    
-    return updated_state
-
-def determine_handoff_action(state: KYCAgentState) -> str:
-    """Determine the specific handoff action based on state analysis"""
-    return state.get("next_handoff_action", "finalize")
-
-def coordinate_specialized_tasks(state: KYCAgentState) -> KYCAgentState:
-    """Coordinate specialized swarm tasks for complex analysis"""
-    logger.info("=== COORDINATING SPECIALIZED SWARM TASKS ===")
-    
-    from .kyc_swarm_agents import KYCSwarmCoordinator
-    
-    swarm_coordinator = KYCSwarmCoordinator()
-    customer_id = state.get("customer_id")
-    
-    # Determine required specialized tasks based on state
-    specialized_tasks = []
-    
-    # Risk assessment task
-    if state.get("risk_level") in ["high", "critical"]:
-        specialized_tasks.append({
-            "task_type": "risk_assessment",
-            "entity_id": customer_id,
-            "assessment_type": "customer",
-            "risk_factors": {
-                "compliance_flags": state.get("compliance_flags", []),
-                "edd_required": state.get("edd_required", False)
-            }
-        })
-    
-    # Network analysis for investigation cases
-    if "investigation" in state.get("request_type", ""):
-        specialized_tasks.append({
-            "task_type": "network_analysis",
-            "primary_entity_id": customer_id,
-            "depth": 2,
-            "relationship_types": ["all"]
-        })
-    
-    # Document analysis if documents are involved
-    if state.get("customer_data", {}).get("documents_provided"):
-        specialized_tasks.append({
-            "task_type": "document_analysis",
-            "document_id": "customer_docs",
-            "document_type": "mixed",
-            "document_data": state.get("customer_data", {}).get("documents_provided", {})
-        })
-    
-    # Execute specialized tasks (async coordination)
-    swarm_results = []
-    try:
-        import asyncio
-        swarm_results = asyncio.run(swarm_coordinator.coordinate_swarm_tasks(specialized_tasks))
-    except Exception as e:
-        logger.error(f"Swarm task coordination failed: {e}")
-        swarm_results = [{"task_type": "error", "error": str(e)}]
-    
-    # Update state with swarm results
-    updated_state = state.copy()
-    updated_state.update({
-        "swarm_task_results": swarm_results,
-        "specialized_analysis_completed": True,
-        "reasoning": state.get("reasoning", []) + [
-            f"Completed {len(specialized_tasks)} specialized swarm tasks",
-            f"Swarm analysis results integrated into workflow"
-        ]
-    })
-    
-    return updated_state
-
-def finalize_workflow_results(state: KYCAgentState) -> KYCAgentState:
-    """Finalize workflow with comprehensive results summary"""
-    logger.info("=== FINALIZING WORKFLOW RESULTS ===")
-    
-    # Compile comprehensive workflow summary
-    workflow_summary = {
-        "request_id": state.get("request_id"),
-        "request_type": state.get("request_type"),
-        "customer_id": state.get("customer_id"),
-        "supervisors_involved": [
-            decision.get("agent", "unknown") 
-            for decision in state.get("decisions_made", [])
-            if "supervisor" in decision.get("agent", "")
-        ],
-        "total_decisions": len(state.get("decisions_made", [])),
-        "actions_taken": len(state.get("actions_taken", [])),
-        "final_risk_level": state.get("risk_level"),
-        "hitl_required": state.get("hitl_required", False),
-        "compliance_flags": state.get("compliance_flags", []),
-        "edd_required": state.get("edd_required", False),
-        "sar_recommended": state.get("sar_recommended", False),
-        "account_blocked": state.get("account_blocked", False),
-        "specialized_analysis": state.get("specialized_analysis_completed", False),
-        "workflow_duration_ms": 0,  # Would calculate actual duration
-        "confidence_score": state.get("confidence_score", 0.0)
-    }
-    
-    # Generate final explanation
-    final_explanation = f"""
-    KYC Workflow Completed:
-    - Request Type: {state.get('request_type', 'unknown')}
-    - Risk Level: {state.get('risk_level', 'medium')}
-    - Supervisors Involved: {len(set(workflow_summary['supervisors_involved']))}
-    - Total Decisions: {workflow_summary['total_decisions']}
-    - HITL Required: {workflow_summary['hitl_required']}
-    - Compliance Actions: {len(workflow_summary['compliance_flags'])} flags identified
-    """
-    
-    # Final state update
-    updated_state = state.copy()
-    updated_state.update({
-        "workflow_status": "completed",
-        "current_agent": "workflow_finalizer",
-        "workflow_summary": workflow_summary,
-        "explanation": final_explanation.strip(),
-        "reasoning": state.get("reasoning", []) + [
-            "Workflow finalization completed",
-            "All required analysis and decisions recorded",
-            "Results ready for human review if required"
-        ]
-    })
-    
-    return updated_state
+# Removed hardcoded handoff protocol functions - all routing now handled by LLM via Command pattern
 
 # Communication Sub-Supervisor with Query Intelligence  
 def create_communication_supervisor_workflow():

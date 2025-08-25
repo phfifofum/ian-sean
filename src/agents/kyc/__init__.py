@@ -18,7 +18,7 @@ Key Components:
 """
 
 from .kyc_workflows import create_master_supervisor_workflow, create_kyc_request
-from .kyc_onboarding_supervisor import OnboardingSupervisorAgent
+from .kyc_onboarding_supervisor import SimpleOnboardingSupervisor
 from .kyc_monitoring_supervisor import MonitoringSupervisorAgent
 from .kyc_investigation_supervisor import InvestigationSupervisorAgent
 from .kyc_swarm_agents import KYCSwarmCoordinator
@@ -27,7 +27,7 @@ from .kyc_state_schemas import KYCAgentState, RequestType, WorkflowStatus
 __all__ = [
     'create_master_supervisor_workflow',
     'create_kyc_request',
-    'OnboardingSupervisorAgent',
+    'SimpleOnboardingSupervisor',
     'MonitoringSupervisorAgent', 
     'InvestigationSupervisorAgent',
     'KYCSwarmCoordinator',
