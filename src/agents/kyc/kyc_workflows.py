@@ -304,13 +304,8 @@ def create_master_supervisor_workflow(checkpointer=None):
             todos = []
             delegation_targets = []
             
-            if user_query:
-                plan = f"Answer compliance query: {user_query}"
-                todos = ["Search AML regulations", "Search internal policies", "Synthesize response"]
-                delegation_targets = ["communication_supervisor"]
-                risk_level = "low"
-                
-            elif request_type == "onboarding":
+            # Route based on request_type first (deterministic routing)
+            if request_type == "onboarding":
                 plan = "Complete customer onboarding process"
                 todos = ["Collect documents", "Verify identity", "Assess risk", "Make onboarding decision"]
                 delegation_targets = ["onboarding_supervisor"]
@@ -327,6 +322,20 @@ def create_master_supervisor_workflow(checkpointer=None):
                 todos = ["Gather evidence", "Analyze patterns", "Prepare case", "Make investigation decision"]
                 delegation_targets = ["investigation_supervisor"]
                 risk_level = "high"
+                
+            elif user_query:
+                # Fallback for generic compliance queries
+                plan = f"Answer compliance query: {user_query}"
+                todos = ["Search AML regulations", "Search internal policies", "Synthesize response"]
+                delegation_targets = ["communication_supervisor"]
+                risk_level = "low"
+                
+            else:
+                # Default fallback
+                plan = "Process compliance request"
+                todos = ["Analyze request", "Determine appropriate response"]
+                delegation_targets = ["communication_supervisor"]
+                risk_level = "low"
             
             # Update state with plan and prepare for delegation
             state["workflow_stage"] = "delegating"
@@ -480,16 +489,19 @@ def create_master_supervisor_workflow(checkpointer=None):
         request_type = state["request_type"]
         user_query = state.get("user_query")
         
-        if user_query:
-            return "communication_supervisor"
-        elif request_type in ["onboarding", "annual_review"]:
+        # Direct routing for clear request types (no LLM needed)
+        if request_type in ["onboarding", "annual_review"]:
             return "onboarding_supervisor"
         elif request_type == "transaction":
             return "monitoring_supervisor"
         elif request_type in ["investigation", "alert"]:
             return "investigation_supervisor"
+        elif request_type == "query" and user_query:
+            # Generic queries go to communication supervisor for knowledge base search
+            return "communication_supervisor"
         else:
-            return "investigation_supervisor"  # Default fallback
+            # Fallback: let master supervisor use LLM planning to decide routing
+            return "master_supervisor"
     
     # Build the workflow graph
     workflow = StateGraph(KYCAgentState)
