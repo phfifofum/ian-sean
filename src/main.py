@@ -1169,6 +1169,12 @@ class TestSearchRequest(BaseModel):
     agent_type: str = "kyc"
     limit: int = 5
 
+class GenerateCustomerDataRequest(BaseModel):
+    """Request to generate sample customer data"""
+    customer_type: Optional[str] = "individual"  # individual or corporate
+    risk_profile: Optional[str] = "medium"  # low, medium, high
+    country: Optional[str] = "United Kingdom"
+
 @app.post("/dev/test-unified-search")
 async def test_unified_search(request: TestSearchRequest):
     """Test unified search with specific index and agent type"""
@@ -1346,6 +1352,107 @@ async def run_daily_crawl_job(direct_urls: Optional[List[str]] = None):
     except Exception as e:
         logger.error(f"Daily crawl job failed: {e}")
         raise
+
+@app.post("/api/kyc/generate-customer-data")
+async def generate_customer_data(request: GenerateCustomerDataRequest):
+    """Generate realistic sample customer data for KYC onboarding using LLM"""
+    try:
+        logger.info(f"🎲 Generating customer data: {request.customer_type}, {request.risk_profile}, {request.country}")
+        
+        # Initialize LLM
+        llm = ChatAnthropic(
+            model="claude-sonnet-4-20250514",
+            temperature=0.8,  # Higher temperature for varied data generation
+            max_tokens=1500
+        )
+        
+        system_prompt = """You are a realistic customer data generator for KYC onboarding. Generate diverse, realistic customer information that matches the specified profile. 
+
+IMPORTANT: 
+- Create realistic but fictional data
+- Use proper formatting for dates, phone numbers, addresses
+- Generate varied but believable information
+- Include all required KYC fields
+- Ensure data consistency (e.g., names match nationality)
+
+Return ONLY a JSON object with the customer data, no additional text."""
+
+        human_prompt = f"""Generate realistic customer data for KYC onboarding with these parameters:
+
+Customer Type: {request.customer_type}
+Risk Profile: {request.risk_profile}
+Country: {request.country}
+
+Required fields (return as JSON):
+{{
+  "first_name": "realistic first name",
+  "last_name": "realistic surname",
+  "email": "realistic email address",
+  "phone": "realistic phone number with country code",
+  "date_of_birth": "YYYY-MM-DD format (realistic age 25-65)",
+  "nationality": "nationality matching country",
+  "country_of_residence": "country name",
+  "city": "realistic city in that country", 
+  "address": "realistic street address",
+  "postal_code": "realistic postal code",
+  "customer_type": "{request.customer_type}",
+  "occupation": "realistic occupation",
+  "employer": "realistic employer name",
+  "annual_income": "realistic annual income number",
+  "source_of_funds": "realistic source description",
+  "risk_assessment": "{request.risk_profile}",
+  "purpose_of_relationship": "realistic purpose for precious metals trading",
+  "expected_transaction_volume": "realistic transaction amount",
+  "identification_type": "passport or national_id",
+  "identification_number": "realistic document number",
+  "identification_expiry": "YYYY-MM-DD format (future date)",
+  "pep_status": false,
+  "sanctions_screening": "clear",
+  "customer_number": "generated unique customer ID"
+}}
+
+Make the data realistic and varied each time."""
+
+        try:
+            messages = [
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=human_prompt)
+            ]
+            
+            response = await llm.ainvoke(messages)
+            
+            # Parse the JSON response
+            customer_data = json.loads(response.content.strip())
+            
+            logger.info(f"✅ Generated customer data for {customer_data.get('first_name')} {customer_data.get('last_name')}")
+            
+            return {
+                "status": "success",
+                "customer_data": customer_data,
+                "generation_timestamp": datetime.now().isoformat()
+            }
+            
+        except json.JSONDecodeError as e:
+            logger.error(f"❌ Failed to parse LLM response as JSON: {e}")
+            # Fallback with basic data
+            return {
+                "status": "success", 
+                "customer_data": {
+                    "first_name": "John",
+                    "last_name": "Smith", 
+                    "email": "john.smith@example.com",
+                    "phone": "+44 20 1234 5678",
+                    "customer_type": request.customer_type,
+                    "country_of_residence": request.country,
+                    "customer_number": f"CUST{datetime.now().strftime('%Y%m%d%H%M%S')}"
+                },
+                "generation_timestamp": datetime.now().isoformat(),
+                "note": "Used fallback data due to LLM parsing error"
+            }
+            
+    except Exception as e:
+        logger.error(f"❌ Customer data generation failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to generate customer data: {str(e)}")
 
 if __name__ == "__main__":
     # Configure logging

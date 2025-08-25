@@ -20,6 +20,10 @@ const AgentWindow = () => {
   // Customer registration modal state
   const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [customerCreationSuccess, setCustomerCreationSuccess] = useState(null);
+  
+  // KYC onboarding form state
+  const [kycFormData, setKycFormData] = useState({});
+  const [isGeneratingData, setIsGeneratingData] = useState(false);
 
   // Fallback prompts for different agent types (used when dynamic prompts fail)
   const fallbackPrompts = {
@@ -206,6 +210,61 @@ const AgentWindow = () => {
   };
 
   // Handle customer creation success
+  // Generate customer data using backend LLM
+  const generateCustomerData = async () => {
+    setIsGeneratingData(true);
+    try {
+      const response = await axios.post('/api/kyc/generate-customer-data', {
+        customer_type: 'individual',
+        risk_profile: 'medium',
+        country: 'United Kingdom'
+      });
+      
+      if (response.data.status === 'success') {
+        setKycFormData(response.data.customer_data);
+        setError(null);
+      } else {
+        setError('Failed to generate customer data');
+      }
+    } catch (error) {
+      console.error('Error generating customer data:', error);
+      setError('Failed to generate customer data: ' + error.message);
+    } finally {
+      setIsGeneratingData(false);
+    }
+  };
+
+  const handleFormChange = (field, value) => {
+    setKycFormData(prev => ({
+      ...prev,
+      [field]: value
+    }));
+  };
+
+  const submitKycForm = async () => {
+    try {
+      setIsLoading(true);
+      const response = await axios.post('/api/customers/create', kycFormData);
+      
+      if (response.data.success) {
+        handleCustomerCreated({
+          customer_number: response.data.customer_number,
+          name: `${kycFormData.first_name} ${kycFormData.last_name}`
+        });
+        
+        // Clear form
+        setKycFormData({});
+      } else {
+        setError(response.data.error || 'Failed to create customer');
+      }
+    } catch (error) {
+      console.error('Error creating customer:', error);
+      setError('Failed to create customer: ' + error.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleCustomerCreated = (customerInfo) => {
     console.log('Customer created:', customerInfo);
     
