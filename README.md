@@ -52,6 +52,64 @@ A comprehensive **LLM-first news intelligence system** built with **Claude Sonne
 └──────────────────────┴──────────────────────┴─────────────────────────────────────┘
 ```
 
+## 🔍 Database Viewing & Administration
+
+The system uses multiple database layers that can be explored using dedicated UI tools:
+
+### **Elasticsearch UI - Kibana**
+- **Access**: http://localhost:5601 (after running `docker-compose -f docker-compose.dev.yml up -d`)
+- **Purpose**: View and query Elasticsearch indices (`bullion_articles`, `kyc_knowledge_base`, `internal_policies`)
+- **Features**: 
+  - **Analytics > Discover**: Browse and search documents
+  - **Analytics > Dashboard**: Create visualizations 
+  - **Dev Tools**: Run raw Elasticsearch queries
+  - **Stack Management**: Index management and settings
+
+### **Neo4j Graph Database UI**
+- **Access**: http://localhost:7474 (when Neo4j container running)
+- **Purpose**: Explore Graph RAG relationships and nodes
+- **Features**:
+  - Interactive graph visualization
+  - Cypher query console  
+  - Database information and metrics
+  - Relationship exploration
+
+### **Sample Queries to Try**
+
+**In Kibana Dev Tools**:
+```json
+# Search KYC documents
+GET kyc_knowledge_base/_search
+{
+  "query": {
+    "match": {
+      "title": "customer due diligence"
+    }
+  }
+}
+
+# View all bullion articles
+GET bullion_articles/_search
+{
+  "size": 10,
+  "sort": [{"created_at": "desc"}]
+}
+```
+
+**In Neo4j Browser**:
+```cypher
+// View all article nodes
+MATCH (n:Article) RETURN n LIMIT 25
+
+// Find articles related to compliance
+MATCH (a:Article)-[r]->(t:Topic) 
+WHERE t.name CONTAINS 'compliance' 
+RETURN a, r, t
+
+// View relationship types
+CALL db.relationshipTypes() YIELD relationshipType RETURN relationshipType
+```
+
 ## 📊 Complete Data Flow Schematic
 
 ```
