@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from datetime import datetime
 from enum import Enum
 import uuid
+import json
 from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
 import operator
@@ -142,41 +143,299 @@ class AgentAction(BaseModel):
     error_message: Optional[str] = None
 
 class CustomerProfile(BaseModel):
-    """Enhanced customer profile for agent analysis"""
-    customer_id: str
+    """Comprehensive customer profile matching unified PostgreSQL schema"""
+    # Primary identification
+    id: Optional[str] = None
+    customer_number: Optional[str] = None
+    customer_id: Optional[str] = None  # For backward compatibility
     customer_type: CustomerType
-    risk_category: RiskLevel
-    kyc_status: str
     
-    # Personal/Corporate Information
-    name: str
+    # Personal Information
+    first_name: Optional[str] = None
+    middle_name: Optional[str] = None
+    last_name: Optional[str] = None
+    name: Optional[str] = None  # Computed field for backward compatibility
+    date_of_birth: Optional[datetime] = None
+    gender: Optional[str] = None
+    nationality: Optional[str] = None
+    place_of_birth: Optional[str] = None
+    
+    # Corporate Information
+    company_name: Optional[str] = None
+    incorporation_date: Optional[datetime] = None
+    jurisdiction_of_incorporation: Optional[str] = None
+    company_registration_number: Optional[str] = None
+    company_info: Optional[Dict[str, Any]] = None  # Backward compatibility
+    
+    # Contact Information
     email: Optional[str] = None
     phone: Optional[str] = None
-    address: Optional[Dict[str, str]] = None
-    company_info: Optional[Dict[str, Any]] = None
+    phone_secondary: Optional[str] = None
+    address_line1: Optional[str] = None
+    address_line2: Optional[str] = None
+    city: Optional[str] = None
+    postal_code: Optional[str] = None
+    country: Optional[str] = None
+    address: Optional[Dict[str, str]] = None  # Backward compatibility
     
-    # Risk Factors
-    pep_status: bool = False
-    sanctions_matches: List[str] = Field(default_factory=list)
-    adverse_media_matches: List[str] = Field(default_factory=list)
-    high_risk_jurisdiction: bool = False
+    # Mailing Address (if different)
+    mailing_same_as_primary: bool = True
+    mailing_address_line1: Optional[str] = None
+    mailing_address_line2: Optional[str] = None
+    mailing_city: Optional[str] = None
+    mailing_postal_code: Optional[str] = None
+    mailing_country: Optional[str] = None
     
-    # Financial Information
-    declared_source_of_wealth: Optional[str] = None
-    declared_source_of_funds: Optional[str] = None
+    # Employment & Financial Information
+    occupation: Optional[str] = None
+    employer_name: Optional[str] = None
+    employer_address: Optional[str] = None
+    employment_status: Optional[str] = None
     annual_income_range: Optional[str] = None
-    investment_objectives: Optional[str] = None
+    net_worth_range: Optional[str] = None
+    declared_source_of_wealth: Optional[str] = None
+    source_of_wealth: Optional[str] = None
+    declared_source_of_funds: Optional[str] = None
+    source_of_funds: Optional[str] = None
     
     # Trading Profile
-    preferred_metals: List[str] = Field(default_factory=list)
     trading_experience: Optional[str] = None
+    investment_objectives: Optional[str] = None
+    preferred_metals: List[str] = Field(default_factory=list)
+    storage_preferences: Optional[str] = None
+    risk_tolerance: Optional[str] = None
+    expected_trading_frequency: Optional[str] = None
+    expected_monthly_volume: Optional[float] = None
     annual_trading_limit: Optional[float] = None
+    single_transaction_limit: Optional[float] = None
     
-    # Compliance History
-    previous_sars: int = 0
-    compliance_violations: List[str] = Field(default_factory=list)
+    # Account Status
+    account_status: Optional[str] = None
+    account_tier: Optional[str] = None
+    relationship_start_date: Optional[datetime] = None
+    relationship_end_date: Optional[datetime] = None
+    
+    # KYC Process Status
+    kyc_status: str
+    kyc_started_at: Optional[datetime] = None
+    kyc_completed_at: Optional[datetime] = None
+    kyc_approved_by: Optional[str] = None
+    kyc_rejected_by: Optional[str] = None
+    kyc_rejection_reason: Optional[str] = None
+    kyc_notes: Optional[str] = None
+    verification_level: Optional[str] = None
+    
+    # Risk Assessment
+    risk_category: RiskLevel
+    risk_level: Optional[str] = None
+    risk_score: Optional[int] = None
+    risk_factors: List[str] = Field(default_factory=list)
+    risk_assessment_date: Optional[datetime] = None
+    risk_assessment_notes: Optional[str] = None
+    
+    # Identity Verification
+    identity_verified: bool = False
+    identity_verification_status: Optional[str] = None
+    identity_verification_method: Optional[str] = None
+    identity_documents: List[Dict[str, Any]] = Field(default_factory=list)
+    identity_verification_date: Optional[datetime] = None
+    identity_verified_by: Optional[str] = None
+    identity_verification_score: Optional[int] = None
+    
+    # Address Verification
+    address_verified: bool = False
+    address_verification_status: Optional[str] = None
+    address_verification_method: Optional[str] = None
+    address_documents: List[Dict[str, Any]] = Field(default_factory=list)
+    address_verification_date: Optional[datetime] = None
+    
+    # Source of Wealth/Funds Verification
+    source_verification_status: Optional[str] = None
+    source_documentation_received: List[Dict[str, Any]] = Field(default_factory=list)
+    source_verification_date: Optional[datetime] = None
+    
+    # PEP (Politically Exposed Person) Status
+    is_pep: bool = False
+    pep_status: bool = False  # Backward compatibility
+    pep_category: Optional[str] = None
+    pep_position: Optional[str] = None
+    pep_country: Optional[str] = None
+    pep_screening_status: Optional[str] = None
+    pep_screening_result: Optional[str] = None
+    pep_matches: List[Dict[str, Any]] = Field(default_factory=list)
+    pep_screening_date: Optional[datetime] = None
+    pep_verification_date: Optional[datetime] = None
+    pep_notes: Optional[str] = None
+    
+    # Sanctions & Watchlist Screening
+    sanctions_screened: bool = False
+    sanctions_screening_status: Optional[str] = None
+    sanctions_screening_result: Optional[str] = None
+    sanctions_screening_date: Optional[datetime] = None
+    sanctions_match_found: bool = False
+    sanctions_matches: List[str] = Field(default_factory=list)  # Backward compatibility
+    sanctions_match_details: List[Dict[str, Any]] = Field(default_factory=list)
+    
+    watchlist_screened: bool = False
+    adverse_media_screening_status: Optional[str] = None
+    adverse_media_screening_result: Optional[str] = None
+    adverse_media_matches: List[str] = Field(default_factory=list)
+    adverse_media_match_details: List[Dict[str, Any]] = Field(default_factory=list)
+    adverse_media_screening_date: Optional[datetime] = None
+    high_risk_jurisdiction: bool = False
+    
+    # Enhanced Due Diligence (EDD)
+    edd_required: bool = False
+    edd_completed: bool = False
+    edd_reason: Optional[str] = None
+    edd_status: Optional[str] = None
+    edd_completion_date: Optional[datetime] = None
+    edd_triggers: List[str] = Field(default_factory=list)
+    edd_documents: List[Dict[str, Any]] = Field(default_factory=list)
+    edd_findings: Optional[str] = None
+    edd_notes: Optional[str] = None
+    
+    # Third-Party Verification Services
+    sumsub_applicant_id: Optional[str] = None
+    sumsub_check_ids: List[str] = Field(default_factory=list)
+    sumsub_status: Optional[str] = None
+    sumsub_result: Optional[str] = None
+    sumsub_review_status: Optional[str] = None
+    sumsub_rejection_labels: List[str] = Field(default_factory=list)
+    sumsub_verification_level: Optional[str] = None
+    sumsub_webhook_received: Optional[datetime] = None
+    sumsub_last_sync: Optional[datetime] = None
+    sumsub_webhook_data: Dict[str, Any] = Field(default_factory=dict)
+    
+    # Trading Limits and Restrictions
+    trading_limits_applied: bool = False
+    credit_limit: Optional[float] = None
+    restricted_products: List[str] = Field(default_factory=list)
+    restricted_countries: List[str] = Field(default_factory=list)
+    
+    # Monitoring and Review
+    periodic_review_required: bool = True
+    next_review_date: Optional[datetime] = None
+    next_review_due: Optional[datetime] = None  # Backward compatibility
     last_review_date: Optional[datetime] = None
-    next_review_due: Optional[datetime] = None
+    review_frequency_months: Optional[int] = None
+    
+    # Document Management
+    document_folder_path: Optional[str] = None
+    encrypted_document_refs: List[Dict[str, Any]] = Field(default_factory=list)
+    document_retention_date: Optional[datetime] = None
+    uploaded_documents: List[Dict[str, Any]] = Field(default_factory=list)
+    document_verification_status: Dict[str, str] = Field(default_factory=dict)
+    missing_documents: List[str] = Field(default_factory=list)
+    
+    # Communication Preferences & History
+    communication_method: Optional[str] = None
+    marketing_consent: bool = False
+    price_alert_consent: bool = True
+    communication_history: List[Dict[str, Any]] = Field(default_factory=list)
+    last_contact_date: Optional[datetime] = None
+    
+    # Customer Response Management
+    customer_notified: bool = False
+    notification_date: Optional[datetime] = None
+    customer_response_required: bool = False
+    customer_response_deadline: Optional[datetime] = None
+    customer_response_received: bool = False
+    
+    # Compliance & Regulatory
+    compliance_status: Optional[str] = None
+    compliance_notes: Optional[str] = None
+    aml_status: Optional[str] = None
+    cdd_completed: bool = False
+    cdd_completion_date: Optional[datetime] = None
+    regulatory_requirements: List[str] = Field(default_factory=list)
+    internal_risk_notes: Optional[str] = None
+    special_handling_instructions: Optional[str] = None
+    compliance_violations: List[str] = Field(default_factory=list)  # Backward compatibility
+    
+    # Regulatory Reporting
+    regulatory_reporting_required: bool = False
+    sar_filed: bool = False
+    sar_filing_date: Optional[datetime] = None
+    other_regulatory_filings: List[Dict[str, Any]] = Field(default_factory=list)
+    previous_sars: int = 0  # Backward compatibility
+    
+    # Agent & Workflow Information
+    assigned_agent_id: Optional[str] = None
+    workflow_state: Optional[str] = None
+    workflow_history: List[Dict[str, Any]] = Field(default_factory=list)
+    current_workflow_step: Optional[str] = None
+    workflow_notes: Optional[str] = None
+    pending_approval_by: Optional[str] = None
+    approved_by: Optional[str] = None
+    approval_date: Optional[datetime] = None
+    approval_notes: Optional[str] = None
+    rejection_date: Optional[datetime] = None
+    
+    # System Integration
+    external_kyc_reference: Optional[str] = None
+    third_party_risk_scores: Dict[str, float] = Field(default_factory=dict)
+    status_change_history: List[Dict[str, Any]] = Field(default_factory=list)
+    
+    # System & Metadata
+    data_source: Optional[str] = None
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
+    referral_source: Optional[str] = None
+    utm_parameters: Dict[str, str] = Field(default_factory=dict)
+    
+    # Timestamps
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    created_by: Optional[str] = None
+    updated_by: Optional[str] = None
+    last_modified_by: Optional[str] = None
+    version: int = 1
+    
+    # Soft Delete
+    deleted_at: Optional[datetime] = None
+    deleted_by: Optional[str] = None
+    
+    def get_full_name(self) -> str:
+        """Get customer's full name"""
+        if self.name:
+            return self.name
+        
+        name_parts = []
+        if self.first_name:
+            name_parts.append(self.first_name)
+        if self.middle_name:
+            name_parts.append(self.middle_name)
+        if self.last_name:
+            name_parts.append(self.last_name)
+        
+        return " ".join(name_parts) if name_parts else self.company_name or "Unknown"
+    
+    def get_primary_address(self) -> Dict[str, str]:
+        """Get primary address as dictionary"""
+        return {
+            "line1": self.address_line1 or "",
+            "line2": self.address_line2 or "",
+            "city": self.city or "",
+            "postal_code": self.postal_code or "",
+            "country": self.country or ""
+        }
+    
+    def is_high_risk(self) -> bool:
+        """Check if customer is considered high risk"""
+        return (
+            self.risk_category in [RiskLevel.HIGH, RiskLevel.CRITICAL] or
+            self.is_pep or
+            self.sanctions_match_found or
+            self.edd_required or
+            self.high_risk_jurisdiction
+        )
+    
+    def needs_review(self) -> bool:
+        """Check if customer needs periodic review"""
+        if not self.next_review_date:
+            return False
+        return datetime.now().date() >= self.next_review_date.date()
 
 class TransactionData(BaseModel):
     """Transaction information for monitoring and analysis"""
@@ -209,9 +468,10 @@ class TransactionData(BaseModel):
     velocity_flags: List[str] = Field(default_factory=list)
 
 class KYCVerificationResult(BaseModel):
-    """Results from third-party KYC verification"""
-    provider: str  # "onfido", "sumsub"
+    """Enhanced results from third-party KYC verification with unified schema support"""
+    provider: str  # "sumsub", "onfido", "mock"
     verification_id: str
+    applicant_id: Optional[str] = None  # Provider-specific applicant ID
     status: str
     overall_result: str
     
@@ -226,14 +486,85 @@ class KYCVerificationResult(BaseModel):
     sanctions_screening: Dict[str, Any]
     adverse_media_screening: Dict[str, Any]
     
+    # Enhanced Screening Details
+    pep_matches: List[Dict[str, Any]] = Field(default_factory=list)
+    sanctions_matches: List[Dict[str, Any]] = Field(default_factory=list)
+    adverse_media_matches: List[Dict[str, Any]] = Field(default_factory=list)
+    
     # Risk Assessment
     risk_score: Optional[float] = None
+    risk_level: Optional[str] = None
     risk_flags: List[str] = Field(default_factory=list)
+    risk_factors: List[str] = Field(default_factory=list)
+    
+    # Document Analysis
+    documents_analyzed: List[Dict[str, Any]] = Field(default_factory=list)
+    document_quality_scores: Dict[str, float] = Field(default_factory=dict)
+    document_verification_status: Dict[str, str] = Field(default_factory=dict)
+    
+    # Rejection and Review Details
+    rejection_labels: List[str] = Field(default_factory=list)
+    rejection_reasons: List[str] = Field(default_factory=list)
+    manual_review_required: bool = False
+    review_triggers: List[str] = Field(default_factory=list)
     
     # Processing Info
     verification_date: datetime
     confidence_score: float
-    manual_review_required: bool = False
+    processing_time_seconds: Optional[float] = None
+    webhook_data: Optional[Dict[str, Any]] = None
+    
+    # Integration with Customer Profile
+    customer_id: Optional[str] = None
+    customer_profile_updated: bool = False
+    database_sync_status: Optional[str] = None
+    
+    # Compliance Implications
+    compliance_status: Optional[str] = None
+    edd_triggered: bool = False
+    edd_triggers: List[str] = Field(default_factory=list)
+    regulatory_flags: List[str] = Field(default_factory=list)
+    
+    def get_overall_risk_level(self) -> str:
+        """Determine overall risk level based on verification results"""
+        if self.risk_level:
+            return self.risk_level
+            
+        # Determine from screening results
+        if self.sanctions_matches or any("high" in flag.lower() for flag in self.risk_flags):
+            return "high"
+        elif self.pep_matches or self.manual_review_required:
+            return "medium"
+        elif self.overall_result.lower() == "approved":
+            return "low"
+        else:
+            return "medium"
+    
+    def requires_edd(self) -> bool:
+        """Check if Enhanced Due Diligence is required"""
+        return (
+            self.edd_triggered or
+            bool(self.sanctions_matches) or
+            bool(self.pep_matches) or
+            self.get_overall_risk_level() in ["high", "critical"] or
+            self.manual_review_required
+        )
+    
+    def get_compliance_summary(self) -> Dict[str, Any]:
+        """Get compliance summary for customer profile update"""
+        return {
+            "verification_status": self.status,
+            "overall_result": self.overall_result,
+            "risk_level": self.get_overall_risk_level(),
+            "risk_score": self.risk_score,
+            "pep_status": bool(self.pep_matches),
+            "sanctions_match": bool(self.sanctions_matches),
+            "adverse_media_match": bool(self.adverse_media_matches),
+            "edd_required": self.requires_edd(),
+            "manual_review_required": self.manual_review_required,
+            "verification_date": self.verification_date,
+            "confidence_score": self.confidence_score
+        }
 
 class ComplianceFlags(TypedDict):
     """Compliance flags and alerts"""
@@ -358,10 +689,16 @@ class KYCAgentState(TypedDict):
     account_blocked: bool
     processing_priority: Literal["low", "medium", "high", "critical"]
     
-    # Core Data
+    # Core Data - Enhanced with unified schema support
     customer_profile: Optional[CustomerProfile]
     transaction_data: Optional[TransactionData]
     kyc_results: Optional[KYCVerificationResult]
+    
+    # Database Integration
+    customer_database_id: Optional[str]  # PostgreSQL customer table ID
+    customer_database_sync_status: str  # "pending", "synced", "failed"
+    database_update_required: bool  # Flag for pending database updates
+    database_update_fields: Annotated[List[str], operator.add]  # Fields requiring updates
     
     # Agent Intelligence - multiple nodes add to these lists
     decisions_made: Annotated[List[AgentDecision], operator.add]
@@ -467,12 +804,133 @@ def update_workflow_status(state: KYCAgentState, status: WorkflowStatus):
 # Note: TypedDict doesn't support inheritance like Pydantic BaseModel
 # All specialized fields are included in the main KYCAgentState
 
+# Enhanced factory functions for unified schema integration
+def create_customer_profile_from_db(db_record: Dict[str, Any]) -> CustomerProfile:
+    """Create CustomerProfile from PostgreSQL database record"""
+    # Handle JSONB fields
+    jsonb_fields = ['preferred_metals', 'risk_factors', 'identity_documents', 
+                   'address_documents', 'communication_history', 'workflow_history']
+    
+    for field in jsonb_fields:
+        if field in db_record and isinstance(db_record[field], str):
+            try:
+                db_record[field] = json.loads(db_record[field])
+            except:
+                db_record[field] = []
+    
+    # Map database fields to CustomerProfile
+    profile_data = {
+        'id': db_record.get('id'),
+        'customer_number': db_record.get('customer_number'),
+        'customer_id': db_record.get('id'),  # Backward compatibility
+        'customer_type': CustomerType(db_record.get('customer_type', 'individual')),
+        'first_name': db_record.get('first_name'),
+        'middle_name': db_record.get('middle_name'),
+        'last_name': db_record.get('last_name'),
+        'email': db_record.get('email'),
+        'phone': db_record.get('phone'),
+        'date_of_birth': db_record.get('date_of_birth'),
+        'nationality': db_record.get('nationality'),
+        'place_of_birth': db_record.get('place_of_birth'),
+        'address_line1': db_record.get('address_line1'),
+        'address_line2': db_record.get('address_line2'),
+        'city': db_record.get('city'),
+        'postal_code': db_record.get('postal_code'),
+        'country': db_record.get('country'),
+        'occupation': db_record.get('occupation'),
+        'employer_name': db_record.get('employer_name'),
+        'employment_status': db_record.get('employment_status'),
+        'annual_income_range': db_record.get('annual_income_range'),
+        'source_of_wealth': db_record.get('source_of_wealth'),
+        'source_of_funds': db_record.get('source_of_funds'),
+        'trading_experience': db_record.get('trading_experience'),
+        'investment_objectives': db_record.get('investment_objectives'),
+        'preferred_metals': db_record.get('preferred_metals', []),
+        'risk_tolerance': db_record.get('risk_tolerance'),
+        'expected_monthly_volume': db_record.get('expected_monthly_volume'),
+        'account_status': db_record.get('account_status'),
+        'account_tier': db_record.get('account_tier'),
+        'kyc_status': db_record.get('kyc_status', 'pending'),
+        'risk_category': RiskLevel(db_record.get('risk_level', 'medium')),
+        'risk_score': db_record.get('risk_score'),
+        'risk_factors': db_record.get('risk_factors', []),
+        'identity_verified': db_record.get('identity_verified', False),
+        'address_verified': db_record.get('address_verified', False),
+        'is_pep': db_record.get('is_pep', False),
+        'sanctions_match_found': db_record.get('sanctions_match_found', False),
+        'edd_required': db_record.get('edd_required', False),
+        'sumsub_applicant_id': db_record.get('sumsub_applicant_id'),
+        'created_at': db_record.get('created_at'),
+        'updated_at': db_record.get('updated_at')
+    }
+    
+    # Remove None values and create profile
+    clean_data = {k: v for k, v in profile_data.items() if v is not None}
+    return CustomerProfile(**clean_data)
+
+def create_db_update_from_profile(customer_profile: CustomerProfile) -> Dict[str, Any]:
+    """Create database update dict from CustomerProfile"""
+    update_data = {}
+    
+    # Map profile fields to database columns
+    field_mappings = {
+        'first_name': 'first_name',
+        'middle_name': 'middle_name', 
+        'last_name': 'last_name',
+        'email': 'email',
+        'phone': 'phone',
+        'kyc_status': 'kyc_status',
+        'risk_level': 'risk_level',
+        'risk_score': 'risk_score',
+        'identity_verified': 'identity_verified',
+        'address_verified': 'address_verified',
+        'is_pep': 'is_pep',
+        'edd_required': 'edd_required',
+        'sumsub_applicant_id': 'sumsub_applicant_id',
+        'account_status': 'account_status'
+    }
+    
+    for profile_field, db_field in field_mappings.items():
+        value = getattr(customer_profile, profile_field, None)
+        if value is not None:
+            update_data[db_field] = value
+    
+    # Handle list fields that need JSON serialization
+    list_fields = ['preferred_metals', 'risk_factors']
+    for field in list_fields:
+        value = getattr(customer_profile, field, None)
+        if value is not None:
+            update_data[field] = value  # Service will handle JSON conversion
+    
+    return update_data
+
+def create_kyc_result_from_verification(verification_data: Dict[str, Any], provider: str) -> KYCVerificationResult:
+    """Create KYCVerificationResult from provider verification data"""
+    return KYCVerificationResult(
+        provider=provider,
+        verification_id=verification_data.get('verification_id', str(uuid.uuid4())),
+        applicant_id=verification_data.get('applicant_id'),
+        status=verification_data.get('status', 'pending'),
+        overall_result=verification_data.get('overall_result', 'pending'),
+        identity_verification=verification_data.get('identity_verification', {}),
+        address_verification=verification_data.get('address_verification', {}),
+        document_verification=verification_data.get('document_verification', {}),
+        pep_screening=verification_data.get('pep_screening', {}),
+        sanctions_screening=verification_data.get('sanctions_screening', {}),
+        adverse_media_screening=verification_data.get('adverse_media_screening', {}),
+        risk_score=verification_data.get('risk_score'),
+        verification_date=verification_data.get('verification_date', datetime.now()),
+        confidence_score=verification_data.get('confidence_score', 0.0),
+        webhook_data=verification_data
+    )
+
 # Factory function for creating initial KYC state
 def create_kyc_state(
     request_type: RequestType,
     user_query: Optional[UserQuery] = None,
     customer_profile: Optional[CustomerProfile] = None,
-    transaction_data: Optional[TransactionData] = None
+    transaction_data: Optional[TransactionData] = None,
+    customer_database_id: Optional[str] = None
 ) -> KYCAgentState:
     """Create initial KYC state with proper defaults for LangGraph"""
     return {
@@ -556,10 +1014,74 @@ def create_kyc_state(
         "sar_reasoning": [],
         "reports_generated": [],
         
+        # Database Integration
+        "customer_database_id": customer_database_id,
+        "customer_database_sync_status": "pending",
+        "database_update_required": False,
+        "database_update_fields": [],
+        
         # System Metadata
         "processing_time_ms": None,
         "confidence_score": 0.0,
         "error_messages": [],
         "debug_info": {},
     }
+
+# Database integration helper functions
+def mark_customer_for_db_update(state: KYCAgentState, fields: List[str]):
+    """Mark customer profile for database update"""
+    state["database_update_required"] = True
+    state["database_update_fields"].extend(fields)
+    state["customer_database_sync_status"] = "pending"
+
+def update_customer_profile_in_state(state: KYCAgentState, field_updates: Dict[str, Any]):
+    """Update customer profile fields in state and mark for database sync"""
+    if not state.get("customer_profile"):
+        return
+    
+    updated_fields = []
+    for field, value in field_updates.items():
+        if hasattr(state["customer_profile"], field):
+            setattr(state["customer_profile"], field, value)
+            updated_fields.append(field)
+    
+    if updated_fields:
+        mark_customer_for_db_update(state, updated_fields)
+        
+    # Log the update
+    add_reasoning_to_state(state, f"Updated customer profile fields: {', '.join(updated_fields)}")
+
+def sync_kyc_results_to_profile(state: KYCAgentState) -> bool:
+    """Sync KYC verification results to customer profile"""
+    if not state.get("kyc_results") or not state.get("customer_profile"):
+        return False
+    
+    kyc_results = state["kyc_results"]
+    customer_profile = state["customer_profile"]
+    
+    # Update profile with verification results
+    updates = {
+        "identity_verified": kyc_results.overall_result.lower() == "approved",
+        "risk_score": kyc_results.risk_score,
+        "risk_level": kyc_results.get_overall_risk_level(),
+        "is_pep": bool(kyc_results.pep_matches),
+        "sanctions_match_found": bool(kyc_results.sanctions_matches),
+        "edd_required": kyc_results.requires_edd(),
+        "sumsub_applicant_id": kyc_results.applicant_id,
+        "verification_level": "enhanced" if kyc_results.requires_edd() else "standard"
+    }
+    
+    # Update KYC status based on results
+    if kyc_results.overall_result.lower() == "approved":
+        if kyc_results.requires_edd():
+            updates["kyc_status"] = "additional_info_required"
+        else:
+            updates["kyc_status"] = "approved"
+    elif kyc_results.overall_result.lower() == "rejected":
+        updates["kyc_status"] = "rejected"
+    else:
+        updates["kyc_status"] = "under_review"
+    
+    update_customer_profile_in_state(state, updates)
+    return True
 

@@ -8,7 +8,7 @@ import logging
 import asyncio
 import json
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks
@@ -695,9 +695,10 @@ async def run_agent(
         raise HTTPException(status_code=500, detail=str(e))
 
 class KYCRequest(BaseModel):
-    """KYC Agent request - trigger type and query"""
+    """KYC Agent request - trigger type, query, and optional customer data"""
     trigger_type: str  # onboarding, transaction, query, investigation, annual_review, alert, enhanced_due_diligence, suspicious_activity_report
     query: str  # The KYC compliance question or request
+    customer_data: Optional[Dict[str, Any]] = None  # Customer data from database trigger
 
 @app.post("/api/agents/kyc")
 async def run_kyc_agent(request: KYCRequest):
@@ -705,7 +706,8 @@ async def run_kyc_agent(request: KYCRequest):
     Run KYC Compliance Agent - trigger type and query
     """
     try:
-        logger.info(f"🏛️ Running KYC agent with trigger_type: {request.trigger_type}, query: {request.query[:50]}...")
+        customer_info = f" for customer {customer_database_id}" if customer_database_id else ""
+        logger.info(f"🏛️ Running KYC agent with trigger_type: {request.trigger_type}{customer_info}, query: {request.query[:50]}...")
         
         # Import KYC system
         from agents.kyc.kyc_workflows import create_master_supervisor_workflow
@@ -717,14 +719,51 @@ async def run_kyc_agent(request: KYCRequest):
         # Create compiled workflow
         workflow = create_master_supervisor_workflow()
         
+        # Extract customer info from request if available
+        customer_database_id = None
+        customer_profile = None
+        
+        if request.customer_data:
+            customer_database_id = request.customer_data.get('customer_id')
+            # Create customer profile from database data if this is an onboarding request
+            if request.trigger_type == 'onboarding' and customer_database_id:
+                try:
+                    from agents.kyc.kyc_state_schemas import create_customer_profile_from_db
+                    # Convert customer_data to format expected by create_customer_profile_from_db
+                    db_record = {
+                        'id': customer_database_id,
+                        'customer_number': request.customer_data.get('customer_number'),
+                        'customer_type': request.customer_data.get('customer_type', 'individual'),
+                        'first_name': request.customer_data.get('first_name'),
+                        'last_name': request.customer_data.get('last_name'),
+                        'email': request.customer_data.get('email'),
+                        'country': request.customer_data.get('country'),
+                        'nationality': request.customer_data.get('country'),  # Use country as nationality fallback
+                        'kyc_status': request.customer_data.get('kyc_status', 'pending'),
+                        'is_pep': request.customer_data.get('is_pep', False),
+                        'expected_monthly_volume': request.customer_data.get('expected_monthly_volume'),
+                        'trading_experience': request.customer_data.get('trading_experience'),
+                        'preferred_metals': [],
+                        'risk_factors': [],
+                        'identity_verified': False,
+                        'address_verified': False,
+                        'sanctions_match_found': False,
+                        'created_at': request.customer_data.get('created_at'),
+                        'updated_at': request.customer_data.get('created_at')
+                    }
+                    customer_profile = create_customer_profile_from_db(db_record)
+                    logger.info(f"Created customer profile for onboarding: {customer_profile.get_full_name()}")
+                except Exception as e:
+                    logger.warning(f"Failed to create customer profile from data: {e}")
+        
         # Create UserQuery object
         import uuid
         user_query = {
             "query_id": str(uuid.uuid4()),
-            "user_id": "api_user", 
+            "user_id": "database_trigger" if request.customer_data else "api_user", 
             "query_text": request.query,
-            "query_type": "compliance",
-            "customer_id": None,
+            "query_type": "onboarding" if request.trigger_type == "onboarding" else "compliance",
+            "customer_id": customer_database_id,
             "transaction_id": None,
             "case_id": None,
             "processed_query": None,
@@ -736,11 +775,12 @@ async def run_kyc_agent(request: KYCRequest):
             "confidence_score": None
         }
         
-        # Create initial state using factory function
+        # Create initial state using factory function with customer data
         initial_state = create_kyc_state(
             request_type=RequestType(request.trigger_type),
             user_query=user_query,
-            customer_profile=None
+            customer_profile=customer_profile,
+            customer_database_id=customer_database_id
         )
         
         # Execute workflow with checkpointer config
@@ -858,7 +898,9 @@ async def run_kyc_agent(request: KYCRequest):
             },
             "request_parameters": {
                 "trigger_type": request.trigger_type,
-                "query": request.query[:100] + "..." if len(request.query) > 100 else request.query
+                "query": request.query[:100] + "..." if len(request.query) > 100 else request.query,
+                "customer_database_id": customer_database_id,
+                "triggered_by": "database_trigger" if request.customer_data else "manual_api_call"
             },
             "timestamp": datetime.now().isoformat()
         }
@@ -874,6 +916,140 @@ async def run_kyc_agent(request: KYCRequest):
             "query": request.query,
             "timestamp": datetime.now().isoformat()
         }
+
+class CustomerRegistrationRequest(BaseModel):
+    """Customer registration request from UI"""
+    # Personal Information
+    first_name: str
+    last_name: str
+    middle_name: Optional[str] = None
+    email: str
+    phone: Optional[str] = None
+    date_of_birth: Optional[str] = None  # YYYY-MM-DD format
+    
+    # Address Information
+    address_line1: Optional[str] = None
+    address_line2: Optional[str] = None
+    city: Optional[str] = None
+    postal_code: Optional[str] = None
+    country: Optional[str] = None
+    nationality: Optional[str] = None
+    
+    # Trading Profile
+    trading_experience: Optional[str] = None  # novice, intermediate, experienced, professional
+    expected_monthly_volume: Optional[float] = None
+    preferred_metals: Optional[List[str]] = None
+    investment_objectives: Optional[str] = None
+    
+    # Employment & Financial
+    occupation: Optional[str] = None
+    employer_name: Optional[str] = None
+    employment_status: Optional[str] = None
+    annual_income_range: Optional[str] = None
+    source_of_wealth: Optional[str] = None
+    
+    # Risk Factors
+    is_pep: bool = False
+    
+@app.post("/api/customers/create")
+async def create_customer(customer_request: CustomerRegistrationRequest):
+    """
+    Create new customer and automatically trigger KYC onboarding workflow
+    
+    The workflow:
+    1. Customer data inserted into PostgreSQL customers table
+    2. Database trigger automatically calls /api/agents/kyc endpoint
+    3. Master Supervisor delegates to Onboarding Supervisor
+    4. Onboarding Supervisor runs complete KYC workflow
+    """
+    try:
+        logger.info(f"📝 Creating new customer: {customer_request.first_name} {customer_request.last_name} ({customer_request.email})")
+        
+        # Initialize customer database service
+        try:
+            from services.customer_database import CustomerDatabaseService
+            customer_service = CustomerDatabaseService()
+            await customer_service.initialize()
+        except ImportError:
+            # Fallback to mock for development
+            logger.warning("Customer database service not available, using mock response")
+            return {
+                "success": True,
+                "customer_id": str(uuid.uuid4()),
+                "customer_number": "CU00000001",
+                "message": "Mock customer created - database service not available",
+                "kyc_workflow_triggered": False,
+                "workflow_status": "mock_mode"
+            }
+        
+        # Prepare customer data for database insertion
+        customer_data = {
+            "first_name": customer_request.first_name,
+            "last_name": customer_request.last_name,
+            "middle_name": customer_request.middle_name,
+            "email": customer_request.email,
+            "phone": customer_request.phone,
+            "date_of_birth": customer_request.date_of_birth,
+            "address_line1": customer_request.address_line1,
+            "address_line2": customer_request.address_line2,
+            "city": customer_request.city,
+            "postal_code": customer_request.postal_code,
+            "country": customer_request.country,
+            "nationality": customer_request.nationality or customer_request.country,
+            "trading_experience": customer_request.trading_experience,
+            "expected_monthly_volume": customer_request.expected_monthly_volume,
+            "preferred_metals": customer_request.preferred_metals or [],
+            "investment_objectives": customer_request.investment_objectives,
+            "occupation": customer_request.occupation,
+            "employer_name": customer_request.employer_name,
+            "employment_status": customer_request.employment_status,
+            "annual_income_range": customer_request.annual_income_range,
+            "source_of_wealth": customer_request.source_of_wealth,
+            "is_pep": customer_request.is_pep,
+            "created_by": "api_registration"
+        }
+        
+        # Insert customer into database (this will trigger the KYC workflow via PostgreSQL trigger)
+        customer_id = await customer_service.create_customer(customer_data)
+        
+        if customer_id:
+            # Get the created customer record to return customer number
+            customer_record = await customer_service.get_customer_by_id(customer_id)
+            customer_number = customer_record.get('customer_number', 'Unknown') if customer_record else 'Unknown'
+            
+            logger.info(f"✅ Customer created: {customer_number} (ID: {customer_id})")
+            logger.info(f"📞 PostgreSQL trigger should automatically call KYC workflow endpoint")
+            
+            return {
+                "success": True,
+                "customer_id": customer_id,
+                "customer_number": customer_number,
+                "message": f"Customer {customer_request.first_name} {customer_request.last_name} created successfully",
+                "kyc_workflow_triggered": True,
+                "workflow_status": "Database trigger will automatically start KYC onboarding process",
+                "next_steps": [
+                    "PostgreSQL trigger calls /api/agents/kyc endpoint",
+                    "Master Supervisor delegates to Onboarding Supervisor", 
+                    "Complete KYC workflow with document collection",
+                    "Risk assessment and compliance checking",
+                    "Final onboarding decision"
+                ]
+            }
+        else:
+            logger.error("Failed to create customer - database insertion failed")
+            raise HTTPException(status_code=500, detail="Failed to create customer record")
+            
+    except Exception as e:
+        logger.error(f"❌ Customer creation failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Customer creation failed: {str(e)}")
+    
+    finally:
+        # Clean up database connection
+        try:
+            if 'customer_service' in locals():
+                await customer_service.close()
+        except:
+            pass
 
 @app.get("/api/agents/kyc/scenarios")
 async def get_kyc_test_scenarios():

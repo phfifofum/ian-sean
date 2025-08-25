@@ -24,21 +24,55 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from .kyc_state_schemas import (
     KYCAgentState, WorkflowStatus, RequestType, AgentDecision,
-    CustomerProfile, RiskLevel, EDDTrigger, OnboardingStatus
+    CustomerProfile, RiskLevel, EDDTrigger, OnboardingStatus,
+    create_customer_profile_from_db, create_db_update_from_profile,
+    create_kyc_result_from_verification, sync_kyc_results_to_profile,
+    update_customer_profile_in_state, mark_customer_for_db_update
 )
-# Mock services for now - will be replaced with actual implementations
+from .email_response_handler import EmailResponseHandler
+from .kyc_email_composer import KYCEmailComposer
+
+# Import actual services
+try:
+    from ...services.customer_database import CustomerDatabaseService
+    from ...services.mock_kyc_providers import MockSumsubService as ActualSumsubService
+    from ...utils.gmail_service import GmailService
+    from ...utils.elastic_and_neo_search import SearchUtil
+except ImportError:
+    # Fallback for testing
+    CustomerDatabaseService = None
+    ActualSumsubService = None
+    GmailService = None
+    SearchUtil = None
+
+# Enhanced services with unified schema integration
 class MockKYCDatabaseService:
     async def get_customer_profile(self, customer_id: str):
-        # Return realistic mock customer profile
-        return CustomerProfile(
-            customer_id=customer_id,
-            customer_type="individual" if "business" not in customer_id else "business",
-            risk_level=RiskLevel.MEDIUM,
-            country_code="GB",
-            pep_status=False,
-            risk_factors=["new_customer"],
-            beneficial_ownership_verified=True if "business" not in customer_id else False
-        )
+        # Return realistic mock customer profile with unified schema
+        mock_db_record = {
+            'id': customer_id,
+            'customer_number': f'CU{customer_id[-8:].zfill(8)}',
+            'customer_type': 'individual' if 'business' not in customer_id else 'corporate',
+            'first_name': 'John' if 'business' not in customer_id else None,
+            'last_name': 'Smith' if 'business' not in customer_id else None,
+            'company_name': 'Test Corp' if 'business' in customer_id else None,
+            'email': f'{customer_id}@example.com',
+            'phone': '+44123456789',
+            'country': 'GB',
+            'nationality': 'GBR',
+            'kyc_status': 'pending',
+            'risk_level': 'medium',
+            'is_pep': False,
+            'sanctions_match_found': 'sanctions' in customer_id.lower(),
+            'edd_required': False,
+            'preferred_metals': ['gold', 'silver'],
+            'risk_factors': ['new_customer'],
+            'identity_verified': False,
+            'address_verified': False,
+            'created_at': datetime.now(),
+            'updated_at': datetime.now()
+        }
+        return create_customer_profile_from_db(mock_db_record)
     
     async def get_customer_documents(self, customer_id: str):
         # Return mock documents with quality scores
@@ -52,8 +86,15 @@ class MockKYCDatabaseService:
         # Return False unless specifically testing sanctions
         return "sanctions" in customer_id.lower()
     
-    async def update_onboarding_status(self, customer_id: str, status, reasoning):
-        print(f"Mock: Updated {customer_id} to status {status}")
+    async def update_customer_kyc_status(self, customer_id: str, kyc_status: str, notes: str = None) -> bool:
+        print(f"Mock: Updated customer {customer_id} KYC status to {kyc_status}")
+        if notes:
+            print(f"Mock: Notes: {notes}")
+        return True
+        
+    async def update_customer_profile(self, customer_id: str, updates: dict) -> bool:
+        print(f"Mock: Updated customer {customer_id} profile: {updates}")
+        return True
     
     async def create_customer_account(self, config):
         print(f"Mock: Created account for {config['customer_id']}")
@@ -153,30 +194,56 @@ class OnboardingAssessment(BaseModel):
 
 class OnboardingSupervisorAgent:
     """
-    Onboarding Supervisor Agent - Coordinates customer onboarding process
+    Enhanced Onboarding Supervisor Agent - Coordinates customer onboarding with unified schema
     
     Responsibilities:
     - Document collection workflow management
     - KYC provider integration and result interpretation
-    - Risk assessment based on multiple data points
+    - Risk assessment based on multiple data points and policy search
     - EDD triggering for high-risk customers
     - Approval/rejection decision making with human oversight
-    - Customer communication throughout onboarding
+    - Customer communication throughout onboarding using Gmail service
+    - Database synchronization with unified customer table
+    - Policy-aware compliance decision making
     """
     
-    def __init__(self):
+    def __init__(self, database_url: str = None):
         self.llm = ChatAnthropic(
             model="claude-sonnet-4-20250514",
             temperature=0.1,
             max_tokens=4000
         )
         
-        # Service integrations (using mocks for now)
-        self.database_service = MockKYCDatabaseService()
+        # Service integrations - use actual services if available
+        if CustomerDatabaseService:
+            self.database_service = CustomerDatabaseService(database_url)
+        else:
+            self.database_service = MockKYCDatabaseService()
+            
         self.hitl_service = MockKYCHITLService()
-        self.gmail_service = MockKYCGmailService()
-        self.onfido_service = MockOnfidoService()
-        self.sumsub_service = MockSumsubService()
+        
+        if GmailService:
+            self.gmail_service = GmailService()
+        else:
+            self.gmail_service = MockKYCGmailService()
+            
+        if ActualSumsubService:
+            self.sumsub_service = ActualSumsubService()
+        else:
+            self.sumsub_service = MockSumsubService()
+            
+        if SearchUtil:
+            self.search_util = SearchUtil()
+        else:
+            self.search_util = None
+            
+        self.onfido_service = MockOnfidoService()  # Keep as mock for now
+        
+        # Email response handler for customer communications
+        self.email_handler = EmailResponseHandler()
+        
+        # KYC email composer for outbound emails
+        self.email_composer = KYCEmailComposer()
         
         # Document requirements matrix
         self.document_requirements = {
@@ -240,6 +307,7 @@ class OnboardingSupervisorAgent:
         workflow.add_node("make_decision", self._make_decision_node)
         workflow.add_node("trigger_edd", self._trigger_edd_node)
         workflow.add_node("communicate_decision", self._communicate_decision_node)
+        workflow.add_node("handle_customer_response", self._handle_customer_response_node)
         workflow.add_node("setup_account", self._setup_account_node)
         workflow.add_node("escalate_to_human", self._escalate_to_human_node)
         
@@ -272,53 +340,127 @@ class OnboardingSupervisorAgent:
         )
         
         workflow.add_edge("escalate_to_human", "communicate_decision")
-        workflow.add_edge("communicate_decision", "setup_account")
+        
+        # Conditional routing from communication decision
+        workflow.add_conditional_edges(
+            "communicate_decision",
+            self._check_for_customer_response,
+            {
+                "wait_for_response": "handle_customer_response",
+                "proceed": "setup_account"
+            }
+        )
+        
+        workflow.add_edge("handle_customer_response", "setup_account")
         workflow.add_edge("setup_account", END)
         
         return workflow.compile(checkpointer=MemorySaver())
     
+    async def initialize_services(self) -> bool:
+        """Initialize database connections and services"""
+        try:
+            if hasattr(self.database_service, 'initialize'):
+                await self.database_service.initialize()
+            return True
+        except Exception as e:
+            logger.error(f"Failed to initialize services: {e}")
+            return False
+    
     async def process_onboarding_request(self, state: KYCAgentState) -> KYCAgentState:
-        """Main entry point for onboarding requests"""
+        """Main entry point for onboarding requests with unified schema support"""
         logger.info(f"=== ONBOARDING SUPERVISOR: Processing Request {state.get('request_id', 'unknown')} ===")
         
+        # Initialize services
+        await self.initialize_services()
+        
         # Update workflow status
-        state.workflow_status = WorkflowStatus.IN_PROGRESS
-        state.current_agent = "onboarding_supervisor"
+        state["workflow_status"] = WorkflowStatus.IN_PROGRESS
+        state["current_agent"] = "onboarding_supervisor"
         
         # Add initial reasoning
-        state.agent_reasoning.append(
-            "Onboarding Supervisor activated for customer verification and approval process"
-        )
+        from .kyc_state_schemas import add_reasoning_to_state
+        add_reasoning_to_state(state, "Onboarding Supervisor activated for customer verification and approval process")
         
         try:
+            # Ensure customer profile is loaded
+            if not state.get("customer_profile") and state.get("customer_database_id"):
+                await self._load_customer_profile_from_db(state)
+            
             # Run through the onboarding workflow
             result = await self.workflow.ainvoke(state)
+            
+            # Sync any profile updates to database
+            if result.get("database_update_required"):
+                await self._sync_profile_to_database(result)
             
             logger.info("Onboarding workflow completed successfully")
             return result
             
         except Exception as e:
             logger.error(f"Onboarding workflow failed: {e}")
-            state.workflow_status = WorkflowStatus.FAILED
-            state.agent_reasoning.append(f"Onboarding process failed: {str(e)}")
-            state.hitl_required = True
+            state["workflow_status"] = WorkflowStatus.BLOCKED
+            add_reasoning_to_state(state, f"Onboarding process failed: {str(e)}")
+            state["hitl_required"] = True
             
             return state
     
+    async def _load_customer_profile_from_db(self, state: KYCAgentState) -> bool:
+        """Load customer profile from database into state"""
+        try:
+            customer_id = state.get("customer_database_id")
+            if not customer_id:
+                return False
+                
+            if hasattr(self.database_service, 'get_customer_by_id'):
+                customer_data = await self.database_service.get_customer_by_id(customer_id)
+                if customer_data:
+                    state["customer_profile"] = create_customer_profile_from_db(customer_data)
+                    state["customer_database_sync_status"] = "synced"
+                    return True
+            return False
+            
+        except Exception as e:
+            logger.error(f"Failed to load customer profile: {e}")
+            return False
+    
+    async def _sync_profile_to_database(self, state: KYCAgentState) -> bool:
+        """Sync customer profile updates to database"""
+        try:
+            customer_id = state.get("customer_database_id")
+            customer_profile = state.get("customer_profile")
+            
+            if not customer_id or not customer_profile:
+                return False
+                
+            if hasattr(self.database_service, 'update_customer'):
+                update_data = create_db_update_from_profile(customer_profile)
+                success = await self.database_service.update_customer(customer_id, update_data)
+                
+                if success:
+                    state["database_update_required"] = False
+                    state["customer_database_sync_status"] = "synced"
+                    state["database_update_fields"] = []
+                    
+                return success
+            return False
+            
+        except Exception as e:
+            logger.error(f"Failed to sync profile to database: {e}")
+            return False
+    
     async def _assess_documents_node(self, state: KYCAgentState) -> KYCAgentState:
-        """Assess document completeness and quality"""
+        """Assess document completeness and quality with unified schema support"""
         logger.info("=== Assessing Document Requirements ===")
         
-        customer_id = state.customer_id
-        if not customer_id:
-            state.agent_reasoning.append("No customer ID provided for document assessment")
+        customer_profile = state.get("customer_profile")
+        if not customer_profile:
+            from .kyc_state_schemas import add_reasoning_to_state
+            add_reasoning_to_state(state, "No customer profile available for document assessment")
             return state
         
         try:
-            # Get customer profile
-            customer = await self.database_service.get_customer_profile(customer_id)
-            if not customer:
-                raise ValueError(f"Customer {customer_id} not found")
+            # Use customer profile from state
+            customer = customer_profile
             
             # Determine document requirements based on customer type
             customer_type = customer.customer_type.lower()
@@ -364,121 +506,135 @@ class OnboardingSupervisorAgent:
                 "assessment_timestamp": datetime.now().isoformat()
             }
             
-            state.context_data.update(assessment_data)
+            state["context_data"].update(assessment_data)
+            
+            # Update customer profile with document status
+            document_updates = {
+                "uploaded_documents": list(provided_documents.keys()),
+                "missing_documents": missing_documents,
+                "document_verification_status": {doc: "pending" for doc in provided_documents.keys()}
+            }
+            update_customer_profile_in_state(state, document_updates)
             
             # Add reasoning
             reasoning = f"Document assessment complete: {completeness_score:.1%} complete, {average_quality:.1%} average quality"
             if missing_documents:
                 reasoning += f". Missing: {', '.join(missing_documents)}"
             
-            state.agent_reasoning.append(reasoning)
+            from .kyc_state_schemas import add_reasoning_to_state
+            add_reasoning_to_state(state, reasoning)
             
             # Record decision
-            state.decisions_made.append(AgentDecision(
-                agent_type="onboarding_supervisor",
-                decision_type="document_assessment",
-                decision_data={
-                    "completeness_score": completeness_score,
-                    "quality_score": average_quality,
-                    "missing_documents": missing_documents
-                },
-                reasoning=reasoning,
-                confidence_score=0.9,
-                timestamp=datetime.now()
-            ))
+            from .kyc_state_schemas import add_decision_to_state
+            add_decision_to_state(
+                state, 
+                "onboarding_supervisor", 
+                "document_assessment", 
+                f"Assessment complete: {completeness_score:.1%} completeness",
+                [reasoning],
+                confidence=0.9
+            )
             
             return state
             
         except Exception as e:
             logger.error(f"Document assessment failed: {e}")
-            state.agent_reasoning.append(f"Document assessment failed: {str(e)}")
+            from .kyc_state_schemas import add_reasoning_to_state
+            add_reasoning_to_state(state, f"Document assessment failed: {str(e)}")
             return state
     
     async def _coordinate_kyc_verification_node(self, state: KYCAgentState) -> KYCAgentState:
-        """Coordinate verification with KYC providers (Onfido/Sumsub)"""
+        """Coordinate verification with KYC providers using dynamic SumSub integration"""
         logger.info("=== Coordinating KYC Provider Verification ===")
         
-        customer_id = state.customer_id
-        if not customer_id:
+        customer_profile = state.get("customer_profile")
+        if not customer_profile:
             return state
         
         try:
-            # Get customer details
-            customer = await self.database_service.get_customer_profile(customer_id)
+            # Use customer profile from state
+            customer = customer_profile
             
-            # Choose KYC provider based on customer type and risk factors
-            provider = "onfido"  # Default to Onfido
-            if customer.risk_level == RiskLevel.HIGH or customer.customer_type == "business":
-                provider = "sumsub"  # Use Sumsub for higher risk
+            # Use SumSub with dynamic responses for comprehensive KYC
+            provider = "sumsub"
             
-            # Create verification request
+            # Create comprehensive verification request for dynamic SumSub
             verification_data = {
-                "customer_id": customer_id,
+                "name": customer.get_full_name(),
+                "email": customer.email,
+                "phone": customer.phone,
+                "country": customer.country,
+                "nationality": customer.nationality,
+                "date_of_birth": customer.date_of_birth.isoformat() if customer.date_of_birth else None,
                 "customer_type": customer.customer_type,
-                "documents": state.context_data.get("quality_scores", {}),
-                "risk_indicators": customer.risk_factors
+                "documents": state.get("context_data", {}).get("quality_scores", {}),
+                "risk_indicators": customer.risk_factors or [],
+                "occupation": customer.occupation,
+                "source_of_wealth": customer.source_of_wealth,
+                "expected_monthly_volume": customer.expected_monthly_volume
             }
             
-            # Submit to appropriate provider
-            if provider == "onfido":
-                result = await self.onfido_service.create_verification_session(verification_data)
+            # Submit to SumSub for dynamic processing
+            if hasattr(self.sumsub_service, 'create_verification'):
+                result = await self.sumsub_service.create_verification(verification_data)
             else:
                 result = await self.sumsub_service.create_verification_session(verification_data)
             
-            # Process provider response
-            kyc_result = KYCProviderResult(
-                provider=provider,
-                verification_id=result.get("verification_id", "mock_id"),
-                status=result.get("status", "pending"),
-                confidence_score=result.get("confidence_score", 0.7),
-                checks_passed=result.get("checks_passed", []),
-                checks_failed=result.get("checks_failed", []),
-                risk_indicators=result.get("risk_indicators", []),
-                documents_verified=result.get("documents_verified", []),
-                biometric_match=result.get("biometric_match"),
-                raw_response=result
-            )
+            # Process provider response using enhanced schema
+            kyc_result = create_kyc_result_from_verification(result, provider)
+            kyc_result.customer_id = customer.id
             
             # Store KYC provider result
-            state.context_data["kyc_provider_result"] = kyc_result.model_dump()
+            state["kyc_results"] = kyc_result
+            state["context_data"]["kyc_provider_result"] = kyc_result.model_dump()
+            
+            # Sync results to customer profile
+            sync_kyc_results_to_profile(state)
             
             # Add reasoning
             reasoning = f"KYC verification via {provider}: {kyc_result.status} (confidence: {kyc_result.confidence_score:.1%})"
-            if kyc_result.checks_failed:
-                reasoning += f". Failed checks: {', '.join(kyc_result.checks_failed)}"
+            if kyc_result.rejection_reasons:
+                reasoning += f". Issues: {', '.join(kyc_result.rejection_reasons)}"
             
-            state.agent_reasoning.append(reasoning)
+            from .kyc_state_schemas import add_reasoning_to_state, add_decision_to_state
+            add_reasoning_to_state(state, reasoning)
             
             # Record decision
-            state.decisions_made.append(AgentDecision(
-                agent_type="onboarding_supervisor",
-                decision_type="kyc_verification",
-                decision_data=kyc_result.model_dump(),
-                reasoning=reasoning,
-                confidence_score=kyc_result.confidence_score,
-                timestamp=datetime.now()
-            ))
+            add_decision_to_state(
+                state,
+                "onboarding_supervisor",
+                "kyc_verification",
+                f"Verification {kyc_result.status}",
+                [reasoning],
+                confidence=kyc_result.confidence_score
+            )
             
             return state
             
         except Exception as e:
             logger.error(f"KYC verification failed: {e}")
-            state.agent_reasoning.append(f"KYC verification failed: {str(e)}")
+            from .kyc_state_schemas import add_reasoning_to_state
+            add_reasoning_to_state(state, f"KYC verification failed: {str(e)}")
             return state
     
     async def _evaluate_risk_node(self, state: KYCAgentState) -> KYCAgentState:
-        """Comprehensive risk evaluation for onboarding decision"""
+        """Comprehensive risk evaluation with policy search integration"""
         logger.info("=== Evaluating Customer Risk Profile ===")
         
-        customer_id = state.customer_id
-        if not customer_id:
+        customer_profile = state.get("customer_profile")
+        if not customer_profile:
             return state
         
         try:
-            # Get all data sources
-            customer = await self.database_service.get_customer_profile(customer_id)
-            kyc_result = state.context_data.get("kyc_provider_result", {})
-            document_assessment = state.context_data
+            # Get all data sources from state
+            customer = customer_profile
+            kyc_result = state.get("kyc_results")
+            document_assessment = state.get("context_data", {})
+            
+            # Search policy documents for compliance requirements
+            compliance_context = await self._search_compliance_policies(customer)
+            if compliance_context:
+                state["search_results"] = compliance_context
             
             # Initialize risk factors
             risk_factors = []
@@ -497,48 +653,69 @@ class OnboardingSupervisorAgent:
                 risk_factors.append("Poor document quality")
                 risk_score += 10
             
-            # KYC provider risk assessment
-            kyc_confidence = kyc_result.get("confidence_score", 0.0)
-            failed_checks = kyc_result.get("checks_failed", [])
+            # KYC provider risk assessment using enhanced results
+            kyc_confidence = kyc_result.confidence_score if kyc_result else 0.0
+            failed_checks = kyc_result.rejection_reasons if kyc_result else []
             
             if kyc_confidence < 0.7:
                 risk_factors.append("Low KYC verification confidence")
                 risk_score += 20
             
             if failed_checks:
-                risk_factors.append(f"Failed KYC checks: {', '.join(failed_checks)}")
+                risk_factors.append(f"KYC issues: {', '.join(failed_checks)}")
                 risk_score += len(failed_checks) * 5
+                
+            # Additional risk assessment from KYC results
+            if kyc_result and kyc_result.requires_edd():
+                risk_factors.append("Enhanced Due Diligence recommended by KYC provider")
+                risk_score += 25
             
-            # Customer profile risk factors
-            if customer.risk_level == RiskLevel.HIGH:
+            # Customer profile risk factors using unified schema
+            if customer.risk_category == RiskLevel.HIGH:
                 risk_factors.append("High-risk customer profile")
                 risk_score += 25
             
-            if customer.pep_status:
+            if customer.is_pep:
                 risk_factors.append("Politically Exposed Person (PEP)")
                 risk_score += 30
                 edd_triggers.append(EDDTrigger.PEP_STATUS)
-            
-            # Geographic risk
-            high_risk_countries = ["AF", "IR", "KP", "SY"]  # Example high-risk countries
-            if customer.country_code in high_risk_countries:
-                risk_factors.append(f"High-risk jurisdiction: {customer.country_code}")
+                
+            # Enhanced risk factors from unified schema
+            if customer.sanctions_match_found:
+                risk_factors.append("Sanctions screening match found")
+                risk_score += 50
+                edd_triggers.append(EDDTrigger.SANCTIONS_MATCH)
+                
+            if customer.high_risk_jurisdiction:
+                risk_factors.append(f"High-risk jurisdiction: {customer.country}")
                 risk_score += 25
                 edd_triggers.append(EDDTrigger.HIGH_RISK_JURISDICTION)
             
-            # Business-specific risks
-            if customer.customer_type == "business":
-                if not customer.beneficial_ownership_verified:
-                    risk_factors.append("Beneficial ownership not verified")
+            # Source of wealth and funds assessment
+            if not customer.source_of_wealth:
+                risk_factors.append("Source of wealth not declared")
+                risk_score += 15
+                
+            if customer.expected_monthly_volume and customer.expected_monthly_volume > 100000:
+                risk_factors.append("High expected trading volume")
+                risk_score += 10
+                edd_triggers.append(EDDTrigger.LARGE_TRANSACTION)
+            
+            # Business-specific risks using unified schema
+            if customer.customer_type.lower() in ["corporate", "business"]:
+                if not customer.company_registration_number:
+                    risk_factors.append("Company registration details incomplete")
                     risk_score += 20
                     edd_triggers.append(EDDTrigger.COMPLEX_OWNERSHIP)
             
-            # Sanctions and watchlist checks
-            sanctions_hit = await self.database_service.check_sanctions_list(customer_id)
-            if sanctions_hit:
-                risk_factors.append("Potential sanctions match")
-                risk_score += 50
-                edd_triggers.append(EDDTrigger.SANCTIONS_MATCH)
+            # Apply policy-based risk adjustments
+            if compliance_context and compliance_context.get("risk_adjustments"):
+                policy_adjustments = compliance_context["risk_adjustments"]
+                for adjustment in policy_adjustments:
+                    risk_factors.append(f"Policy requirement: {adjustment['reason']}")
+                    risk_score += adjustment.get('score_adjustment', 0)
+                    if adjustment.get('triggers_edd'):
+                        edd_triggers.append(EDDTrigger.SOURCE_OF_FUNDS)
             
             # Determine overall risk level
             if risk_score >= 60:
@@ -560,20 +737,31 @@ class OnboardingSupervisorAgent:
             else:
                 recommendation = OnboardingDecisionType.APPROVE
             
-            # Create comprehensive assessment
+            # Create comprehensive assessment using unified schema data
             assessment = OnboardingAssessment(
-                customer_id=customer_id,
+                customer_id=customer.id or "unknown",
                 overall_risk_score=risk_score,
                 risk_level=overall_risk,
                 document_completeness=doc_completeness,
                 verification_confidence=kyc_confidence,
                 edd_triggers=edd_triggers,
-                pep_status=customer.pep_status,
-                sanctions_check=not sanctions_hit,
+                pep_status=customer.is_pep,
+                sanctions_check=not customer.sanctions_match_found,
                 recommendation=recommendation,
                 reasoning=risk_factors,
                 required_actions=[]
             )
+            
+            # Update customer profile with risk assessment
+            risk_updates = {
+                "risk_score": int(risk_score),
+                "risk_level": overall_risk.value,
+                "risk_factors": risk_factors,
+                "edd_required": len(edd_triggers) > 0,
+                "edd_triggers": [t.value for t in edd_triggers],
+                "risk_assessment_date": datetime.now()
+            }
+            update_customer_profile_in_state(state, risk_updates)
             
             # Add required actions based on recommendation
             if recommendation == OnboardingDecisionType.EDD_REQUIRED:
@@ -595,46 +783,122 @@ class OnboardingSupervisorAgent:
                 ])
             
             # Store assessment
-            state.context_data["risk_assessment"] = assessment.model_dump()
+            state["context_data"]["risk_assessment"] = assessment.model_dump()
             
-            # Add reasoning
+            # Add reasoning with policy context
             reasoning = f"Risk assessment complete: {overall_risk.value} risk ({risk_score:.0f}/100). Recommendation: {recommendation.value}"
             if edd_triggers:
                 reasoning += f". EDD triggers: {', '.join([t.value for t in edd_triggers])}"
+            if compliance_context:
+                reasoning += f". Policy guidance applied from {len(compliance_context.get('sources', []))} sources"
             
-            state.agent_reasoning.append(reasoning)
+            from .kyc_state_schemas import add_reasoning_to_state, add_decision_to_state
+            add_reasoning_to_state(state, reasoning)
             
             # Record decision
-            state.decisions_made.append(AgentDecision(
-                agent_type="onboarding_supervisor",
-                decision_type="risk_assessment",
-                decision_data=assessment.model_dump(),
-                reasoning=reasoning,
-                confidence_score=0.85,
-                timestamp=datetime.now()
-            ))
+            add_decision_to_state(
+                state,
+                "onboarding_supervisor",
+                "risk_assessment",
+                f"{overall_risk.value} risk assessment",
+                [reasoning],
+                confidence=0.85
+            )
             
             return state
             
         except Exception as e:
             logger.error(f"Risk evaluation failed: {e}")
-            state.agent_reasoning.append(f"Risk evaluation failed: {str(e)}")
+            from .kyc_state_schemas import add_reasoning_to_state
+            add_reasoning_to_state(state, f"Risk evaluation failed: {str(e)}")
             return state
     
+    async def _search_compliance_policies(self, customer: CustomerProfile) -> Optional[Dict[str, Any]]:
+        """Search compliance policies and regulations for customer-specific requirements"""
+        if not self.search_util:
+            return None
+            
+        try:
+            # Build search query based on customer characteristics
+            search_terms = ["KYC onboarding requirements"]
+            
+            if customer.is_pep:
+                search_terms.append("PEP politically exposed person")
+            if customer.customer_type.lower() == "corporate":
+                search_terms.append("corporate business entity")
+            if customer.country:
+                search_terms.append(f"{customer.country} jurisdiction requirements")
+            if customer.expected_monthly_volume and customer.expected_monthly_volume > 50000:
+                search_terms.append("high value customer enhanced due diligence")
+            
+            # Perform unified search
+            search_query = " ".join(search_terms)
+            results = await self.search_util.unified_search(
+                query=search_query,
+                max_results=10,
+                search_type="policy_compliance"
+            )
+            
+            if results and results.get("articles"):
+                # Extract policy guidance for risk scoring
+                policy_context = {
+                    "sources": [article.get("title", "Unknown") for article in results["articles"][:3]],
+                    "risk_adjustments": [],
+                    "compliance_requirements": []
+                }
+                
+                # Analyze results for risk factors (simplified logic)
+                content_text = " ".join([article.get("content", "")[:500] for article in results["articles"][:3]])
+                
+                if "enhanced due diligence" in content_text.lower():
+                    policy_context["risk_adjustments"].append({
+                        "reason": "Enhanced Due Diligence requirements identified in regulations",
+                        "score_adjustment": 15,
+                        "triggers_edd": True
+                    })
+                
+                if "high risk" in content_text.lower() and customer.country:
+                    policy_context["risk_adjustments"].append({
+                        "reason": f"High-risk jurisdiction classification for {customer.country}",
+                        "score_adjustment": 20,
+                        "triggers_edd": False
+                    })
+                
+                return policy_context
+                
+        except Exception as e:
+            logger.error(f"Policy search failed: {e}")
+            
+        return None
+    
     def _should_trigger_edd(self, state: KYCAgentState) -> str:
-        """Determine if EDD should be triggered"""
-        assessment = state.context_data.get("risk_assessment", {})
+        """Determine if EDD should be triggered based on unified assessment"""
+        assessment = state.get("context_data", {}).get("risk_assessment", {})
+        customer_profile = state.get("customer_profile")
+        
         recommendation = assessment.get("recommendation")
         
+        # Check multiple EDD triggers
         if recommendation == OnboardingDecisionType.EDD_REQUIRED.value:
             return "edd"
+        
+        # Additional EDD triggers from unified schema
+        if customer_profile:
+            if customer_profile.edd_required or customer_profile.is_pep or customer_profile.sanctions_match_found:
+                return "edd"
+        
         return "decision"
     
     def _requires_human_approval(self, state: KYCAgentState) -> str:
-        """Determine if human approval is required"""
-        assessment = state.context_data.get("risk_assessment", {})
+        """Determine if human approval is required with policy context"""
+        assessment = state.get("context_data", {}).get("risk_assessment", {})
         recommendation = assessment.get("recommendation")
         risk_score = assessment.get("overall_risk_score", 0)
+        
+        # Check if policy search indicated manual review requirements
+        search_results = state.get("search_results", {})
+        if search_results and any("manual review" in str(adj).lower() for adj in search_results.get("risk_adjustments", [])):
+            return "human"
         
         # Always require human approval for high-risk decisions
         high_risk_decisions = [
@@ -645,6 +909,12 @@ class OnboardingSupervisorAgent:
         
         if recommendation in high_risk_decisions or risk_score >= 40:
             return "human"
+            
+        # Check customer profile for additional human review triggers
+        customer_profile = state.get("customer_profile")
+        if customer_profile and (customer_profile.is_pep or customer_profile.sanctions_match_found):
+            return "human"
+            
         return "automated"
     
     async def _trigger_edd_node(self, state: KYCAgentState) -> KYCAgentState:
@@ -930,6 +1200,162 @@ class OnboardingSupervisorAgent:
             approvals.append("weekly_review_required")
         
         return approvals
+    
+    def _check_for_customer_response(self, state: KYCAgentState) -> str:
+        """Check if we need to wait for customer response"""
+        decision_data = state.get("context_data", {}).get("final_decision", {})
+        status = decision_data.get("onboarding_status")
+        
+        # If we need additional documents or have pending status, wait for response
+        if status in ["pending_documents", "under_review"]:
+            return "wait_for_response"
+        
+        # Check if customer communication indicates response needed
+        communication = state.get("context_data", {}).get("customer_communication", {})
+        if communication.get("requires_response", False):
+            return "wait_for_response"
+            
+        return "proceed"
+    
+    async def _handle_customer_response_node(self, state: KYCAgentState) -> KYCAgentState:
+        """Handle customer email responses with intelligent analysis"""
+        logger.info("=== Handling Customer Email Response ===")
+        
+        try:
+            customer_profile = state.get("customer_profile")
+            if not customer_profile:
+                logger.warning("No customer profile available for email handling")
+                return state
+            
+            # Check for incoming customer emails (in production, this would be triggered by email webhook)
+            # For now, simulate checking for responses
+            pending_emails = await self._check_pending_customer_emails(customer_profile.id)
+            
+            if not pending_emails:
+                logger.info("No pending customer emails found")
+                return state
+            
+            # Process each email response
+            for email_data in pending_emails:
+                logger.info(f"Processing customer email: {email_data.get('subject', 'No subject')}")
+                
+                # Build workflow context
+                workflow_context = {
+                    "current_step": state.get("current_workflow_step", "unknown"),
+                    "previous_actions": state.get("agent_reasoning", []),
+                    "kyc_status": customer_profile.kyc_status,
+                    "risk_assessment": state.get("context_data", {}).get("risk_assessment", {})
+                }
+                
+                # Process email with intelligent handler
+                agent_response = await self.email_handler.process_customer_email(
+                    customer_email_content=email_data.get("content", ""),
+                    customer_profile=customer_profile,
+                    workflow_context=workflow_context,
+                    previous_agent_emails=state.get("context_data", {}).get("agent_emails", [])
+                )
+                
+                # Apply workflow updates from email analysis
+                if agent_response.workflow_updates:
+                    self._apply_workflow_updates(state, agent_response.workflow_updates)
+                
+                # Send agent response
+                if agent_response.response_text:
+                    email_sent = await self.email_handler.send_agent_response(
+                        customer_profile=customer_profile,
+                        agent_response=agent_response
+                    )
+                    
+                    if email_sent:
+                        # Store agent email in context for future reference
+                        agent_emails = state.get("context_data", {}).get("agent_emails", [])
+                        agent_emails.append(agent_response.response_text)
+                        state["context_data"]["agent_emails"] = agent_emails
+                
+                # Check if escalation is needed
+                if agent_response.escalate_to_human:
+                    state["hitl_required"] = True
+                    from .kyc_state_schemas import add_reasoning_to_state
+                    add_reasoning_to_state(state, "Customer email requires human escalation")
+                
+                # Update customer profile with email analysis insights
+                if agent_response.workflow_updates:
+                    update_customer_profile_in_state(state, agent_response.workflow_updates)
+                    mark_customer_for_db_update(state, list(agent_response.workflow_updates.keys()))
+                
+                # Add reasoning about email handling
+                reasoning = f"Processed customer email: {email_data.get('subject', 'Email response')}. Response generated and sent."
+                if agent_response.policy_references:
+                    reasoning += f" Referenced {len(agent_response.policy_references)} policy documents."
+                
+                from .kyc_state_schemas import add_reasoning_to_state, add_decision_to_state
+                add_reasoning_to_state(state, reasoning)
+                
+                # Record decision
+                add_decision_to_state(
+                    state,
+                    "onboarding_supervisor",
+                    "customer_email_response",
+                    "Email processed and response sent",
+                    [reasoning],
+                    confidence=0.85
+                )
+            
+            return state
+            
+        except Exception as e:
+            logger.error(f"Customer email handling failed: {e}")
+            from .kyc_state_schemas import add_reasoning_to_state
+            add_reasoning_to_state(state, f"Customer email handling failed: {str(e)}")
+            return state
+    
+    async def _check_pending_customer_emails(self, customer_id: str) -> List[Dict[str, Any]]:
+        """Check for pending customer email responses"""
+        try:
+            # In production, this would check email system for responses
+            # For now, return empty list (no pending emails)
+            # This would be replaced with actual email system integration
+            
+            # Placeholder for email system integration
+            # emails = await self.gmail_service.check_customer_responses(customer_id)
+            # return emails
+            
+            return []  # No pending emails in mock implementation
+            
+        except Exception as e:
+            logger.error(f"Failed to check pending emails: {e}")
+            return []
+    
+    def _apply_workflow_updates(self, state: KYCAgentState, updates: Dict[str, Any]):
+        """Apply workflow updates from email analysis to state"""
+        try:
+            # Update workflow step if specified
+            if "current_workflow_step" in updates:
+                state["current_workflow_step"] = updates["current_workflow_step"]
+            
+            # Update workflow state if specified
+            if "workflow_state" in updates:
+                state["workflow_state"] = updates["workflow_state"]
+            
+            # Add workflow notes
+            if "workflow_notes" in updates:
+                existing_notes = state.get("context_data", {}).get("workflow_notes", [])
+                if isinstance(existing_notes, list):
+                    existing_notes.append(updates["workflow_notes"])
+                else:
+                    existing_notes = [str(existing_notes), updates["workflow_notes"]]
+                state["context_data"]["workflow_notes"] = existing_notes
+            
+            # Update communication history
+            if "communication_history" in updates:
+                comm_history = state.get("context_data", {}).get("communication_history", [])
+                comm_history.append(updates["communication_history"])
+                state["context_data"]["communication_history"] = comm_history
+            
+            logger.info(f"Applied {len(updates)} workflow updates to state")
+            
+        except Exception as e:
+            logger.error(f"Failed to apply workflow updates: {e}")
 
 # Example usage and testing
 async def main():

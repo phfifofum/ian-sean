@@ -1,0 +1,522 @@
+"""
+Customer Database Service for PostgreSQL Operations
+
+This service handles all database operations for the comprehensive customers table
+that combines customer profile and KYC data. Provides CRUD operations, search,
+and update capabilities for the customer onboarding and KYC workflow system.
+
+Usage:
+    customer_db = CustomerDatabaseService()
+    await customer_db.create_customer(customer_data)
+    customer = await customer_db.get_customer_by_id(customer_id)
+    await customer_db.update_kyc_status(customer_id, "approved")
+"""
+
+import asyncio
+import uuid
+import logging
+from datetime import datetime, date
+from typing import Dict, Any, List, Optional, Union
+from dataclasses import dataclass, asdict
+from enum import Enum
+import json
+
+try:
+    import asyncpg
+    from asyncpg.pool import Pool
+except ImportError:
+    asyncpg = None
+    Pool = None
+
+logger = logging.getLogger(__name__)
+
+class CustomerStatus(str, Enum):
+    """Customer account status options"""
+    PENDING = "pending"
+    ACTIVE = "active"
+    INACTIVE = "inactive"
+    SUSPENDED = "suspended"
+    CLOSED = "closed"
+    REJECTED = "rejected"
+
+class KYCStatus(str, Enum):
+    """KYC verification status options"""
+    PENDING = "pending"
+    INITIATED = "initiated"
+    IN_PROGRESS = "in_progress"
+    PENDING_DOCUMENTS = "pending_documents"
+    UNDER_REVIEW = "under_review"
+    ADDITIONAL_INFO_REQUIRED = "additional_info_required"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+
+class RiskLevel(str, Enum):
+    """Risk assessment levels"""
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    VERY_HIGH = "very_high"
+
+@dataclass
+class Customer:
+    """Customer data model matching PostgreSQL schema"""
+    # Required fields
+    id: Optional[str] = None
+    customer_number: Optional[str] = None
+    customer_type: str = "individual"
+    email: str = ""
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    
+    # Personal Information
+    middle_name: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    gender: Optional[str] = None
+    nationality: Optional[str] = None
+    place_of_birth: Optional[str] = None
+    
+    # Contact Information
+    phone: Optional[str] = None
+    phone_secondary: Optional[str] = None
+    address_line1: Optional[str] = None
+    address_line2: Optional[str] = None
+    city: Optional[str] = None
+    postal_code: Optional[str] = None
+    country: Optional[str] = None
+    
+    # Employment & Financial
+    occupation: Optional[str] = None
+    employer_name: Optional[str] = None
+    employment_status: Optional[str] = None
+    annual_income_range: Optional[str] = None
+    net_worth_range: Optional[str] = None
+    source_of_wealth: Optional[str] = None
+    source_of_funds: Optional[str] = None
+    
+    # Trading Profile
+    trading_experience: Optional[str] = None
+    investment_objectives: Optional[str] = None
+    preferred_metals: List[str] = None
+    risk_tolerance: Optional[str] = None
+    expected_monthly_volume: Optional[float] = None
+    
+    # Account Status
+    account_status: str = CustomerStatus.PENDING
+    account_tier: str = "standard"
+    
+    # KYC Status
+    kyc_status: str = KYCStatus.PENDING
+    risk_level: str = RiskLevel.MEDIUM
+    risk_score: Optional[int] = None
+    
+    # Verification Status
+    identity_verified: bool = False
+    address_verified: bool = False
+    is_pep: bool = False
+    
+    # Timestamps
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    
+    def __post_init__(self):
+        if self.preferred_metals is None:
+            self.preferred_metals = []
+
+class CustomerDatabaseService:
+    """PostgreSQL database service for customer operations"""
+    
+    def __init__(self, database_url: str = None):
+        self.database_url = database_url or "postgresql://postgres:password@localhost:5432/bullion_agents"
+        self.pool: Optional[Pool] = None
+        
+    async def initialize(self) -> bool:
+        """Initialize database connection pool"""
+        if not asyncpg:
+            logger.warning("asyncpg not available, using mock database service")
+            return False
+            
+        try:
+            self.pool = await asyncpg.create_pool(
+                self.database_url,
+                min_size=1,
+                max_size=10,
+                command_timeout=60
+            )
+            logger.info("Database connection pool initialized")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to initialize database pool: {e}")
+            return False
+    
+    async def close(self):
+        """Close database connection pool"""
+        if self.pool:
+            await self.pool.close()
+            logger.info("Database connection pool closed")
+    
+    async def create_customer(self, customer_data: Dict[str, Any]) -> Optional[str]:
+        """Create new customer record"""
+        if not self.pool:
+            logger.warning("Database not available, using mock customer creation")
+            customer_id = str(uuid.uuid4())
+            logger.info(f"Mock customer created: {customer_id}")
+            return customer_id
+        
+        try:
+            async with self.pool.acquire() as conn:
+                # Generate customer ID and number
+                customer_id = str(uuid.uuid4())
+                
+                # Get next customer number
+                customer_number = await self._generate_customer_number(conn)
+                
+                # Prepare data for insertion
+                insert_data = {
+                    'id': customer_id,
+                    'customer_number': customer_number,
+                    'customer_type': customer_data.get('customer_type', 'individual'),
+                    'first_name': customer_data.get('first_name'),
+                    'middle_name': customer_data.get('middle_name'),
+                    'last_name': customer_data.get('last_name'),
+                    'email': customer_data.get('email'),
+                    'phone': customer_data.get('phone'),
+                    'date_of_birth': customer_data.get('date_of_birth'),
+                    'nationality': customer_data.get('nationality'),
+                    'address_line1': customer_data.get('address_line1'),
+                    'address_line2': customer_data.get('address_line2'),
+                    'city': customer_data.get('city'),
+                    'postal_code': customer_data.get('postal_code'),
+                    'country': customer_data.get('country'),
+                    'occupation': customer_data.get('occupation'),
+                    'trading_experience': customer_data.get('trading_experience'),
+                    'preferred_metals': json.dumps(customer_data.get('preferred_metals', [])),
+                    'expected_monthly_volume': customer_data.get('expected_monthly_volume'),
+                    'account_status': CustomerStatus.PENDING,
+                    'kyc_status': KYCStatus.PENDING,
+                    'risk_level': RiskLevel.MEDIUM,
+                    'created_by': customer_data.get('created_by', 'system')
+                }
+                
+                # Build dynamic insert query
+                columns = [k for k, v in insert_data.items() if v is not None]
+                values = [insert_data[k] for k in columns]
+                placeholders = [f'${i+1}' for i in range(len(values))]
+                
+                query = f"""
+                INSERT INTO customers ({', '.join(columns)})
+                VALUES ({', '.join(placeholders)})
+                RETURNING id, customer_number
+                """
+                
+                result = await conn.fetchrow(query, *values)
+                
+                logger.info(f"Created customer: {result['customer_number']} (ID: {result['id']})")
+                return result['id']
+                
+        except Exception as e:
+            logger.error(f"Failed to create customer: {e}")
+            return None
+    
+    async def get_customer_by_id(self, customer_id: str) -> Optional[Dict[str, Any]]:
+        """Retrieve customer by ID"""
+        if not self.pool:
+            logger.warning("Database not available, returning mock customer")
+            return {
+                "id": customer_id,
+                "customer_number": "CU00000001",
+                "email": "mock@example.com",
+                "first_name": "Mock",
+                "last_name": "Customer",
+                "kyc_status": "pending"
+            }
+        
+        try:
+            async with self.pool.acquire() as conn:
+                query = "SELECT * FROM customers WHERE id = $1 AND deleted_at IS NULL"
+                result = await conn.fetchrow(query, customer_id)
+                
+                if result:
+                    customer_data = dict(result)
+                    # Convert JSONB fields back to Python objects
+                    for field in ['preferred_metals', 'risk_factors', 'identity_documents', 
+                                'communication_history', 'workflow_history']:
+                        if customer_data.get(field):
+                            customer_data[field] = json.loads(customer_data[field]) if isinstance(customer_data[field], str) else customer_data[field]
+                    
+                    return customer_data
+                return None
+                
+        except Exception as e:
+            logger.error(f"Failed to retrieve customer {customer_id}: {e}")
+            return None
+    
+    async def get_customer_by_email(self, email: str) -> Optional[Dict[str, Any]]:
+        """Retrieve customer by email address"""
+        if not self.pool:
+            logger.warning("Database not available, returning None")
+            return None
+        
+        try:
+            async with self.pool.acquire() as conn:
+                query = "SELECT * FROM customers WHERE email = $1 AND deleted_at IS NULL"
+                result = await conn.fetchrow(query, email)
+                
+                if result:
+                    return dict(result)
+                return None
+                
+        except Exception as e:
+            logger.error(f"Failed to retrieve customer by email {email}: {e}")
+            return None
+    
+    async def update_customer(self, customer_id: str, update_data: Dict[str, Any]) -> bool:
+        """Update customer record"""
+        if not self.pool:
+            logger.warning("Database not available, simulating update")
+            logger.info(f"Mock update customer {customer_id}: {update_data}")
+            return True
+        
+        try:
+            async with self.pool.acquire() as conn:
+                # Remove None values and prepare update
+                clean_data = {k: v for k, v in update_data.items() if v is not None}
+                
+                if not clean_data:
+                    return True
+                
+                # Convert lists to JSON strings for JSONB fields
+                jsonb_fields = ['preferred_metals', 'risk_factors', 'identity_documents', 
+                              'communication_history', 'workflow_history', 'uploaded_documents']
+                for field in jsonb_fields:
+                    if field in clean_data and isinstance(clean_data[field], list):
+                        clean_data[field] = json.dumps(clean_data[field])
+                
+                # Build dynamic update query
+                set_clauses = [f"{k} = ${i+2}" for i, k in enumerate(clean_data.keys())]
+                values = [customer_id] + list(clean_data.values())
+                
+                query = f"""
+                UPDATE customers 
+                SET {', '.join(set_clauses)}, updated_at = NOW()
+                WHERE id = $1 AND deleted_at IS NULL
+                RETURNING id
+                """
+                
+                result = await conn.fetchrow(query, *values)
+                
+                if result:
+                    logger.info(f"Updated customer {customer_id}")
+                    return True
+                else:
+                    logger.warning(f"Customer {customer_id} not found for update")
+                    return False
+                    
+        except Exception as e:
+            logger.error(f"Failed to update customer {customer_id}: {e}")
+            return False
+    
+    async def update_kyc_status(self, customer_id: str, kyc_status: str, notes: str = None) -> bool:
+        """Update KYC status with timestamp and notes"""
+        update_data = {
+            'kyc_status': kyc_status,
+            'kyc_notes': notes
+        }
+        
+        # Set completion timestamp if approved
+        if kyc_status == KYCStatus.APPROVED:
+            update_data['kyc_completed_at'] = datetime.now()
+        elif kyc_status == KYCStatus.IN_PROGRESS and not await self._has_kyc_started(customer_id):
+            update_data['kyc_started_at'] = datetime.now()
+        
+        return await self.update_customer(customer_id, update_data)
+    
+    async def update_risk_assessment(self, customer_id: str, risk_level: str, risk_score: int, risk_factors: List[str] = None) -> bool:
+        """Update risk assessment information"""
+        update_data = {
+            'risk_level': risk_level,
+            'risk_score': risk_score,
+            'risk_assessment_date': datetime.now()
+        }
+        
+        if risk_factors:
+            update_data['risk_factors'] = risk_factors
+        
+        return await self.update_customer(customer_id, update_data)
+    
+    async def update_verification_status(self, customer_id: str, verification_type: str, verified: bool, method: str = None) -> bool:
+        """Update identity or address verification status"""
+        update_data = {
+            f'{verification_type}_verified': verified,
+            f'{verification_type}_verification_date': datetime.now()
+        }
+        
+        if method:
+            update_data[f'{verification_type}_verification_method'] = method
+        
+        return await self.update_customer(customer_id, update_data)
+    
+    async def search_customers(self, filters: Dict[str, Any], limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
+        """Search customers with filters"""
+        if not self.pool:
+            logger.warning("Database not available, returning empty results")
+            return []
+        
+        try:
+            async with self.pool.acquire() as conn:
+                where_clauses = ["deleted_at IS NULL"]
+                params = []
+                param_counter = 1
+                
+                # Build dynamic WHERE clause
+                for field, value in filters.items():
+                    if value is not None:
+                        if field in ['email', 'first_name', 'last_name', 'customer_number']:
+                            where_clauses.append(f"{field} ILIKE ${param_counter}")
+                            params.append(f"%{value}%")
+                        else:
+                            where_clauses.append(f"{field} = ${param_counter}")
+                            params.append(value)
+                        param_counter += 1
+                
+                # Add pagination
+                params.extend([limit, offset])
+                
+                query = f"""
+                SELECT * FROM customers 
+                WHERE {' AND '.join(where_clauses)}
+                ORDER BY created_at DESC
+                LIMIT ${param_counter} OFFSET ${param_counter + 1}
+                """
+                
+                results = await conn.fetch(query, *params)
+                return [dict(row) for row in results]
+                
+        except Exception as e:
+            logger.error(f"Failed to search customers: {e}")
+            return []
+    
+    async def get_customers_by_kyc_status(self, kyc_status: str, limit: int = 50) -> List[Dict[str, Any]]:
+        """Get customers by KYC status"""
+        return await self.search_customers({'kyc_status': kyc_status}, limit=limit)
+    
+    async def get_customers_requiring_review(self) -> List[Dict[str, Any]]:
+        """Get customers requiring periodic review"""
+        if not self.pool:
+            return []
+        
+        try:
+            async with self.pool.acquire() as conn:
+                query = """
+                SELECT * FROM customers 
+                WHERE periodic_review_required = TRUE 
+                AND next_review_date <= CURRENT_DATE 
+                AND deleted_at IS NULL
+                ORDER BY next_review_date ASC
+                """
+                
+                results = await conn.fetch(query)
+                return [dict(row) for row in results]
+                
+        except Exception as e:
+            logger.error(f"Failed to get customers requiring review: {e}")
+            return []
+    
+    async def add_communication_log(self, customer_id: str, communication_type: str, content: str, direction: str = "outbound") -> bool:
+        """Add communication log entry"""
+        log_entry = {
+            "timestamp": datetime.now().isoformat(),
+            "type": communication_type,
+            "direction": direction,
+            "content": content
+        }
+        
+        # Get current communication history
+        customer = await self.get_customer_by_id(customer_id)
+        if not customer:
+            return False
+        
+        communication_history = customer.get('communication_history', [])
+        communication_history.append(log_entry)
+        
+        return await self.update_customer(customer_id, {
+            'communication_history': communication_history,
+            'last_contact_date': datetime.now()
+        })
+    
+    async def add_workflow_step(self, customer_id: str, step_name: str, status: str, notes: str = None) -> bool:
+        """Add workflow step to history"""
+        workflow_entry = {
+            "timestamp": datetime.now().isoformat(),
+            "step": step_name,
+            "status": status,
+            "notes": notes
+        }
+        
+        # Get current workflow history
+        customer = await self.get_customer_by_id(customer_id)
+        if not customer:
+            return False
+        
+        workflow_history = customer.get('workflow_history', [])
+        workflow_history.append(workflow_entry)
+        
+        return await self.update_customer(customer_id, {
+            'workflow_history': workflow_history,
+            'current_workflow_step': step_name,
+            'workflow_state': status
+        })
+    
+    async def soft_delete_customer(self, customer_id: str, deleted_by: str = None) -> bool:
+        """Soft delete customer record"""
+        update_data = {
+            'deleted_at': datetime.now(),
+            'deleted_by': deleted_by,
+            'account_status': CustomerStatus.CLOSED
+        }
+        
+        return await self.update_customer(customer_id, update_data)
+    
+    async def _generate_customer_number(self, conn) -> str:
+        """Generate next customer number"""
+        try:
+            result = await conn.fetchval("SELECT nextval('customer_number_seq')")
+            return f"CU{result:08d}"
+        except:
+            # Fallback if sequence doesn't exist
+            result = await conn.fetchval("SELECT COUNT(*) + 1 FROM customers")
+            return f"CU{result:08d}"
+    
+    async def _has_kyc_started(self, customer_id: str) -> bool:
+        """Check if KYC process has already started"""
+        if not self.pool:
+            return False
+        
+        try:
+            async with self.pool.acquire() as conn:
+                result = await conn.fetchval(
+                    "SELECT kyc_started_at FROM customers WHERE id = $1",
+                    customer_id
+                )
+                return result is not None
+        except:
+            return False
+
+# Factory function for easy import
+def create_customer_database_service(database_url: str = None) -> CustomerDatabaseService:
+    """Factory function to create customer database service"""
+    return CustomerDatabaseService(database_url)
+
+# Async context manager for database operations
+class CustomerDatabaseContext:
+    """Async context manager for database operations"""
+    
+    def __init__(self, database_url: str = None):
+        self.service = CustomerDatabaseService(database_url)
+    
+    async def __aenter__(self):
+        await self.service.initialize()
+        return self.service
+    
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        await self.service.close()

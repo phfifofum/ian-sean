@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import CustomerRegistrationModal from './CustomerRegistrationModal';
 
 const AgentWindow = () => {
   const [query, setQuery] = useState('');
@@ -15,6 +16,10 @@ const AgentWindow = () => {
   
   // KYC-specific state
   const [kycTriggerType, setKycTriggerType] = useState('query');
+  
+  // Customer registration modal state
+  const [showCustomerModal, setShowCustomerModal] = useState(false);
+  const [customerCreationSuccess, setCustomerCreationSuccess] = useState(null);
 
   // Fallback prompts for different agent types (used when dynamic prompts fail)
   const fallbackPrompts = {
@@ -200,6 +205,25 @@ const AgentWindow = () => {
     }
   };
 
+  // Handle customer creation success
+  const handleCustomerCreated = (customerInfo) => {
+    console.log('Customer created:', customerInfo);
+    
+    // Show success message
+    setCustomerCreationSuccess(customerInfo);
+    
+    // Auto-set KYC onboarding and update query if in KYC mode
+    if (agentType === 'kyc') {
+      setKycTriggerType('onboarding');
+      setQuery(`KYC onboarding for customer ${customerInfo.customer_number} (${customerInfo.name})`);
+    }
+    
+    // Clear success message after 10 seconds
+    setTimeout(() => {
+      setCustomerCreationSuccess(null);
+    }, 10000);
+  };
+
   // Convert markdown to HTML for display
   const formatMarkdown = (text) => {
     if (!text) return '';
@@ -332,6 +356,38 @@ const AgentWindow = () => {
             </span>
           )}
         </div>
+
+        {/* KYC New Customer Button */}
+        {agentType === 'kyc' && (
+          <div className="new-customer-section" style={{marginBottom: '20px'}}>
+            <button
+              className="new-customer-btn"
+              onClick={() => setShowCustomerModal(true)}
+              disabled={isLoading}
+            >
+              ➕ New Customer Registration
+            </button>
+            
+            {customerCreationSuccess && (
+              <div className="customer-success-banner">
+                <div className="success-header">
+                  ✅ Customer Created Successfully!
+                </div>
+                <div className="success-details">
+                  <strong>{customerCreationSuccess.name}</strong> (ID: {customerCreationSuccess.customer_number})
+                  <br />
+                  <small>PostgreSQL trigger automatically started KYC onboarding workflow</small>
+                </div>
+                <button 
+                  className="close-success"
+                  onClick={() => setCustomerCreationSuccess(null)}
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Search Input */}
         <div className="news-input-container">
@@ -2692,7 +2748,102 @@ const AgentWindow = () => {
           font-style: italic;
           padding: 8px;
         }
+
+        /* New Customer Button Styles */
+        .new-customer-btn {
+          background: linear-gradient(135deg, #28a745, #20c997);
+          color: white;
+          border: none;
+          padding: 14px 28px;
+          border-radius: 8px;
+          font-size: 16px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.3s ease;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          box-shadow: 0 2px 8px rgba(40, 167, 69, 0.3);
+        }
+
+        .new-customer-btn:hover:not(:disabled) {
+          transform: translateY(-2px);
+          box-shadow: 0 4px 16px rgba(40, 167, 69, 0.4);
+        }
+
+        .new-customer-btn:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+          transform: none;
+        }
+
+        /* Customer Success Banner */
+        .customer-success-banner {
+          background: linear-gradient(135deg, #d4edda, #c3e6cb);
+          border: 2px solid #28a745;
+          border-radius: 8px;
+          padding: 16px;
+          margin-top: 12px;
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          animation: slideDown 0.3s ease-out;
+        }
+
+        .success-header {
+          font-size: 16px;
+          font-weight: 600;
+          color: #155724;
+        }
+
+        .success-details {
+          font-size: 14px;
+          color: #155724;
+          line-height: 1.4;
+        }
+
+        .close-success {
+          position: absolute;
+          top: 8px;
+          right: 12px;
+          background: #28a745;
+          color: white;
+          border: none;
+          border-radius: 50%;
+          width: 24px;
+          height: 24px;
+          cursor: pointer;
+          font-size: 12px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          transition: all 0.3s ease;
+        }
+
+        .close-success:hover {
+          background: #218838;
+          transform: scale(1.1);
+        }
+
+        @keyframes slideDown {
+          from {
+            opacity: 0;
+            transform: translateY(-20px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
       `}</style>
+
+      {/* Customer Registration Modal */}
+      <CustomerRegistrationModal
+        isOpen={showCustomerModal}
+        onClose={() => setShowCustomerModal(false)}
+        onCustomerCreated={handleCustomerCreated}
+      />
     </div>
   );
 };
