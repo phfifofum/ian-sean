@@ -94,9 +94,9 @@ def handoff_to_subgraph(
     - If workflow is complete with final results available → use END
     """
     if subgraph_name == "END":
-        # End the workflow
+        # End the workflow using LangGraph END node
         return Command(
-            goto="__end__",
+            goto=END,
             update={
                 "workflow_status": "completed",
                 "messages": [
@@ -108,7 +108,7 @@ def handoff_to_subgraph(
             }
         )
     else:
-        # Route to subgraph
+        # Route to subgraph - they will return to master_supervisor for completion check
         return Command(
             goto=subgraph_name,
             update={
@@ -335,8 +335,8 @@ def create_kyc_master_workflow():
         {"tools": "supervisor_tools", END: END}
     )
     
-    # Supervisor tools route back to master supervisor (for completion check)
-    workflow.add_edge("supervisor_tools", "master_supervisor")
+    # NOTE: supervisor_tools uses Command pattern for all routing - no hardcoded edges needed
+    # Command(goto="__end__") will end workflow, Command(goto=subgraph) will route to subgraphs
     
     # NOTE: No hardcoded edges TO subgraphs - Command pattern handles dynamic routing
     # Return paths FROM subgraphs back to master supervisor for completion processing
