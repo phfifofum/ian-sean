@@ -153,9 +153,15 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     
     risk_context = "; ".join(risk_indicators) if risk_indicators else "No specific risk indicators"
     
-    # Create routing context
+    # Create routing context with explicit completion detection
     final_result = state.get("final_result")
     query_response = state.get("query_response")
+    
+    # EXPLICIT COMPLETION DETECTION - Following LangGraph best practices
+    is_query_complete = bool(query_response and request_type == "query")
+    is_workflow_complete = bool(final_result and current_status == "completed")
+    
+    completion_status = "READY_TO_END" if (is_query_complete or is_workflow_complete) else "NEEDS_PROCESSING"
     
     context = f"""
     Request Details:
@@ -170,38 +176,40 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     - Email: {customer_data.get('email', '')}
     - Country: {customer_data.get('country', '')}
     
-    Completion Status:
-    - Final Result Available: {'Yes' if final_result else 'No'}
-    - Query Response Available: {'Yes' if query_response else 'No'}
-    - Final Result: {str(final_result)[:200] + '...' if final_result and len(str(final_result)) > 200 else str(final_result) if final_result else 'None'}
+    COMPLETION DETECTION (Following LangGraph Best Practices):
+    - Completion Status: {completion_status}
+    - Query Complete: {'YES - query_response exists' if is_query_complete else 'NO'}
+    - Workflow Complete: {'YES - final_result exists' if is_workflow_complete else 'NO'}
+    - Query Response Length: {len(str(query_response)) if query_response else 0} characters
+    - Action Required: {'ROUTE TO END' if completion_status == 'READY_TO_END' else 'ROUTE TO SUPERVISOR'}
     """
     
     # Create routing prompt
     system_msg = """You are the KYC Master Supervisor. Route requests to specialized subgraphs or end completed workflows.
 
-CRITICAL ROUTING RULES - FOLLOW EXACTLY:
-1. IF workflow_status="completed" AND final_result exists → use END (workflow is finished)
-2. IF request_type="query" → use communication_supervisor (staff knowledge query)
-3. IF no customer_data provided → use communication_supervisor (general inquiry)
-4. IF asking about policies/procedures/requirements → use communication_supervisor (knowledge request)
+🚨 CRITICAL COMPLETION DETECTION (LangGraph Best Practice):
+STEP 1: Check "COMPLETION DETECTION" section in the context
+STEP 2: IF "Completion Status: READY_TO_END" → IMMEDIATELY use END
+STEP 3: IF "Action Required: ROUTE TO END" → IMMEDIATELY use END
+STEP 4: NEVER re-route completed workflows to supervisors
+
+ROUTING RULES (Only if NOT ready to end):
+1. IF request_type="query" AND no query_response yet → use communication_supervisor
+2. IF request_type="onboarding" → use onboarding_supervisor  
+3. IF request_type="monitoring" → use monitoring_supervisor
+4. IF request_type="investigation" → use investigation_supervisor
 
 Available Options:
-- communication_supervisor: Staff queries, policy questions, compliance guidance, general knowledge, "query" requests
-- onboarding_supervisor: NEW CUSTOMER ONBOARDING ONLY with actual customer data and documents
+- communication_supervisor: Staff queries, policy questions, compliance guidance (ONLY if no query_response exists)
+- onboarding_supervisor: NEW CUSTOMER ONBOARDING with actual customer data
 - monitoring_supervisor: Transaction monitoring for existing customers  
 - investigation_supervisor: Formal compliance investigations
-- END: Use when workflow is complete with final results ready
+- END: Use when "Completion Status: READY_TO_END" (workflow finished)
 
-COMPLETION DETECTION:
-- Check "Completion Status" section in context
-- IF "Final Result Available: Yes" OR "Query Response Available: Yes" AND workflow_status="completed" → use END
-- IMPORTANT: Look for completed results in the context - when you see results available, the workflow is done
-
-EXAMPLES:
-- workflow_status="completed" + final_result exists → END
-- "What are customer due diligence requirements?" → communication_supervisor
-- "Process customer John Smith's onboarding" + customer_data → onboarding_supervisor
-- request_type="query" + any question → communication_supervisor
+⚠️ ANTI-LOOP PROTECTION:
+- If you see "Query Complete: YES" → MUST use END
+- If you see "Workflow Complete: YES" → MUST use END
+- NEVER re-process already completed work
 
 Use handoff_to_subgraph tool with the correct option."""
 

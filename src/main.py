@@ -958,15 +958,21 @@ async def run_kyc_agent(request: KYCRequest):
         final_result = result.get('final_result', {})
         workflow_status = result.get('workflow_status', 'unknown')
         assigned_supervisor = result.get('assigned_supervisor', 'unknown')
+        query_response = result.get('query_response', 'NOT FOUND')
         
         logger.info(f"Final result: {final_result}")
         logger.info(f"Workflow status: {workflow_status}")
         logger.info(f"Assigned supervisor: {assigned_supervisor}")
+        logger.info(f"Query response: {query_response[:100] if isinstance(query_response, str) else query_response}...")
         
         # Initialize search result references for system performance tracking
         search_results = safe_get(result, "search_results", {})
         elasticsearch_refs = search_results.get("articles", [])
         neo4j_refs = search_results.get("graph_results", [])
+        
+        # Debug: Check what's actually available in result
+        logger.info(f"DEBUG: Available result keys: {list(result.keys())}")
+        logger.info(f"DEBUG: query_response value in result: {result.get('query_response', 'NOT_FOUND')[:100] if result.get('query_response') else 'NOT_FOUND'}")
         
         response_data = {
             "success": True,
@@ -982,14 +988,14 @@ async def run_kyc_agent(request: KYCRequest):
                 "completion_status": workflow_status
             },
             "compliance_response": {
-                "primary_answer": final_result.get('summary', 'KYC workflow processing') if final_result else "KYC workflow initiated",
-                "regulatory_basis": "UK Money Laundering Regulations 2017",
-                "confidence_score": 0.95,
-                "applicable_thresholds": {
+                "primary_answer": result.get('query_response', final_result.get('summary', 'KYC workflow initiated') if final_result else "KYC workflow initiated"),
+                "regulatory_basis": result.get('regulatory_basis', 'Various compliance regulations'),
+                "confidence_score": result.get('confidence_score', 0.95),
+                "applicable_thresholds": result.get('applicable_thresholds', {
                     "enhanced_due_diligence": "£10,000",
-                    "cash_reporting": "£10,000",
+                    "cash_reporting": "£10,000", 
                     "suspicious_activity_reporting": "Any suspicious amount"
-                }
+                })
             },
             "search_results": safe_get(result, "search_results", {
                 "elasticsearch_results": 0,

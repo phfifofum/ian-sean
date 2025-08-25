@@ -1047,7 +1047,7 @@ const AgentWindow = () => {
                         <summary className="search-summary-header">
                           📊 Search Results Summary (Click to expand)
                           <span className="total-count">
-                            Total: {(report.search_results.elasticsearch_results || 0) + (report.search_results.neo4j_graph_results || 0)} documents found
+                            Total: {(report.search_results.elasticsearch_results?.length || 0) + (report.search_results.graph_results?.length || 0)} documents found
                           </span>
                         </summary>
                         <div className="search-summary-content">
@@ -1055,11 +1055,11 @@ const AgentWindow = () => {
                           {/* Quick Stats */}
                           <div className="search-stats-grid">
                             <div className="stat-box es-stat">
-                              <div className="stat-number">{report.search_results.elasticsearch_results || 0}</div>
+                              <div className="stat-number">{report.search_results.elasticsearch_results?.length || 0}</div>
                               <div className="stat-label">🔍 Elasticsearch Results</div>
                             </div>
                             <div className="stat-box neo-stat">
-                              <div className="stat-number">{report.search_results.neo4j_graph_results || 0}</div>
+                              <div className="stat-number">{report.search_results.graph_results?.length || 0}</div>
                               <div className="stat-label">🕸️ Neo4j Graph Results</div>
                             </div>
                             {report.search_results.deduplication_summary && (
@@ -1073,7 +1073,7 @@ const AgentWindow = () => {
                           {/* Elasticsearch Results List */}
                           {report.search_results.articles && report.search_results.articles.length > 0 && (
                             <div className="results-section">
-                              <h4>🔍 Elasticsearch Documents ({report.search_results.elasticsearch_results})</h4>
+                              <h4>🔍 Elasticsearch Documents ({report.search_results.elasticsearch_results?.length || 0})</h4>
                               <div className="results-list">
                                 {report.search_results.articles.slice(0, 5).map((article, index) => (
                                   <div key={index} className="result-item es-result">
@@ -1094,7 +1094,7 @@ const AgentWindow = () => {
                           {/* Neo4j Graph Results List */}
                           {report.search_results.graph_results && report.search_results.graph_results.length > 0 && (
                             <div className="results-section">
-                              <h4>🕸️ Graph Discovery Documents ({report.search_results.neo4j_graph_results})</h4>
+                              <h4>🕸️ Graph Discovery Documents ({report.search_results.graph_results?.length || 0})</h4>
                               <div className="results-list">
                                 {report.search_results.graph_results.slice(0, 5).map((result, index) => (
                                   <div key={index} className="result-item graph-result">
@@ -1388,7 +1388,7 @@ const AgentWindow = () => {
                             <div className="dedup-stats">
                               <div className="stat-row">
                                 <span className="stat-label">🔍 Elasticsearch Found:</span>
-                                <span className="stat-value">{report.search_results.elasticsearch_results || 0} documents</span>
+                                <span className="stat-value">{report.search_results.elasticsearch_results?.length || 0} documents</span>
                               </div>
                               <div className="stat-row">
                                 <span className="stat-label">🕸️ Graph RAG Discovered:</span>
@@ -4444,8 +4444,8 @@ const AgentWindow = () => {
                     }}>
                       <h4 style={{margin: '0 0 8px 0', color: '#2d5a2d'}}>🔍 Knowledge Base Search</h4>
                       <div style={{fontSize: '14px', color: '#2d5a2d'}}>
-                        <div>📄 Elasticsearch Results: <strong>{result.search_results.elasticsearch_results || 0}</strong></div>
-                        <div>🕸️ Graph Results: <strong>{result.search_results.neo4j_graph_results || 0}</strong></div>
+                        <div>📄 Elasticsearch Results: <strong>{result.search_results.elasticsearch_results?.length || 0}</strong></div>
+                        <div>🕸️ Graph Results: <strong>{result.search_results.graph_results?.length || 0}</strong></div>
                         {result.search_results.deduplication_summary?.duplicates_removed && (
                           <div>🔄 Duplicates Removed: <strong>{result.search_results.deduplication_summary.duplicates_removed}</strong></div>
                         )}
