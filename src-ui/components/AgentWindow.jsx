@@ -17,8 +17,92 @@ const AgentWindow = () => {
   // KYC-specific state
   const [kycTriggerType, setKycTriggerType] = useState('query');
   
+  // News and Content-specific state
+  const [contentType, setContentType] = useState('comprehensive');
+  
   // Customer registration modal state
   const [showCustomerModal, setShowCustomerModal] = useState(false);
+  const [currentFormPage, setCurrentFormPage] = useState(0);
+  
+  // Form sections for pagination
+  const formSections = [
+    {
+      title: "📋 Personal Information",
+      fields: [
+        { key: 'first_name', label: 'First Name *', type: 'text', placeholder: 'Enter first name' },
+        { key: 'last_name', label: 'Last Name *', type: 'text', placeholder: 'Enter last name' },
+        { key: 'date_of_birth', label: 'Date of Birth *', type: 'date' },
+        { key: 'email', label: 'Email Address *', type: 'email', placeholder: 'customer@example.com' },
+        { key: 'phone', label: 'Phone Number', type: 'tel', placeholder: '+44 20 1234 5678' },
+        { key: 'nationality', label: 'Nationality *', type: 'text', placeholder: 'British' }
+      ]
+    },
+    {
+      title: "🏠 Address Information", 
+      fields: [
+        { key: 'address', label: 'Address *', type: 'text', placeholder: 'Street address' },
+        { key: 'city', label: 'City *', type: 'text', placeholder: 'City' },
+        { key: 'country_of_residence', label: 'Country *', type: 'text', placeholder: 'United Kingdom' },
+        { key: 'postal_code', label: 'Postal Code', type: 'text', placeholder: 'SW1A 1AA' }
+      ]
+    },
+    {
+      title: "💰 Financial Information",
+      fields: [
+        { key: 'occupation', label: 'Occupation *', type: 'text', placeholder: 'Professional occupation' },
+        { key: 'employer', label: 'Employer', type: 'text', placeholder: 'Company name' },
+        { key: 'annual_income', label: 'Annual Income *', type: 'number', placeholder: '50000' },
+        { key: 'source_of_funds', label: 'Source of Funds *', type: 'text', placeholder: 'Employment income' }
+      ]
+    },
+    {
+      title: "⚖️ KYC & Compliance",
+      fields: [
+        { key: 'customer_type', label: 'Customer Type *', type: 'select', options: [
+          { value: 'individual', label: 'Individual' },
+          { value: 'corporate', label: 'Corporate' }
+        ]},
+        { key: 'risk_assessment', label: 'Risk Assessment *', type: 'select', options: [
+          { value: 'low', label: 'Low' },
+          { value: 'medium', label: 'Medium' },
+          { value: 'high', label: 'High' }
+        ]},
+        { key: 'pep_status', label: 'PEP Status', type: 'select', options: [
+          { value: 'no', label: 'No' },
+          { value: 'yes', label: 'Yes' }
+        ]},
+        { key: 'sanctions_check', label: 'Sanctions Check', type: 'select', options: [
+          { value: 'clear', label: 'Clear' },
+          { value: 'flagged', label: 'Flagged' }
+        ]}
+      ]
+    },
+    {
+      title: "📈 Trading Information",
+      fields: [
+        { key: 'purpose_of_relationship', label: 'Purpose of Relationship *', type: 'text', placeholder: 'Precious metals investment' },
+        { key: 'expected_transaction_volume', label: 'Expected Transaction Volume', type: 'text', placeholder: '£10,000 - £50,000 annually' }
+      ]
+    }
+  ];
+  
+  // KYC Trigger Options
+  const kycTriggerOptions = [
+    { value: 'query', label: '❓ Staff Query', description: 'General compliance questions' },
+    { value: 'onboarding', label: '👤 Onboarding Checks', description: 'New customer setup' },
+    { value: 'transaction', label: '💰 Transaction Monitoring', description: 'Transaction analysis' },
+    { value: 'investigation', label: '🔍 Investigations', description: 'Deep dive analysis' },
+    { value: 'annual_review', label: '📅 Annual Reviews', description: 'Yearly compliance check' }
+  ];
+  
+  // Content Type Options
+  const contentTypeOptions = [
+    { value: 'comprehensive', label: '📊 Comprehensive Report', description: 'Detailed market analysis report' },
+    { value: 'linkedin_short', label: '📝 LinkedIn Short Post', description: 'Brief social media update' },
+    { value: 'linkedin_long', label: '📄 LinkedIn Article', description: 'In-depth professional article' },
+    { value: 'teams', label: '💬 Teams Post', description: 'Internal team communication' }
+  ];
+  
   const [customerCreationSuccess, setCustomerCreationSuccess] = useState(null);
   
   // KYC onboarding form state
@@ -210,14 +294,19 @@ const AgentWindow = () => {
   };
 
   // Handle customer creation success
-  // Generate customer data using backend LLM
+  // Generate customer data using backend LLM with duplicate prevention
   const generateCustomerData = async () => {
     setIsGeneratingData(true);
     try {
+      // First check existing customers to prevent duplicates
+      const existingCustomersResponse = await axios.get('/customers/');
+      const existingEmails = existingCustomersResponse.data.map(c => c.email).filter(Boolean);
+      
       const response = await axios.post('/api/kyc/generate-customer-data', {
         customer_type: 'individual',
         risk_profile: 'medium',
-        country: 'United Kingdom'
+        country: 'United Kingdom',
+        existing_emails: existingEmails  // Pass existing emails to prevent duplicates
       });
       
       if (response.data.status === 'success') {
@@ -313,25 +402,11 @@ const AgentWindow = () => {
         <div className="agent-selection-row">
           <div className="agent-buttons">
             <button 
-              className={`agent-btn ${agentType === 'comprehensive' ? 'active' : ''}`}
+              className={`agent-btn ${(agentType === 'comprehensive' || agentType === 'linkedin_short' || agentType === 'linkedin_long' || agentType === 'teams') ? 'active' : ''}`}
               onClick={() => setAgentType('comprehensive')}
               disabled={isLoading}
             >
-              📰 Comprehensive News
-            </button>
-            <button 
-              className={`agent-btn ${agentType === 'linkedin_short' ? 'active' : ''}`}
-              onClick={() => setAgentType('linkedin_short')}
-              disabled={isLoading}
-            >
-              📝 LinkedIn Short
-            </button>
-            <button 
-              className={`agent-btn ${agentType === 'linkedin_long' ? 'active' : ''}`}
-              onClick={() => setAgentType('linkedin_long')}
-              disabled={isLoading}
-            >
-              📄 LinkedIn Article
+              📰 News and Content
             </button>
             <button 
               className={`agent-btn ${agentType === 'kyc' ? 'active' : ''}`}
@@ -343,67 +418,48 @@ const AgentWindow = () => {
           </div>
         </div>
         
-        {/* Row 2: Agent Options */}
-        <div className="agent-options-row">
-          <div className="options-container">
-            {agentType !== 'kyc' && (
-              <div className="option-group">
-                <label>Days Back:</label>
-                <select 
-                  className="option-select"
-                  value={daysBack}
-                  onChange={(e) => setDaysBack(parseInt(e.target.value))}
+        {/* Row 2: Content Type Buttons (News and Content) */}
+        {(agentType === 'comprehensive' || agentType === 'linkedin_short' || agentType === 'linkedin_long' || agentType === 'teams') && (
+          <div className="content-type-section">
+            <label className="content-type-label">Content Type:</label>
+            <div className="content-buttons-grid">
+              {contentTypeOptions.map((option) => (
+                <button
+                  key={option.value}
+                  className={`content-btn ${contentType === option.value ? 'active' : ''}`}
+                  onClick={() => {
+                    setContentType(option.value);
+                    setAgentType(option.value); // Update agentType to match the selected content type
+                  }}
                   disabled={isLoading}
+                  title={option.description}
                 >
-                  <option value={1}>1 day</option>
-                  <option value={2}>2 days</option>
-                  <option value={3}>3 days</option>
-                  <option value={7}>1 week</option>
-                  <option value={14}>2 weeks</option>
-                  <option value={30}>1 month</option>
-                </select>
-              </div>
-            )}
-            
-            {(agentType === 'linkedin_short' || agentType === 'linkedin_long') && (
-              <div className="option-group">
-                <label>Style:</label>
-                <select 
-                  className="option-select"
-                  value={style}
-                  onChange={(e) => setStyle(e.target.value)}
-                  disabled={isLoading}
-                >
-                  <option value="professional">Professional</option>
-                  <option value="thought_leader">Thought Leader</option>
-                  <option value="data_driven">Data Driven</option>
-                  <option value="conversational">Conversational</option>
-                </select>
-              </div>
-            )}
-            
-            {agentType === 'kyc' && (
-              <div className="option-group">
-                <label>Trigger Type:</label>
-                <select 
-                  className="option-select"
-                  value={kycTriggerType}
-                  onChange={(e) => setKycTriggerType(e.target.value)}
-                  disabled={isLoading}
-                >
-                  <option value="query">Query</option>
-                  <option value="onboarding">Onboarding</option>
-                  <option value="transaction">Transaction</option>
-                  <option value="investigation">Investigation</option>
-                  <option value="annual_review">Annual Review</option>
-                  <option value="alert">Alert</option>
-                  <option value="enhanced_due_diligence">Enhanced Due Diligence</option>
-                  <option value="suspicious_activity_report">Suspicious Activity Report</option>
-                </select>
-              </div>
-            )}
+                  {option.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
+        
+        {/* Row 3: Agent Options */}
+        {agentType === 'kyc' && (
+              <div className="trigger-type-section">
+                <label className="trigger-type-label">Trigger Type:</label>
+                <div className="trigger-buttons-grid">
+                  {kycTriggerOptions.map((option) => (
+                    <button
+                      key={option.value}
+                      className={`trigger-btn ${kycTriggerType === option.value ? 'active' : ''}`}
+                      onClick={() => setKycTriggerType(option.value)}
+                      disabled={isLoading}
+                      title={option.description}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+        )}
         
 
 
@@ -472,261 +528,91 @@ const AgentWindow = () => {
             </div>
           </div>
           
-          <div className="comprehensive-form">
-            {/* Personal Information */}
-            <div className="form-section">
-              <h5>📋 Personal Information</h5>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>First Name *</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.first_name || ''} 
-                    onChange={(e) => handleFormChange('first_name', e.target.value)}
-                    placeholder="Enter first name" 
-                  />
-                </div>
-                <div className="form-group">
-                  <label>Last Name *</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.last_name || ''} 
-                    onChange={(e) => handleFormChange('last_name', e.target.value)}
-                    placeholder="Enter last name" 
-                  />
-                </div>
-                <div className="form-group">
-                  <label>Date of Birth *</label>
-                  <input 
-                    type="date" 
-                    value={kycFormData.date_of_birth || ''} 
-                    onChange={(e) => handleFormChange('date_of_birth', e.target.value)}
-                  />
-                </div>
+          {/* Paginated Form */}
+          <div className="paginated-form">
+            {/* Form Progress */}
+            <div className="form-progress">
+              <div className="progress-bar">
+                <div 
+                  className="progress-fill"
+                  style={{ width: `${((currentFormPage + 1) / formSections.length) * 100}%` }}
+                ></div>
               </div>
-              
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Email Address *</label>
-                  <input 
-                    type="email" 
-                    value={kycFormData.email || ''} 
-                    onChange={(e) => handleFormChange('email', e.target.value)}
-                    placeholder="customer@example.com" 
-                  />
-                </div>
-                <div className="form-group">
-                  <label>Phone Number</label>
-                  <input 
-                    type="tel" 
-                    value={kycFormData.phone || ''} 
-                    onChange={(e) => handleFormChange('phone', e.target.value)}
-                    placeholder="+44 20 1234 5678" 
-                  />
-                </div>
-                <div className="form-group">
-                  <label>Nationality *</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.nationality || ''} 
-                    onChange={(e) => handleFormChange('nationality', e.target.value)}
-                    placeholder="British" 
-                  />
-                </div>
-              </div>
+              <span className="progress-text">
+                Step {currentFormPage + 1} of {formSections.length}: {formSections[currentFormPage]?.title}
+              </span>
             </div>
 
-            {/* Address Information */}
+            {/* Current Form Section */}
             <div className="form-section">
-              <h5>🏠 Address Information</h5>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Address *</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.address || ''} 
-                    onChange={(e) => handleFormChange('address', e.target.value)}
-                    placeholder="Street address" 
-                  />
-                </div>
-                <div className="form-group">
-                  <label>City *</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.city || ''} 
-                    onChange={(e) => handleFormChange('city', e.target.value)}
-                    placeholder="City" 
-                  />
-                </div>
-              </div>
-              
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Country *</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.country_of_residence || ''} 
-                    onChange={(e) => handleFormChange('country_of_residence', e.target.value)}
-                    placeholder="United Kingdom" 
-                  />
-                </div>
-                <div className="form-group">
-                  <label>Postal Code</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.postal_code || ''} 
-                    onChange={(e) => handleFormChange('postal_code', e.target.value)}
-                    placeholder="SW1A 1AA" 
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Financial Information */}
-            <div className="form-section">
-              <h5>💰 Financial Information</h5>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Occupation *</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.occupation || ''} 
-                    onChange={(e) => handleFormChange('occupation', e.target.value)}
-                    placeholder="Professional occupation" 
-                  />
-                </div>
-                <div className="form-group">
-                  <label>Employer</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.employer || ''} 
-                    onChange={(e) => handleFormChange('employer', e.target.value)}
-                    placeholder="Company name" 
-                  />
-                </div>
-              </div>
-              
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Annual Income *</label>
-                  <input 
-                    type="number" 
-                    value={kycFormData.annual_income || ''} 
-                    onChange={(e) => handleFormChange('annual_income', e.target.value)}
-                    placeholder="50000" 
-                  />
-                </div>
-                <div className="form-group">
-                  <label>Source of Funds *</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.source_of_funds || ''} 
-                    onChange={(e) => handleFormChange('source_of_funds', e.target.value)}
-                    placeholder="Employment income" 
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* KYC & Compliance */}
-            <div className="form-section">
-              <h5>⚖️ KYC & Compliance</h5>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Customer Type *</label>
-                  <select 
-                    value={kycFormData.customer_type || 'individual'} 
-                    onChange={(e) => handleFormChange('customer_type', e.target.value)}
-                  >
-                    <option value="individual">Individual</option>
-                    <option value="corporate">Corporate</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Risk Assessment *</label>
-                  <select 
-                    value={kycFormData.risk_assessment || 'medium'} 
-                    onChange={(e) => handleFormChange('risk_assessment', e.target.value)}
-                  >
-                    <option value="low">Low Risk</option>
-                    <option value="medium">Medium Risk</option>
-                    <option value="high">High Risk</option>
-                  </select>
-                </div>
-              </div>
-              
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Identification Type *</label>
-                  <select 
-                    value={kycFormData.identification_type || 'passport'} 
-                    onChange={(e) => handleFormChange('identification_type', e.target.value)}
-                  >
-                    <option value="passport">Passport</option>
-                    <option value="national_id">National ID</option>
-                    <option value="driving_license">Driving License</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>ID Number *</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.identification_number || ''} 
-                    onChange={(e) => handleFormChange('identification_number', e.target.value)}
-                    placeholder="Document number" 
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Trading Information */}
-            <div className="form-section">
-              <h5>📈 Trading Information</h5>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Purpose of Relationship *</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.purpose_of_relationship || ''} 
-                    onChange={(e) => handleFormChange('purpose_of_relationship', e.target.value)}
-                    placeholder="Precious metals investment" 
-                  />
-                </div>
-                <div className="form-group">
-                  <label>Expected Transaction Volume</label>
-                  <input 
-                    type="text" 
-                    value={kycFormData.expected_transaction_volume || ''} 
-                    onChange={(e) => handleFormChange('expected_transaction_volume', e.target.value)}
-                    placeholder="£10,000 - £50,000 annually" 
-                  />
-                </div>
+              <h5>{formSections[currentFormPage]?.title}</h5>
+              <div className="form-fields">
+                {formSections[currentFormPage]?.fields.map((field) => (
+                  <div key={field.key} className="form-group">
+                    <label>{field.label}</label>
+                    {field.type === 'select' ? (
+                      <select 
+                        value={kycFormData[field.key] || (field.options?.[0]?.value || '')} 
+                        onChange={(e) => handleFormChange(field.key, e.target.value)}
+                      >
+                        {field.options?.map(option => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input 
+                        type={field.type} 
+                        value={kycFormData[field.key] || ''} 
+                        onChange={(e) => handleFormChange(field.key, e.target.value)}
+                        placeholder={field.placeholder} 
+                      />
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
             
-            <div className="form-actions">
+            {/* Form Navigation */}
+            <div className="form-navigation">
               <button 
-                className="create-customer-btn-primary"
-                onClick={submitKycForm}
-                disabled={isLoading || !kycFormData.first_name || !kycFormData.last_name || !kycFormData.email}
+                className="nav-btn prev"
+                onClick={() => setCurrentFormPage(prev => Math.max(0, prev - 1))}
+                disabled={currentFormPage === 0}
               >
-                {isLoading ? (
-                  <>
-                    <div className="spinner inline-spinner"></div>
-                    Creating Customer...
-                  </>
-                ) : (
-                  '✅ Create Customer & Start KYC'
-                )}
+                ◀ Previous
               </button>
-              <button 
-                className="modal-btn-secondary"
-                onClick={() => setShowCustomerModal(true)}
-                disabled={isLoading}
-              >
-                📝 Open Advanced Form
-              </button>
+              
+              <span className="page-indicator">
+                {currentFormPage + 1} / {formSections.length}
+              </span>
+              
+              {currentFormPage < formSections.length - 1 ? (
+                <button 
+                  className="nav-btn next"
+                  onClick={() => setCurrentFormPage(prev => Math.min(formSections.length - 1, prev + 1))}
+                >
+                  Next ▶
+                </button>
+              ) : (
+                <button 
+                  className="create-customer-btn-primary"
+                  onClick={submitKycForm}
+                  disabled={isLoading || !kycFormData.first_name || !kycFormData.last_name || !kycFormData.email}
+                >
+                  {isLoading ? (
+                    <>
+                      <div className="spinner inline-spinner"></div>
+                      Creating Customer...
+                    </>
+                  ) : (
+                    '✅ Create Customer & Start KYC'
+                  )}
+                </button>
+              )}
             </div>
+
           </div>
         </div>
       ) : (
@@ -815,6 +701,24 @@ const AgentWindow = () => {
               onKeyPress={handleKeyPress}
               disabled={isLoading}
             />
+            {agentType !== 'kyc' && (
+              <div className="inline-option-group">
+                <label>Days Back:</label>
+                <select 
+                  className="inline-option-select"
+                  value={daysBack}
+                  onChange={(e) => setDaysBack(parseInt(e.target.value))}
+                  disabled={isLoading}
+                >
+                  <option value={1}>1 day</option>
+                  <option value={2}>2 days</option>
+                  <option value={3}>3 days</option>
+                  <option value={7}>1 week</option>
+                  <option value={14}>2 weeks</option>
+                  <option value={30}>1 month</option>
+                </select>
+              </div>
+            )}
             <button 
               className={`news-generate-btn ${(isLoading || !query.trim()) ? 'disabled' : ''}`}
               onClick={generateReport} 
@@ -840,6 +744,7 @@ const AgentWindow = () => {
               {agentType === 'comprehensive' && '📊 Comprehensive News Report'}
               {agentType === 'linkedin_short' && '📝 LinkedIn Short Post'}
               {agentType === 'linkedin_long' && '📄 LinkedIn Article'}
+              {agentType === 'teams' && '💬 Teams Post'}
               {agentType === 'kyc' && '🏛️ KYC Compliance Analysis'}
             </h3>
             <div className="report-stats">
@@ -1887,6 +1792,40 @@ const AgentWindow = () => {
           gap: 12px;
           margin-bottom: 30px;
           align-items: stretch;
+        }
+        
+        .inline-option-group {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          min-width: 120px;
+        }
+        
+        .inline-option-group label {
+          font-size: 12px;
+          font-weight: 500;
+          color: #666;
+          text-align: center;
+        }
+        
+        .inline-option-select {
+          padding: 8px 12px;
+          border: 2px solid #ddd;
+          border-radius: 6px;
+          font-size: 14px;
+          background: white;
+          cursor: pointer;
+          transition: border-color 0.3s ease;
+        }
+        
+        .inline-option-select:focus {
+          outline: none;
+          border-color: #667eea;
+        }
+        
+        .inline-option-select:disabled {
+          background-color: #f5f5f5;
+          cursor: not-allowed;
         }
         
         .news-input {
@@ -3590,6 +3529,9 @@ const AgentWindow = () => {
           display: flex;
           align-items: center;
           gap: 6px;
+          min-width: 160px;
+          min-height: 38px;
+          justify-content: center;
         }
 
         .generate-data-btn:hover:not(:disabled) {
@@ -3611,6 +3553,251 @@ const AgentWindow = () => {
           font-size: 13px;
           color: #1565c0;
           font-style: italic;
+        }
+        
+        /* Paginated Form Styles */
+        .paginated-form {
+          max-width: none;
+          margin: 0;
+        }
+        
+        .form-progress {
+          margin-bottom: 20px;
+          text-align: center;
+        }
+        
+        .progress-bar {
+          width: 100%;
+          height: 8px;
+          background: #f0f0f0;
+          border-radius: 4px;
+          overflow: hidden;
+          margin-bottom: 10px;
+        }
+        
+        .progress-fill {
+          height: 100%;
+          background: linear-gradient(90deg, #2196f3, #4caf50);
+          transition: width 0.3s ease;
+        }
+        
+        .progress-text {
+          font-size: 14px;
+          color: #666;
+          font-weight: 500;
+        }
+        
+        .form-fields {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+          gap: 20px;
+          margin-bottom: 20px;
+        }
+        
+        .form-navigation {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          padding: 20px 0;
+          border-top: 1px solid #e9ecef;
+        }
+        
+        .nav-btn {
+          padding: 10px 20px;
+          border: none;
+          border-radius: 6px;
+          font-size: 14px;
+          font-weight: 500;
+          cursor: pointer;
+          transition: all 0.2s ease;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+        
+        .nav-btn.prev {
+          background: #f8f9fa;
+          color: #495057;
+          border: 1px solid #dee2e6;
+        }
+        
+        .nav-btn.next {
+          background: #667eea;
+          color: white;
+        }
+        
+        .nav-btn:hover:not(:disabled) {
+          transform: translateY(-1px);
+        }
+        
+        .nav-btn.prev:hover:not(:disabled) {
+          background: #e9ecef;
+        }
+        
+        .nav-btn.next:hover:not(:disabled) {
+          background: #5a6fd8;
+        }
+        
+        .nav-btn:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
+          transform: none;
+        }
+        
+        .page-indicator {
+          font-size: 16px;
+          font-weight: 600;
+          color: #495057;
+          background: #f8f9fa;
+          padding: 8px 16px;
+          border-radius: 20px;
+          border: 1px solid #dee2e6;
+        }
+
+        /* Content Type Buttons (News and Content) */
+        .content-type-section {
+          margin-bottom: 20px;
+        }
+        
+        .content-type-label {
+          display: block;
+          margin-bottom: 12px;
+          font-weight: 600;
+          color: #495057;
+          font-size: 16px;
+        }
+        
+        .content-buttons-grid {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 12px;
+          width: 100%;
+        }
+        
+        @media (max-width: 768px) {
+          .content-buttons-grid {
+            grid-template-columns: repeat(2, 1fr);
+          }
+        }
+        
+        @media (max-width: 480px) {
+          .content-buttons-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+        
+        .content-btn {
+          padding: 12px 16px;
+          background: #f8f9fa;
+          color: #495057;
+          border: 2px solid #e9ecef;
+          border-radius: 8px;
+          cursor: pointer;
+          font-size: 13px;
+          font-weight: 500;
+          text-align: center;
+          transition: all 0.2s ease;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        
+        .content-btn:hover:not(:disabled) {
+          background: #e9ecef;
+          border-color: #667eea;
+          transform: translateY(-1px);
+          box-shadow: 0 2px 4px rgba(102, 126, 234, 0.2);
+        }
+        
+        .content-btn.active {
+          background: #667eea;
+          color: white;
+          border-color: #5a6fd8;
+          box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3);
+        }
+        
+        .content-btn.active:hover {
+          background: #5a6fd8;
+          border-color: #4c63d2;
+        }
+        
+        .content-btn:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+          transform: none;
+        }
+
+        /* KYC Trigger Type Buttons */
+        .trigger-type-section {
+          margin-bottom: 20px;
+        }
+        
+        .trigger-type-label {
+          display: block;
+          margin-bottom: 12px;
+          font-weight: 600;
+          color: #495057;
+          font-size: 16px;
+        }
+        
+        .trigger-buttons-grid {
+          display: grid;
+          grid-template-columns: repeat(5, 1fr);
+          gap: 12px;
+          width: 100%;
+        }
+        
+        @media (max-width: 768px) {
+          .trigger-buttons-grid {
+            grid-template-columns: repeat(2, 1fr);
+          }
+        }
+        
+        @media (max-width: 480px) {
+          .trigger-buttons-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+        
+        .trigger-btn {
+          padding: 12px 16px;
+          background: #f8f9fa;
+          color: #495057;
+          border: 2px solid #e9ecef;
+          border-radius: 8px;
+          cursor: pointer;
+          font-size: 13px;
+          font-weight: 500;
+          text-align: center;
+          transition: all 0.2s ease;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        
+        .trigger-btn:hover:not(:disabled) {
+          background: #e9ecef;
+          border-color: #667eea;
+          transform: translateY(-1px);
+          box-shadow: 0 2px 4px rgba(102, 126, 234, 0.2);
+        }
+        
+        .trigger-btn.active {
+          background: #667eea;
+          color: white;
+          border-color: #5a6fd8;
+          box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3);
+        }
+        
+        .trigger-btn.active:hover {
+          background: #5a6fd8;
+          border-color: #4c63d2;
+        }
+        
+        .trigger-btn:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+          transform: none;
         }
 
         /* Comprehensive Form */

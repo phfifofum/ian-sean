@@ -1174,6 +1174,7 @@ class GenerateCustomerDataRequest(BaseModel):
     customer_type: Optional[str] = "individual"  # individual or corporate
     risk_profile: Optional[str] = "medium"  # low, medium, high
     country: Optional[str] = "United Kingdom"
+    existing_emails: Optional[List[str]] = []  # List of existing emails to prevent duplicates
 
 @app.post("/dev/test-unified-search")
 async def test_unified_search(request: TestSearchRequest):
@@ -1377,11 +1378,13 @@ IMPORTANT:
 
 Return ONLY a JSON object with the customer data, no additional text."""
 
+        existing_emails_text = f"\n\nIMPORTANT: Avoid these existing email addresses: {', '.join(request.existing_emails)}" if request.existing_emails else ""
+        
         human_prompt = f"""Generate realistic customer data for KYC onboarding with these parameters:
 
 Customer Type: {request.customer_type}
 Risk Profile: {request.risk_profile}
-Country: {request.country}
+Country: {request.country}{existing_emails_text}
 
 Required fields (return as JSON):
 {{
