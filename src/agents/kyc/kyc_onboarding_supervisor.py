@@ -114,78 +114,121 @@ async def search_compliance_policies(
     customer_type: str = "individual",
     jurisdiction: str = "GBR"
 ) -> Dict[str, Any]:
-    """Search AML/KYC policies and regulations for compliance guidance"""
+    """Search AML/KYC policies and regulations for compliance guidance using unified search utility"""
     try:
-        from elasticsearch import AsyncElasticsearch
+        from utils.elastic_and_neo_search import ElasticAndNeoSearch
         
         # Enhanced query for compliance documents
         compliance_query = f"{query} {customer_type} {jurisdiction} AML KYC compliance requirements"
         
-        logger.info(f"🔍 Searching compliance policies: {compliance_query}")
+        logger.info("=" * 60)
+        logger.info("🔍 POLICY SEARCH STARTING (Using Unified Search Utility)")
+        logger.info(f"🔍 Original query: {query}")
+        logger.info(f"🔍 Customer type: {customer_type}")
+        logger.info(f"🔍 Jurisdiction: {jurisdiction}")
+        logger.info(f"🔍 Enhanced query: {compliance_query}")
         
-        es_client = AsyncElasticsearch([{'host': 'localhost', 'port': 9200, 'scheme': 'http'}])
-        
-        policy_response = await es_client.search(
-            index=['internal_policies', 'kyc_knowledge_base'],
-            body={
-                'query': {
-                    'multi_match': {
-                        'query': compliance_query,
-                        'fields': ['title^2', 'content'],
-                        'type': 'best_fields'
-                    }
-                },
-                'size': 5,
-                'highlight': {
-                    'fields': {
-                        'content': {'fragment_size': 300, 'number_of_fragments': 1}
-                    }
-                }
+        # Initialize unified search utility with KYC-specific configuration
+        search_util = ElasticAndNeoSearch(
+            elasticsearch_index=['internal_policies', 'kyc_knowledge_base'],
+            neo4j_domain_config={
+                'name': 'kyc_compliance',
+                'entity_types': ['policy', 'regulation', 'requirement'],
+                'relationship_types': ['APPLIES_TO', 'REQUIRES', 'REFERENCES']
             }
         )
         
-        hits = policy_response.get('hits', {}).get('hits', [])
+        # Perform search using unified utility
+        search_results = await search_util.db_search(
+            query=compliance_query,
+            agent_type="kyc",
+            limit=5,
+            search_mode="term",
+            sort_by="relevance"
+        )
         
-        if hits:
+        logger.info(f"🔍 Unified search returned: {search_results.get('success', False)}")
+        logger.info(f"🔍 Total results found: {len(search_results.get('final_total_results', []))}")
+        
+        if search_results.get('success') and search_results.get('final_total_results'):
+            articles = search_results['final_total_results']
             policies = []
-            for hit in hits:
-                source = hit.get('_source', {})
-                highlight = hit.get('highlight', {})
-                score = hit.get('_score', 0)
+            
+            logger.info("🔍 PROCESSING UNIFIED SEARCH RESULTS:")
+            for i, article in enumerate(articles):
+                logger.info(f"🔍 Article #{i+1}:")
+                logger.info(f"   📋 Title: {article.get('title', 'No title')}")
+                logger.info(f"   📊 Score: {article.get('relevance_score', 0)}")
+                logger.info(f"   🏷️ Source: {article.get('source', 'No source')}")
+                logger.info(f"   📝 Content preview: {str(article.get('content', ''))[:100]}...")
                 
-                policies.append({
-                    "title": source.get("title", "Unknown Policy"),
-                    "content_excerpt": highlight.get('content', [source.get('content', '')[:300]])[0],
-                    "source": source.get("source", "Internal Policy"),
-                    "relevance_score": score
-                })
+                policy = {
+                    "title": article.get("title", "Unknown Policy"),
+                    "content_excerpt": article.get('summary', article.get('content', '')[:300]),
+                    "source": article.get("source", "Internal Policy"),
+                    "relevance_score": article.get('relevance_score', 0),
+                    "full_content_preview": str(article.get('content', ''))[:500],
+                    "document_type": article.get("document_type", "policy"),
+                    "category": article.get("category", "compliance"),
+                    "url": article.get("url", ""),
+                    "published_date": article.get("published_date", ""),
+                    "topics": article.get("topics", []),
+                    "discovery_method": article.get("discovery_method", "elasticsearch")
+                }
+                policies.append(policy)
             
             policy_summary = {
                 "success": True,
                 "found_policies": len(policies),
                 "policies": policies,
-                "compliance_guidance": f"Found {len(policies)} relevant compliance policies for {query}"
+                "compliance_guidance": f"Found {len(policies)} relevant compliance policies for {query}",
+                "search_metadata": {
+                    "original_query": query,
+                    "enhanced_query": compliance_query,
+                    "search_utility": "unified_elastic_neo",
+                    "elasticsearch_count": search_results.get('summary', {}).get('elasticsearch_count', 0),
+                    "graph_count": search_results.get('summary', {}).get('graph_count', 0),
+                    "duplicates_removed": search_results.get('summary', {}).get('duplicates_count', 0),
+                    "total_unique_results": len(policies)
+                }
             }
+            
+            logger.info(f"✅ Successfully processed {len(policies)} policy results using unified search")
         else:
+            logger.warning("⚠️ NO SEARCH RESULTS FOUND FROM UNIFIED SEARCH")
             policy_summary = {
                 "success": True,
                 "found_policies": 0,
                 "policies": [],
-                "compliance_guidance": f"No specific policies found for {query}"
+                "compliance_guidance": f"No specific policies found for {query}",
+                "search_metadata": {
+                    "original_query": query,
+                    "enhanced_query": compliance_query,
+                    "search_utility": "unified_elastic_neo",
+                    "error": search_results.get('error', 'No results returned')
+                }
             }
         
-        await es_client.close()
-        logger.info(f"📋 Found {policy_summary['found_policies']} compliance policies")
+        logger.info(f"📋 POLICY SEARCH COMPLETE: Found {policy_summary['found_policies']} policies")
+        logger.info("=" * 60)
         return policy_summary
         
     except Exception as e:
-        logger.error(f"Policy search failed: {e}")
+        logger.error(f"❌ POLICY SEARCH FAILED: {e}")
+        import traceback
+        logger.error(f"❌ Full traceback: {traceback.format_exc()}")
         return {
             "success": False,
             "error": str(e),
             "found_policies": 0,
             "policies": [],
-            "compliance_guidance": "Policy search service unavailable"
+            "compliance_guidance": "Policy search service unavailable",
+            "search_metadata": {
+                "original_query": query,
+                "enhanced_query": f"{query} {customer_type} {jurisdiction} AML KYC compliance requirements",
+                "search_utility": "unified_elastic_neo",
+                "error_details": traceback.format_exc()
+            }
         }
 
 # ==================== NODES ====================
@@ -306,11 +349,92 @@ async def document_assessment_worker(state: SimpleOnboardingState) -> Dict[str, 
     customer_type = customer_data.get("customer_type", "individual")
     customer_country = customer_data.get("country", "GBR")
     
-    # Create LLM with policy search tool for intelligent document requirement determination
-    llm = get_worker_llm().bind_tools([search_compliance_policies])
+    # Check if we have tool results from a previous policy search
+    messages = state.get("messages", [])
+    tool_results = []
+    my_tool_call_ids = set()
     
-    # Use LLM to intelligently determine document requirements
-    doc_requirements_prompt = f"""You are a KYC document collection specialist. Determine the required documents for this customer.
+    # First, find any tool calls this worker made in recent messages
+    for msg in reversed(messages):
+        if hasattr(msg, 'tool_calls') and msg.tool_calls:
+            for tool_call in msg.tool_calls:
+                if tool_call.get('name') == 'search_compliance_policies':
+                    my_tool_call_ids.add(tool_call.get('id'))
+                    logger.info(f"🔧 Found my tool call ID: {tool_call.get('id')}")
+            break
+    
+    # Now look for ToolMessage results that match our tool call IDs
+    if my_tool_call_ids:
+        for msg in reversed(messages):
+            if hasattr(msg, 'tool_call_id') and msg.tool_call_id in my_tool_call_ids:
+                tool_results.append(msg.content)
+                logger.info(f"🔧 Found matching ToolMessage for call ID: {msg.tool_call_id}")
+    
+    if tool_results:
+        logger.info("🔧 Found tool search results - processing policy-based document requirements")
+        logger.info(f"🔧 Tool results: {tool_results[0][:200]}...")
+        
+        # Parse the policy search results properly
+        try:
+            import json
+            search_result = json.loads(tool_results[0])
+            
+            if search_result.get('success') and search_result.get('found_policies') > 0:
+                policies = search_result.get('policies', [])
+                logger.info(f"🔧 Processing {len(policies)} found policies")
+                
+                # Extract document requirements from policy content
+                required_documents = []
+                policy_sources = []
+                
+                for policy in policies:
+                    title = policy.get('title', '')
+                    content = policy.get('content_excerpt', '')
+                    policy_sources.append(f"{title} (Score: {policy.get('relevance_score', 0)})")
+                    
+                    # Look for document requirements in policy content
+                    content_lower = content.lower()
+                    if 'passport' in content_lower or 'photo id' in content_lower:
+                        if 'Government-issued photo ID (passport/driving licence)' not in required_documents:
+                            required_documents.append('Government-issued photo ID (passport/driving licence)')
+                    
+                    if 'utility bill' in content_lower or 'proof of address' in content_lower:
+                        if 'Proof of address (utility bill/bank statement)' not in required_documents:
+                            required_documents.append('Proof of address (utility bill/bank statement)')
+                    
+                    if 'bank statement' in content_lower:
+                        if 'Bank statement' not in required_documents:
+                            required_documents.append('Bank statement')
+                            
+                    if 'birth certificate' in content_lower:
+                        if 'Birth certificate' not in required_documents:
+                            required_documents.append('Birth certificate')
+                
+                # Fallback to standard documents if none found in policies
+                if not required_documents:
+                    required_documents = ["Government-issued photo ID (passport/driving licence)", "Proof of address (utility bill/bank statement)"]
+                
+                policy_basis = f"Requirements based on {len(policies)} compliance policies: {'; '.join(policy_sources[:2])}"
+                logger.info(f"🔧 Extracted document requirements from policies: {required_documents}")
+                
+            else:
+                # No policies found - use fallback
+                required_documents = ["Government-issued photo ID (passport/driving licence)", "Proof of address (utility bill/bank statement)"]
+                policy_basis = f"Fallback requirements - no policies found for {customer_type} customer in {customer_country}"
+                logger.warning("🔧 No policies found in search results, using fallback requirements")
+                
+        except Exception as e:
+            logger.error(f"🔧 Failed to parse policy search results: {e}")
+            required_documents = ["Government-issued photo ID (passport/driving licence)", "Proof of address (utility bill/bank statement)"]
+            policy_basis = f"Error parsing policy results for {customer_type} customer in {customer_country}"
+    else:
+        logger.info("🔍 No tool results found - making policy search tool call")
+        
+        # Create LLM with policy search tool for intelligent document requirement determination
+        llm = get_worker_llm().bind_tools([search_compliance_policies])
+        
+        # Use LLM to intelligently determine document requirements
+        doc_requirements_prompt = f"""You are a KYC document collection specialist. Determine the required documents for this customer.
 
 Customer Information:
 - Name: {customer_name}
@@ -322,26 +446,29 @@ Use the search_compliance_policies tool to find the specific document requiremen
 
 Based on the policy search results, determine:
 1. What documents are required
-2. Any jurisdiction-specific requirements
+2. Any jurisdiction-specific requirements  
 3. Any customer-type specific requirements
 
 Then provide a structured response with the document collection plan."""
 
-    logger.info("🔍 Using LLM to determine document requirements based on compliance policies")
-    
-    # Let LLM decide what to search and how to interpret results
-    llm_response = await llm.ainvoke([HumanMessage(content=doc_requirements_prompt)])
-    
-    logger.info(f"🧠 LLM Document Requirements Response: {llm_response.content}")
-    
-    # Extract any tool calls made by the LLM
-    if hasattr(llm_response, 'tool_calls') and llm_response.tool_calls:
-        for tool_call in llm_response.tool_calls:
-            logger.info(f"🔧 LLM made tool call: {tool_call['name']} with args: {tool_call['args']}")
-    
-    # For now, simulate the collection result based on LLM analysis
-    # In a real implementation, the LLM would use the policy search results to determine exact requirements
-    required_documents = ["Government-issued photo ID (passport/driving licence)", "Proof of address (utility bill/bank statement)"]
+        logger.info("🤖 Invoking LLM for document requirements analysis...")
+        llm_response = await llm.ainvoke([HumanMessage(content=doc_requirements_prompt)])
+        
+        logger.info(f"🧠 LLM Document Requirements Response: {llm_response.content if hasattr(llm_response, 'content') else 'No content'}")
+        
+        # Check if LLM made tool calls - if so, return and let ToolNode handle them
+        if hasattr(llm_response, 'tool_calls') and llm_response.tool_calls:
+            logger.info(f"🔧 LLM made {len(llm_response.tool_calls)} tool call(s) - returning for ToolNode processing")
+            for i, tool_call in enumerate(llm_response.tool_calls):
+                logger.info(f"🔧 Tool Call #{i+1}: {tool_call.get('name', 'unknown')} with args: {tool_call.get('args', {})}")
+            
+            return {
+                "messages": [llm_response]
+            }
+        
+        # No tool calls made - use fallback
+        required_documents = ["Government-issued photo ID (passport/driving licence)", "Proof of address (utility bill/bank statement)"]
+        policy_basis = f"Fallback requirements for {customer_type} customer in {customer_country}"
     
     logger.info(f"📋 Final required documents: {required_documents}")
     logger.info(f"📧 [PLACEHOLDER] Sending document request email to {customer_email}")
@@ -354,7 +481,7 @@ Then provide a structured response with the document collection plan."""
         "variables": {
             "customer_name": customer_name,
             "required_documents": required_documents,
-            "policy_basis": f"Requirements determined by LLM analysis for {customer_type} customer in {customer_country}"
+            "policy_basis": policy_basis
         }
     }
     
@@ -370,8 +497,8 @@ Then provide a structured response with the document collection plan."""
         "email_sent": True,
         "email_details": email_request,
         "ready_for_verification": True,
-        "llm_analysis": llm_response.content if 'llm_response' in locals() else "LLM analysis failed",
-        "notes": f"Document collection completed for {customer_name} using LLM-determined requirements"
+        "policy_search_used": len(tool_results) > 0,
+        "notes": f"Document collection completed for {customer_name} using {'policy-based' if tool_results else 'fallback'} requirements"
     }
     
     logger.info(f"✅ Document collection complete for {customer_id}: {len(collection_result['received_documents'])} documents received")
@@ -488,11 +615,105 @@ async def risk_evaluation_worker(state: SimpleOnboardingState) -> Dict[str, Any]
     
     logger.info(f"📊 Starting risk evaluation for {customer_id}")
     
-    # Create LLM with policy search tool for intelligent risk assessment
-    llm = get_worker_llm().bind_tools([search_compliance_policies])
+    # Check if we have tool results from a previous policy search
+    messages = state.get("messages", [])
+    tool_results = []
+    my_tool_call_ids = set()
     
-    # Prepare comprehensive context for LLM risk assessment
-    risk_assessment_prompt = f"""You are a KYC risk assessment specialist. Analyze this customer's complete onboarding data and determine their risk level.
+    # First, find any tool calls this worker made in recent messages
+    for msg in reversed(messages):
+        if hasattr(msg, 'tool_calls') and msg.tool_calls:
+            for tool_call in msg.tool_calls:
+                if tool_call.get('name') == 'search_compliance_policies':
+                    my_tool_call_ids.add(tool_call.get('id'))
+                    logger.info(f"🔧 Found my tool call ID: {tool_call.get('id')}")
+            break
+    
+    # Now look for ToolMessage results that match our tool call IDs
+    if my_tool_call_ids:
+        for msg in reversed(messages):
+            if hasattr(msg, 'tool_call_id') and msg.tool_call_id in my_tool_call_ids:
+                tool_results.append(msg.content)
+                logger.info(f"🔧 Found matching ToolMessage for call ID: {msg.tool_call_id}")
+                if len(tool_results) >= 4:  # Risk worker typically makes 4 searches
+                    break
+    
+    if tool_results:
+        logger.info(f"🔧 Found {len(tool_results)} tool search results - processing policy-based risk assessment")
+        for i, result in enumerate(tool_results):
+            logger.info(f"🔧 Tool result #{i+1}: {result[:150]}...")
+        
+        # Parse the policy search results properly
+        try:
+            import json
+            risk_factors = []
+            policy_sources = []
+            total_policies = 0
+            
+            for result in tool_results:
+                search_result = json.loads(result)
+                if search_result.get('success') and search_result.get('found_policies') > 0:
+                    policies = search_result.get('policies', [])
+                    total_policies += len(policies)
+                    
+                    for policy in policies:
+                        title = policy.get('title', '')
+                        content = policy.get('content_excerpt', '')
+                        policy_sources.append(f"{title} (Score: {policy.get('relevance_score', 0)})")
+                        
+                        # Extract risk indicators from policy content
+                        content_lower = content.lower()
+                        if any(term in content_lower for term in ['high risk', 'enhanced due diligence', 'pep', 'sanctions']):
+                            risk_factors.append('Enhanced Due Diligence requirements identified')
+                        
+                        if any(term in content_lower for term in ['jurisdiction', 'country', 'offshore']):
+                            risk_factors.append('Jurisdiction-specific risk factors')
+                        
+                        if any(term in content_lower for term in ['aml', 'money laundering', 'suspicious']):
+                            risk_factors.append('AML compliance considerations')
+            
+            if total_policies > 0:
+                # Calculate risk score based on found policies and risk factors
+                base_risk = 30  # Base risk for individual customers
+                risk_adjustment = min(len(risk_factors) * 10, 40)  # Max 40 points from risk factors
+                risk_score = base_risk + risk_adjustment
+                
+                if risk_score >= 70:
+                    risk_level = "HIGH" 
+                    recommendation = "Enhanced Due Diligence Required"
+                elif risk_score >= 50:
+                    risk_level = "MEDIUM"
+                    recommendation = "APPROVE with enhanced monitoring"
+                else:
+                    risk_level = "LOW"
+                    recommendation = "APPROVE with standard monitoring"
+                
+                policy_basis = f"Risk assessment based on {total_policies} compliance policies with {len(risk_factors)} risk factors identified"
+                logger.info(f"🔧 Risk factors found: {risk_factors}")
+                logger.info(f"🔧 Calculated risk score: {risk_score} ({risk_level})")
+                
+            else:
+                # No policies found - use moderate risk
+                risk_level = "MEDIUM"
+                risk_score = 50
+                recommendation = "Manual review required - insufficient policy data"
+                policy_basis = f"Moderate risk assigned - no policy guidance found"
+                logger.warning("🔧 No policies found in any search results")
+                
+        except Exception as e:
+            logger.error(f"🔧 Failed to parse risk policy search results: {e}")
+            risk_level = "HIGH"
+            risk_score = 75
+            recommendation = "Manual review required - policy analysis failed"
+            policy_basis = f"High risk assigned due to policy parsing error"
+    else:
+        logger.info("🔍 No tool results found - making policy search tool calls")
+        
+        # Create LLM with policy search tool for intelligent risk assessment
+        llm = get_worker_llm().bind_tools([search_compliance_policies])
+        
+        # Prepare comprehensive context for LLM risk assessment
+        risk_assessment_prompt = f"""You are a KYC risk assessment specialist. Analyze this customer's complete onboarding data and determine their risk level.
 
 Customer Information:
 - ID: {customer_id}
@@ -525,44 +746,34 @@ Based on the policy search results and the customer data above, provide a compre
 - Recommendation (APPROVE/APPROVE with restrictions/REJECT/Enhanced Due Diligence)
 - Whether human review is required"""
 
-    logger.info("🔍 Using LLM to perform policy-based risk assessment")
-    
-    # Let LLM decide what policies to search and how to assess risk
-    llm_response = await llm.ainvoke([HumanMessage(content=risk_assessment_prompt)])
-    
-    logger.info(f"🧠 LLM Risk Assessment Response: {llm_response.content}")
-    
-    # Extract any tool calls made by the LLM
-    if hasattr(llm_response, 'tool_calls') and llm_response.tool_calls:
-        for tool_call in llm_response.tool_calls:
-            logger.info(f"🔧 LLM made tool call: {tool_call['name']} with args: {tool_call['args']}")
-    
-    # Parse LLM response for structured risk assessment (simplified for now)
-    # In a real implementation, we'd use structured output or better parsing
-    response_content = llm_response.content if isinstance(llm_response.content, str) else str(llm_response.content)
-    response_lower = response_content.lower()
-    
-    if 'high risk' in response_lower or 'reject' in response_lower:
+        logger.info("🤖 Invoking LLM for policy-based risk assessment...")
+        llm_response = await llm.ainvoke([HumanMessage(content=risk_assessment_prompt)])
+        
+        logger.info(f"🧠 LLM Risk Assessment Response: {llm_response.content if hasattr(llm_response, 'content') else 'No content'}")
+        
+        # Check if LLM made tool calls - if so, return and let ToolNode handle them
+        if hasattr(llm_response, 'tool_calls') and llm_response.tool_calls:
+            logger.info(f"🔧 LLM made {len(llm_response.tool_calls)} tool call(s) - returning for ToolNode processing")
+            for i, tool_call in enumerate(llm_response.tool_calls):
+                logger.info(f"🔧 Tool Call #{i+1}: {tool_call.get('name', 'unknown')} with args: {tool_call.get('args', {})}")
+            
+            return {
+                "messages": [llm_response]
+            }
+        
+        # No tool calls made - use fallback
         risk_level = "HIGH"
         risk_score = 75
         recommendation = "REJECT or Enhanced Due Diligence Required"
-    elif 'medium risk' in response_lower or 'restrictions' in response_lower:
-        risk_level = "MEDIUM"
-        risk_score = 45
-        recommendation = "APPROVE with restrictions"
-    else:
-        risk_level = "LOW"
-        risk_score = 15
-        recommendation = "APPROVE for standard onboarding"
-        
-    requires_human_review = risk_score >= 50 or 'human review' in response_lower
+        policy_basis = "Fallback risk assessment - no policy search performed"
+    
+    requires_human_review = risk_score >= 50
     
     # Create comprehensive risk assessment result
     risk_assessment = {
         "customer_id": customer_id,
         "overall_risk_score": risk_score,
         "risk_level": risk_level,
-        "llm_analysis": response_content,
         "document_assessment_score": len(document_collection.get("received_documents", [])) * 50,
         "kyc_confidence_score": sumsub_verification.get("confidence_score", 0.0),
         "kyc_risk_score": sumsub_verification.get("risk_score", 50),
@@ -570,7 +781,8 @@ Based on the policy search results and the customer data above, provide a compre
         "assessment_timestamp": datetime.now().isoformat(),
         "requires_human_review": requires_human_review,
         "requires_edd": risk_score >= 60,
-        "notes": f"Policy-based risk assessment completed using LLM analysis"
+        "policy_search_used": len(tool_results) > 0,
+        "notes": f"Risk assessment completed using {'policy-based' if tool_results else 'fallback'} analysis - {policy_basis}"
     }
     
     logger.info(f"⚖️ Risk evaluation complete for {customer_id}")
@@ -587,15 +799,164 @@ Based on the policy search results and the customer data above, provide a compre
 
 # ==================== GRAPH BUILDER ====================
 
-def create_simple_onboarding_graph():
-    """Create simple onboarding workflow graph with Command-only routing"""
+def determine_worker_return_path(state: SimpleOnboardingState) -> str:
+    """Determine which worker called the policy search tools and should receive the results"""
+    messages = state.get("messages", [])
     
-    # Create graph
+    # Look through recent messages to find who made the tool calls
+    for msg in reversed(messages):
+        if hasattr(msg, 'tool_calls') and msg.tool_calls:
+            # Found the message with tool calls - this tells us which worker made them
+            # We need to track context from previous nodes somehow
+            # For now, let's use a simple heuristic based on state
+            assessment_result = state.get("assessment_result")
+            sumsub_verification = state.get("sumsub_verification") 
+            
+            # If we don't have assessment_result yet, it's likely document worker
+            if not assessment_result:
+                logger.info("🔧 Routing tool results back to document_assessment_worker")
+                return "document_assessment_worker"
+            # If we have assessment and sumsub but no risk eval, it's likely risk worker  
+            elif assessment_result and sumsub_verification and not state.get("risk_evaluation"):
+                logger.info("🔧 Routing tool results back to risk_evaluation_worker")
+                return "risk_evaluation_worker"
+    
+    # Fallback to supervisor
+    logger.info("🔧 Routing tool results back to supervisor (fallback)")
+    return "supervisor"
+
+def create_simple_onboarding_graph():
+    """Create simple onboarding workflow graph following LangGraph best practices"""
+    
+    # Create graph with proper LangGraph patterns
     workflow = StateGraph(SimpleOnboardingState)
     
-    # Add nodes
+    # Add nodes - following LangGraph best practices
     workflow.add_node("supervisor", supervisor_node)
     workflow.add_node("supervisor_tools", ToolNode([handoff_to_worker]))
+    
+    # Shared ToolNode using Command to route back to sender
+    from langgraph.types import Command
+    
+    async def shared_policy_tool_node(state: SimpleOnboardingState, config=None) -> Command[str]:
+        """Shared policy tool node that routes back to sender using Command"""
+        logger.info("🔧 SHARED POLICY TOOL NODE ACTIVATED")
+        logger.info("=" * 60)
+        
+        # Log ALL available information in the request
+        logger.info("🔍 EXAMINING TOOL CALL REQUEST STRUCTURE:")
+        logger.info(f"🔍 Config type: {type(config)}")
+        logger.info(f"🔍 Config content: {config}")
+        
+        if config:
+            logger.info(f"🔍 Config keys: {list(config.keys()) if isinstance(config, dict) else 'Not a dict'}")
+            if isinstance(config, dict):
+                for key, value in config.items():
+                    logger.info(f"🔍   {key}: {value} (type: {type(value)})")
+                    if isinstance(value, dict) and value:
+                        for subkey, subvalue in value.items():
+                            logger.info(f"🔍     {subkey}: {subvalue} (type: {type(subvalue)})")
+        
+        # Examine state messages for tool call information
+        messages = state.get("messages", [])
+        logger.info(f"🔍 State has {len(messages)} messages")
+        
+        # Find the most recent message with tool calls
+        tool_call_message = None
+        for i, msg in enumerate(reversed(messages)):
+            logger.info(f"🔍 Message {len(messages)-1-i}: {type(msg).__name__}")
+            if hasattr(msg, 'tool_calls') and msg.tool_calls:
+                tool_call_message = msg
+                logger.info(f"🔍 FOUND TOOL CALL MESSAGE at index {len(messages)-1-i}")
+                logger.info(f"🔍 Tool calls: {msg.tool_calls}")
+                for j, tool_call in enumerate(msg.tool_calls):
+                    logger.info(f"🔍 Tool Call #{j+1}:")
+                    logger.info(f"🔍   Type: {type(tool_call)}")
+                    logger.info(f"🔍   Content: {tool_call}")
+                    if isinstance(tool_call, dict):
+                        for tc_key, tc_value in tool_call.items():
+                            logger.info(f"🔍     {tc_key}: {tc_value}")
+                break
+        
+        # ERROR OUT if we can't identify sender - no fallbacks allowed
+        if not tool_call_message:
+            error_msg = "🔧 CRITICAL ERROR: Cannot find tool call message to identify sender"
+            logger.error(error_msg)
+            raise ValueError(error_msg)
+            
+        # Try to extract sender from tool call structure itself
+        sender = None
+        
+        # Check if config has sender information
+        if config and isinstance(config, dict):
+            # Look for sender in various possible config locations
+            if 'sender' in config:
+                sender = config['sender']
+                logger.info(f"🔧 Found sender directly in config: {sender}")
+            elif 'metadata' in config and isinstance(config['metadata'], dict):
+                if 'sender' in config['metadata']:
+                    sender = config['metadata']['sender']
+                    logger.info(f"🔧 Found sender in config.metadata: {sender}")
+            elif 'configurable' in config and isinstance(config['configurable'], dict):
+                if 'sender' in config['configurable']:
+                    sender = config['configurable']['sender']
+                    logger.info(f"🔧 Found sender in config.configurable: {sender}")
+        
+        # If no sender found in config, try to extract from LangGraph triggers
+        if not sender:
+            # Extract sender from LangGraph triggers information
+            langgraph_triggers = config.get('metadata', {}).get('langgraph_triggers', ())
+            logger.info(f"🔍 LangGraph triggers: {langgraph_triggers}")
+            
+            if langgraph_triggers:
+                # Look for branch:to:policy_tools in triggers
+                for trigger in langgraph_triggers:
+                    if trigger == 'branch:to:policy_tools':
+                        logger.info(f"🔧 Found policy_tools trigger, analyzing workflow state to determine caller")
+                        
+                        # Only document_assessment_worker and risk_evaluation_worker route to policy_tools
+                        # Check workflow state to determine which one is active
+                        assessment_result = state.get("assessment_result")
+                        sumsub_verification = state.get("sumsub_verification")
+                        
+                        if assessment_result is None:
+                            # No assessment yet - must be document_assessment_worker
+                            sender = "document_assessment_worker"
+                            logger.info(f"🔧 Assessment not completed, sender is document worker")
+                        elif sumsub_verification is not None:
+                            # Assessment done, KYC done - must be risk worker
+                            sender = "risk_evaluation_worker"  
+                            logger.info(f"🔧 KYC completed, sender is risk worker")
+                        else:
+                            # Assessment done but KYC not done - shouldn't happen for policy_tools
+                            error_msg = "🔧 CRITICAL ERROR: Unexpected workflow state - assessment done but calling policy tools"
+                            logger.error(error_msg)
+                            raise ValueError(error_msg)
+                        break
+            
+            # If still no sender found, ERROR OUT - no fallbacks
+            if not sender:
+                error_msg = "🔧 CRITICAL ERROR: Cannot determine sender from LangGraph triggers or config"
+                logger.error(error_msg)
+                logger.error("🔧 Available config structure and triggers logged above")
+                raise ValueError(error_msg)
+        
+        logger.info(f"🔧 CONFIRMED SENDER: {sender}")
+        logger.info("=" * 60)
+        
+        # Execute the tools using standard ToolNode
+        tool_node = ToolNode([search_compliance_policies])
+        tool_result = await tool_node.ainvoke(state, config)
+        
+        logger.info(f"🔧 Tool execution completed, routing back to {sender}")
+        
+        # Use Command to route back to sender with tool results
+        return Command(
+            update=tool_result,
+            goto=sender
+        )
+    
+    workflow.add_node("policy_tools", shared_policy_tool_node)
     workflow.add_node("document_assessment_worker", document_assessment_worker)
     workflow.add_node("third_party_kyc_worker", third_party_kyc_worker)
     workflow.add_node("risk_evaluation_worker", risk_evaluation_worker)
@@ -603,20 +964,31 @@ def create_simple_onboarding_graph():
     # Set entry point
     workflow.set_entry_point("supervisor")
     
-    # Add edges - Supervisor uses Command tool calls to route TO workers
+    # Supervisor routing - tools_condition handles "tools" vs END automatically
     workflow.add_conditional_edges(
         "supervisor",
         tools_condition,
-        {
-            "tools": "supervisor_tools",
-            END: END
-        }
+        {"tools": "supervisor_tools", END: END}
     )
     
-    # Workers have fixed edges back to supervisor (this is fine)
-    workflow.add_edge("document_assessment_worker", "supervisor")
+    # Workers routing - tools_condition handles "tools" vs END automatically  
+    workflow.add_conditional_edges(
+        "document_assessment_worker",
+        tools_condition,
+        {"tools": "policy_tools", END: "supervisor"}
+    )
+    
+    workflow.add_conditional_edges(
+        "risk_evaluation_worker", 
+        tools_condition,
+        {"tools": "policy_tools", END: "supervisor"}
+    )
+    
+    # Third party KYC worker doesn't use tools - direct to supervisor
     workflow.add_edge("third_party_kyc_worker", "supervisor")
-    workflow.add_edge("risk_evaluation_worker", "supervisor")
+    
+    # Policy tools use Command to route back - no fixed edges needed
+    # Supervisor tools use Command routing - no fixed edges needed
     
     # No fixed edges FROM supervisor TO workers - only via Command tool calls
     # No direct edges between workers
