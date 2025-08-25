@@ -312,10 +312,11 @@ class LocalExampleService(AbstractService):
 ```
 
 ### Error Handling Standards
-- **Graceful degradation**: System works even when Neo4j unavailable
-- **Comprehensive logging**: INFO for success, WARNING for degradation, ERROR for failures
+- **NO FALLBACKS**: Do not implement fallback mechanisms - capture and expose errors during development
+- **Comprehensive logging**: INFO for success, ERROR for failures (capture all errors for debugging)
 - **Rate limiting**: Built-in delays between external API calls
 - **Paywall detection**: Skip inaccessible content automatically
+- **Error propagation**: Let errors bubble up rather than masking them with fallback responses
 
 ## Working with the System
 

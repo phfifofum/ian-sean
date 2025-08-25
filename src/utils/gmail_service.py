@@ -32,12 +32,11 @@ from enum import Enum
 
 # Import email response simulator for testing mode
 try:
-    from .email_response_simulator import EmailResponseSimulator, ResponseScenario
+    from .email_response_simulator import EmailResponseSimulator
     EMAIL_SIMULATOR_AVAILABLE = True
 except ImportError:
     EMAIL_SIMULATOR_AVAILABLE = False
     EmailResponseSimulator = None
-    ResponseScenario = None
 
 logger = logging.getLogger(__name__)
 
@@ -383,22 +382,19 @@ class GmailService:
             if metadata:
                 workflow_context.update(metadata.get("workflow_context", {}))
             
-            # Default to cooperative customer for testing
-            response_scenario = ResponseScenario.COOPERATIVE
-            
             # Generate customer response
             customer_response = await self.email_simulator.generate_response(
                 agent_email=body,
-                workflow_context=workflow_context,
-                response_scenario=response_scenario,
-                customer_profile=metadata.get("customer_profile") if metadata else None
+                workflow_context=workflow_context
             )
             
-            logger.info(f"[SIMULATED RESPONSE] Generated response from {to_email}")
-            logger.info(f"[SIMULATED RESPONSE] Subject: {customer_response.subject}")
-            logger.info(f"[SIMULATED RESPONSE] Response time: {customer_response.response_time_hours} hours")
-            logger.info(f"[SIMULATED RESPONSE] Scenario: {customer_response.scenario}")
-            logger.info(f"[SIMULATED RESPONSE] Body preview: {customer_response.body[:200]}...")
+            if customer_response:
+                logger.info(f"[SIMULATED RESPONSE] Generated response from {to_email}")
+                logger.info(f"[SIMULATED RESPONSE] Subject: {customer_response.subject}")
+                logger.info(f"[SIMULATED RESPONSE] Response time: {customer_response.response_time_hours} hours")
+                logger.info(f"[SIMULATED RESPONSE] Body preview: {customer_response.body[:200]}...")
+            else:
+                logger.error(f"[SIMULATED RESPONSE] Failed to generate response for {to_email}")
             
         except Exception as e:
             logger.error(f"Failed to generate simulated response: {e}")
