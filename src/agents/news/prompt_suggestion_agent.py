@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from pydantic import BaseModel, Field
 
 from services.base import LocalContentStorage
-from services.intelligence import LocalIntelligenceService
+from services.news.intelligence import LocalIntelligenceService
 from utils.elasticsearch_search import ElasticsearchSearch
 
 logger = logging.getLogger(__name__)

@@ -797,17 +797,17 @@ async def run_agent(
         logger.info(f"🤖 Running {agent_type} agent with query: '{query}', days_back: {days_back}, style: {style}")
         
         if agent_type == "comprehensive":
-            from agents.comprehensive_news_agent import ComprehensiveNewsAgent
+            from agents.news.comprehensive_news_agent import ComprehensiveNewsAgent
             agent = ComprehensiveNewsAgent(content_storage, intelligence_service, graph_service)
             result = await agent.generate_news_report(query)
             
         elif agent_type == "linkedin_short":
-            from agents.linkedin_short_form_agent import LinkedInShortFormAgent
+            from agents.news.linkedin_short_form_agent import LinkedInShortFormAgent
             agent = LinkedInShortFormAgent(intelligence_service)
             result = await agent.generate_short_post_from_search(query, content_storage, style, days_back)
             
         elif agent_type == "linkedin_long":
-            from agents.linkedin_long_form_agent import LinkedInLongFormAgent
+            from agents.news.linkedin_long_form_agent import LinkedInLongFormAgent
             agent = LinkedInLongFormAgent(intelligence_service)
             result = await agent.generate_article_from_search(query, content_storage, style=style, days_back=days_back)
             
