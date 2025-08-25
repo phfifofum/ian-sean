@@ -22,9 +22,9 @@ import imaplib
 import email
 from datetime import datetime
 from typing import Dict, Any, List, Optional, Union
-from email.mime.text import MimeText
-from email.mime.multipart import MimeMultipart
-from email.mime.base import MimeBase
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+from email.mime.base import MIMEBase
 from email import encoders
 import logging
 from dataclasses import dataclass
@@ -125,20 +125,20 @@ class GmailService:
                 return False
             
             # Create message
-            msg = MimeMultipart()
+            msg = MIMEMultipart()
             msg['From'] = self.email
             msg['To'] = to_email
             msg['Subject'] = subject
             
             # Add body
-            msg.attach(MimeText(body, 'plain'))
+            msg.attach(MIMEText(body, 'plain'))
             
             # Add attachments if provided
             if attachments:
                 for file_path in attachments:
                     if os.path.exists(file_path):
                         with open(file_path, "rb") as attachment:
-                            part = MimeBase('application', 'octet-stream')
+                            part = MIMEBase('application', 'octet-stream')
                             part.set_payload(attachment.read())
                         
                         encoders.encode_base64(part)

@@ -13,6 +13,7 @@ Usage:
 """
 
 import asyncio
+import os
 import uuid
 import logging
 from datetime import datetime, date
@@ -127,7 +128,7 @@ class CustomerDatabaseService:
     """PostgreSQL database service for customer operations"""
     
     def __init__(self, database_url: str = None):
-        self.database_url = database_url or "postgresql://postgres:password@localhost:5432/bullion_agents"
+        self.database_url = database_url or os.getenv('POSTGRES_URL', "postgresql://saas_user:devpassword@localhost:5432/saas_agents")
         self.pool: Optional[Pool] = None
         
     async def initialize(self) -> bool:
@@ -171,6 +172,20 @@ class CustomerDatabaseService:
                 # Get next customer number
                 customer_number = await self._generate_customer_number(conn)
                 
+                # Convert date_of_birth if provided as string
+                date_of_birth = customer_data.get('date_of_birth')
+                if date_of_birth and isinstance(date_of_birth, str):
+                    try:
+                        # Handle ISO format dates (from frontend)
+                        if 'T' in date_of_birth:
+                            date_of_birth = datetime.fromisoformat(date_of_birth.replace('Z', '+00:00')).date()
+                        else:
+                            # Handle simple YYYY-MM-DD format
+                            date_of_birth = datetime.strptime(date_of_birth, "%Y-%m-%d").date()
+                    except (ValueError, AttributeError) as e:
+                        logger.warning(f"Invalid date format '{date_of_birth}': {e}")
+                        date_of_birth = None
+                
                 # Prepare data for insertion
                 insert_data = {
                     'id': customer_id,
@@ -181,7 +196,7 @@ class CustomerDatabaseService:
                     'last_name': customer_data.get('last_name'),
                     'email': customer_data.get('email'),
                     'phone': customer_data.get('phone'),
-                    'date_of_birth': customer_data.get('date_of_birth'),
+                    'date_of_birth': date_of_birth,
                     'nationality': customer_data.get('nationality'),
                     'address_line1': customer_data.get('address_line1'),
                     'address_line2': customer_data.get('address_line2'),

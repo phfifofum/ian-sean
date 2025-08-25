@@ -16,6 +16,9 @@ import asyncio
 import logging
 from enum import Enum
 
+# Import workflow logging from main
+from src.main import add_workflow_log
+
 from pydantic import BaseModel, Field
 from langchain_anthropic import ChatAnthropic
 from langgraph.graph import StateGraph, END
@@ -98,6 +101,12 @@ class MockKYCDatabaseService:
     
     async def create_customer_account(self, config):
         print(f"Mock: Created account for {config['customer_id']}")
+        
+    async def update_onboarding_status(self, customer_id: str, status, reasoning: list = None) -> bool:
+        print(f"Mock: Updated customer {customer_id} onboarding status to {status}")
+        if reasoning:
+            print(f"Mock: Reasoning: {reasoning}")
+        return True
 
 class MockKYCHITLService:
     async def create_approval_request(self, **kwargs): return {"request_id": "mock_hitl_001"}
@@ -398,6 +407,7 @@ class OnboardingSupervisorAgent:
             
         except Exception as e:
             logger.error(f"Onboarding workflow failed: {e}")
+            add_workflow_log(f"🏛️ Onboarding workflow failed: {e}", "error")
             state["workflow_status"] = WorkflowStatus.BLOCKED
             add_reasoning_to_state(state, f"Onboarding process failed: {str(e)}")
             state["hitl_required"] = True
@@ -467,6 +477,7 @@ class OnboardingSupervisorAgent:
             requirements = self.document_requirements.get(customer_type, self.document_requirements["individual"])
             
             # Check document completeness
+            customer_id = customer.id or state.get("customer_database_id", "unknown")
             provided_documents = await self.database_service.get_customer_documents(customer_id)
             
             missing_documents = []
@@ -539,6 +550,7 @@ class OnboardingSupervisorAgent:
             
         except Exception as e:
             logger.error(f"Document assessment failed: {e}")
+            add_workflow_log(f"📄 Document assessment failed: {e}", "error")
             from .kyc_state_schemas import add_reasoning_to_state
             add_reasoning_to_state(state, f"Document assessment failed: {str(e)}")
             return state
@@ -613,6 +625,7 @@ class OnboardingSupervisorAgent:
             
         except Exception as e:
             logger.error(f"KYC verification failed: {e}")
+            add_workflow_log(f"🔍 KYC verification failed: {e}", "error")
             from .kyc_state_schemas import add_reasoning_to_state
             add_reasoning_to_state(state, f"KYC verification failed: {str(e)}")
             return state
@@ -809,6 +822,7 @@ class OnboardingSupervisorAgent:
             
         except Exception as e:
             logger.error(f"Risk evaluation failed: {e}")
+            add_workflow_log(f"⚖️ Risk evaluation failed: {e}", "error")
             from .kyc_state_schemas import add_reasoning_to_state
             add_reasoning_to_state(state, f"Risk evaluation failed: {str(e)}")
             return state
@@ -922,12 +936,12 @@ class OnboardingSupervisorAgent:
         logger.info("=== Triggering Enhanced Due Diligence ===")
         
         try:
-            assessment = state.context_data.get("risk_assessment", {})
+            assessment = state.get("context_data", {}).get("risk_assessment", {})
             edd_triggers = assessment.get("edd_triggers", [])
             
             # Create EDD case
             edd_case = {
-                "customer_id": state.customer_id,
+                "customer_id": state.get("customer_database_id", "unknown"),
                 "trigger_reasons": edd_triggers,
                 "risk_score": assessment.get("overall_risk_score", 0),
                 "initiated_by": "onboarding_supervisor",
@@ -941,20 +955,20 @@ class OnboardingSupervisorAgent:
             }
             
             # Store EDD case (would integrate with case management system)
-            state.context_data["edd_case"] = edd_case
+            state["context_data"]["edd_case"] = edd_case
             
             # Set HITL flag for human review
-            state.hitl_required = True
+            state["hitl_required"] = True
             
             reasoning = f"EDD triggered due to: {', '.join(edd_triggers)}. Case created for investigation team."
-            state.agent_reasoning.append(reasoning)
+            state["reasoning_chain"].append(reasoning)
             
             # Record decision
-            state.decisions_made.append(AgentDecision(
-                agent_type="onboarding_supervisor",
+            state["decisions_made"].append(AgentDecision(
+                agent_name="onboarding_supervisor",
                 decision_type="edd_trigger",
-                decision_data=edd_case,
-                reasoning=reasoning,
+                decision_outcome="edd_required",
+                reasoning=[reasoning],
                 confidence_score=0.95,
                 timestamp=datetime.now()
             ))
@@ -963,7 +977,7 @@ class OnboardingSupervisorAgent:
             
         except Exception as e:
             logger.error(f"EDD trigger failed: {e}")
-            state.agent_reasoning.append(f"EDD trigger failed: {str(e)}")
+            state["reasoning_chain"].append(f"EDD trigger failed: {str(e)}")
             return state
     
     async def _make_decision_node(self, state: KYCAgentState) -> KYCAgentState:
@@ -971,7 +985,7 @@ class OnboardingSupervisorAgent:
         logger.info("=== Making Onboarding Decision ===")
         
         try:
-            assessment = state.context_data.get("risk_assessment", {})
+            assessment = state.get("context_data", {}).get("risk_assessment", {})
             recommendation = assessment.get("recommendation")
             
             # Map recommendation to onboarding status
@@ -988,7 +1002,7 @@ class OnboardingSupervisorAgent:
             
             # Update customer onboarding status
             await self.database_service.update_onboarding_status(
-                state.customer_id, 
+                state.get("customer_database_id"), 
                 final_status,
                 assessment.get("reasoning", [])
             )
@@ -1001,17 +1015,17 @@ class OnboardingSupervisorAgent:
                 "required_actions": assessment.get("required_actions", [])
             }
             
-            state.context_data["final_decision"] = decision_data
+            state["context_data"]["final_decision"] = decision_data
             
             reasoning = f"Onboarding decision: {final_status.value} based on risk assessment"
-            state.agent_reasoning.append(reasoning)
+            state["reasoning_chain"].append(reasoning)
             
             # Record decision
-            state.decisions_made.append(AgentDecision(
-                agent_type="onboarding_supervisor",
+            state["decisions_made"].append(AgentDecision(
+                agent_name="onboarding_supervisor",
                 decision_type="final_onboarding_decision",
-                decision_data=decision_data,
-                reasoning=reasoning,
+                decision_outcome=final_status.value,
+                reasoning=[reasoning],
                 confidence_score=0.9,
                 timestamp=datetime.now()
             ))
@@ -1020,7 +1034,8 @@ class OnboardingSupervisorAgent:
             
         except Exception as e:
             logger.error(f"Onboarding decision failed: {e}")
-            state.agent_reasoning.append(f"Onboarding decision failed: {str(e)}")
+            add_workflow_log(f"✋ Onboarding decision failed: {e}", "error")
+            state["reasoning_chain"].append(f"Onboarding decision failed: {str(e)}")
             return state
     
     async def _communicate_decision_node(self, state: KYCAgentState) -> KYCAgentState:
@@ -1028,9 +1043,9 @@ class OnboardingSupervisorAgent:
         logger.info("=== Communicating Onboarding Decision ===")
         
         try:
-            customer_id = state.customer_id
+            customer_id = state.get("customer_database_id")
             customer = await self.database_service.get_customer_profile(customer_id)
-            decision_data = state.context_data.get("final_decision", {})
+            decision_data = state.get("context_data", {}).get("final_decision", {})
             
             # Determine communication template based on decision
             status = decision_data.get("onboarding_status")
@@ -1055,16 +1070,16 @@ class OnboardingSupervisorAgent:
             )
             
             # Store communication record
-            state.context_data["customer_communication"] = communication.model_dump()
+            state["context_data"]["customer_communication"] = communication.model_dump()
             
             reasoning = f"Customer communication sent: {template_id} for status {status}"
-            state.agent_reasoning.append(reasoning)
+            state["reasoning_chain"].append(reasoning)
             
             return state
             
         except Exception as e:
             logger.error(f"Customer communication failed: {e}")
-            state.agent_reasoning.append(f"Customer communication failed: {str(e)}")
+            state["reasoning_chain"].append(f"Customer communication failed: {str(e)}")
             return state
     
     async def _setup_account_node(self, state: KYCAgentState) -> KYCAgentState:
@@ -1072,13 +1087,13 @@ class OnboardingSupervisorAgent:
         logger.info("=== Setting Up Customer Account ===")
         
         try:
-            decision_data = state.context_data.get("final_decision", {})
+            decision_data = state.get("context_data", {}).get("final_decision", {})
             status = decision_data.get("onboarding_status")
             
             if status in ["approved", "approved_restricted"]:
                 # Create account setup configuration
                 account_config = {
-                    "customer_id": state.customer_id,
+                    "customer_id": state.get("customer_database_id", "unknown"),
                     "account_type": "standard",
                     "restrictions": decision_data.get("restrictions", []),
                     "monitoring_level": "enhanced" if status == "approved_restricted" else "standard",
@@ -1089,24 +1104,24 @@ class OnboardingSupervisorAgent:
                 # Setup account (integration with account management system)
                 await self.database_service.create_customer_account(account_config)
                 
-                state.context_data["account_setup"] = account_config
+                state["context_data"]["account_setup"] = account_config
                 
                 reasoning = f"Account setup completed for {status} customer with appropriate restrictions"
-                state.agent_reasoning.append(reasoning)
+                state["reasoning_chain"].append(reasoning)
                 
             else:
                 reasoning = f"No account setup required for status: {status}"
-                state.agent_reasoning.append(reasoning)
+                state["reasoning_chain"].append(reasoning)
             
             # Mark workflow as completed
-            state.workflow_status = WorkflowStatus.COMPLETED
+            state["workflow_status"] = WorkflowStatus.COMPLETED
             
             return state
             
         except Exception as e:
             logger.error(f"Account setup failed: {e}")
-            state.agent_reasoning.append(f"Account setup failed: {str(e)}")
-            state.workflow_status = WorkflowStatus.FAILED
+            state["reasoning_chain"].append(f"Account setup failed: {str(e)}")
+            state["workflow_status"] = WorkflowStatus.FAILED
             return state
     
     async def _escalate_to_human_node(self, state: KYCAgentState) -> KYCAgentState:
@@ -1116,38 +1131,38 @@ class OnboardingSupervisorAgent:
         try:
             # Create HITL approval request
             approval_context = {
-                "customer_id": state.customer_id,
-                "risk_assessment": state.context_data.get("risk_assessment", {}),
-                "kyc_verification": state.context_data.get("kyc_provider_result", {}),
+                "customer_id": state.get("customer_database_id", "unknown"),
+                "risk_assessment": state.get("context_data", {}).get("risk_assessment", {}),
+                "kyc_verification": state.get("context_data", {}).get("kyc_provider_result", {}),
                 "document_assessment": {
-                    k: v for k, v in state.context_data.items() 
+                    k: v for k, v in state.get("context_data", {}).items() 
                     if k in ["document_completeness", "average_document_quality", "missing_documents"]
                 },
-                "edd_case": state.context_data.get("edd_case", {}),
-                "agent_reasoning": state.agent_reasoning,
-                "decisions_made": [d.model_dump() for d in state.decisions_made]
+                "edd_case": state.get("context_data", {}).get("edd_case", {}),
+                "agent_reasoning": state.get("reasoning_chain", []),
+                "decisions_made": [d.model_dump() for d in state.get("decisions_made", [])]
             }
             
             # Create HITL request
             hitl_request = await self.hitl_service.create_approval_request(
                 request_type="onboarding_approval",
-                customer_id=state.customer_id,
+                customer_id=state.get("customer_database_id", "unknown"),
                 context_data=approval_context,
                 priority="high",
                 reviewer_type="senior_compliance"
             )
             
-            state.hitl_required = True
-            state.context_data["hitl_request"] = hitl_request
+            state["hitl_required"] = True
+            state["context_data"]["hitl_request"] = hitl_request
             
             reasoning = f"Escalated to human review: {hitl_request.get('request_id', 'unknown')}"
-            state.agent_reasoning.append(reasoning)
+            state["reasoning_chain"].append(reasoning)
             
             return state
             
         except Exception as e:
             logger.error(f"Human escalation failed: {e}")
-            state.agent_reasoning.append(f"Human escalation failed: {str(e)}")
+            state["reasoning_chain"].append(f"Human escalation failed: {str(e)}")
             return state
     
     def _determine_transaction_limits(self, decision_data: Dict[str, Any]) -> Dict[str, Any]:

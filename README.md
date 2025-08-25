@@ -74,6 +74,17 @@ The system uses multiple database layers that can be explored using dedicated UI
   - Database information and metrics
   - Relationship exploration
 
+### **PostgreSQL Database UI - pgAdmin**
+- **Access**: http://localhost:5050 (after running `docker-compose -f docker-compose.dev.yml up -d`)
+- **Login**: admin@saas-agents.com / admin
+- **Purpose**: Manage PostgreSQL database with KYC workflows and triggers
+- **Database**: `saas_agents` (host: `postgres`, port: 5432, user: `saas_user`, password: `devpassword`)
+- **Features**:
+  - Browse customers table and KYC workflow data
+  - Query PostgreSQL triggers and functions
+  - Monitor KYC workflow execution logs
+  - SQL query console and data editor
+
 ### **Sample Queries to Try**
 
 **In Kibana Dev Tools**:

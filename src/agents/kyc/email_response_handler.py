@@ -31,8 +31,8 @@ except ImportError:
     SystemMessage = HumanMessage = BaseMessage = None
 
 from .kyc_state_schemas import CustomerProfile, KYCAgentState
-from ...utils.gmail_service import GmailService, EmailType
-from ...utils.elastic_and_neo_search import SearchUtil
+from utils.gmail_service import GmailService, EmailType
+from utils.elastic_and_neo_search import ElasticAndNeoSearch
 
 logger = logging.getLogger(__name__)
 
@@ -107,8 +107,7 @@ class EmailResponseHandler:
         self.gmail_service = GmailService()
         
         try:
-            from ...utils.elastic_and_neo_search import SearchUtil
-            self.search_util = SearchUtil()
+            self.search_util = ElasticAndNeoSearch(content_storage=None, intelligence_service=None)
         except ImportError:
             self.search_util = None
             

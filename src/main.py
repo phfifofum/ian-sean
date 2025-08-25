@@ -14,7 +14,9 @@ from datetime import datetime
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from collections import deque
+import threading
 import uvicorn
 from dotenv import load_dotenv
 
@@ -27,6 +29,9 @@ import json
 # Load environment variables
 load_dotenv()
 
+# PostgreSQL LISTEN/NOTIFY for trigger integration
+import asyncpg
+
 # Services
 from services.news.elasticsearch_storage import ElasticsearchContentStorage
 from services.news.intelligence import LocalIntelligenceService
@@ -35,15 +40,99 @@ from services.news.graph_rag import EnhancedGraphRAGService
 # Daily Crawl Integration
 import sys
 from pathlib import Path
+# Add src directory to Python path for proper imports
+src_dir = Path(__file__).parent
+sys.path.insert(0, str(src_dir))
+# Add scripts directory
 script_dir = Path(__file__).parent.parent / "scripts"
 sys.path.insert(0, str(script_dir))
 
 logger = logging.getLogger(__name__)
 
+def add_workflow_log(message, level="info", customer_id=None):
+    """Add a log entry to the workflow logs"""
+    with logs_lock:
+        log_entry = {
+            "timestamp": datetime.now().isoformat(),
+            "message": message,
+            "level": level,
+            "customer_id": customer_id
+        }
+        workflow_logs.append(log_entry)
+        logger.info(f"WORKFLOW LOG: {message}")
+
 # Global services
 content_storage = None
 intelligence_service = None
 graph_service = None
+
+# Global workflow logs
+workflow_logs = deque(maxlen=100)  # Keep last 100 log entries
+logs_lock = threading.Lock()
+
+# PostgreSQL connection for LISTEN/NOTIFY
+pg_connection = None
+
+async def postgresql_listener():
+    """Background task to listen for PostgreSQL notifications and trigger KYC workflows"""
+    global pg_connection
+    
+    postgres_dsn = os.getenv('KYC_POSTGRES_DSN', 'postgresql://saas_user:devpassword@localhost:5432/saas_agents')
+    
+    while True:
+        try:
+            add_workflow_log("🔄 Connecting to PostgreSQL for trigger notifications...", "info")
+            pg_connection = await asyncpg.connect(postgres_dsn)
+            
+            # Listen for kyc_workflow_trigger notifications
+            await pg_connection.add_listener('kyc_workflow_trigger', handle_kyc_trigger_notification)
+            add_workflow_log("✅ PostgreSQL listener connected and ready for KYC trigger notifications", "info")
+            
+            # Keep the connection alive
+            while True:
+                await asyncio.sleep(1)
+                
+        except Exception as e:
+            add_workflow_log(f"❌ PostgreSQL listener error: {e}", "error")
+            if pg_connection:
+                await pg_connection.close()
+                pg_connection = None
+            await asyncio.sleep(5)  # Wait before retrying
+
+async def handle_kyc_trigger_notification(connection, pid, channel, payload):
+    """Handle incoming PostgreSQL trigger notifications and call KYC endpoint"""
+    try:
+        add_workflow_log(f"🔔 Received PostgreSQL trigger notification: {payload[:100]}...", "info")
+        
+        # Parse the JSON payload from PostgreSQL trigger
+        trigger_data = json.loads(payload)
+        
+        # Extract customer info for logging
+        customer_data = trigger_data.get('customer_data', {})
+        customer_name = f"{customer_data.get('first_name', '')} {customer_data.get('last_name', '')}".strip()
+        customer_number = customer_data.get('customer_number', 'Unknown')
+        
+        add_workflow_log(f"🎯 Triggering KYC workflow for {customer_name} ({customer_number})", "info")
+        
+        # KYCRequest is already defined globally in this file
+        
+        # Create KYC request from trigger payload
+        kyc_request = KYCRequest(
+            trigger_type=trigger_data.get('trigger_type', 'onboarding'),
+            query=trigger_data.get('query', 'KYC onboarding workflow triggered'),
+            customer_data=trigger_data.get('customer_data')
+        )
+        
+        add_workflow_log("🚀 Calling KYC endpoint with trigger data...", "info")
+        
+        # Call the KYC endpoint directly (same as HTTP call but internal)
+        result = await run_kyc_agent(kyc_request)
+        
+        add_workflow_log(f"✅ KYC workflow completed successfully for {customer_name}", "info")
+        
+    except Exception as e:
+        add_workflow_log(f"❌ Failed to process KYC trigger notification: {e}", "error")
+        logger.error(f"KYC trigger notification error: {e}")
 
 # FastAPI app
 app = FastAPI(
@@ -94,6 +183,10 @@ async def startup_event():
         except Exception as e:
             logger.warning(f"Graph RAG service unavailable: {e}")
             graph_service = None
+        
+        # Start PostgreSQL listener for KYC triggers
+        asyncio.create_task(postgresql_listener())
+        logger.info("PostgreSQL listener started for KYC trigger notifications")
         
         logger.info("=== Bullion Agents MVP Ready ===")
         
@@ -385,7 +478,7 @@ async def get_neo4j_graph_data():
             "total_relationships": 0
         }
 
-@app.delete("/dev/clear-databases")
+@app.delete("/api/dev/clear-databases")
 async def clear_databases(database: Optional[str] = "all"):
     """
     Clear database content with safety checks using the deletion script
@@ -459,7 +552,7 @@ async def clear_databases(database: Optional[str] = "all"):
             detail=f"Database deletion failed: {str(e)}"
         )
 
-@app.delete("/dev/clear-kyc-data")
+@app.delete("/api/dev/clear-kyc-data")
 async def clear_kyc_data(database: Optional[str] = "all"):
     """
     Clear KYC compliance data only, preserving news content
@@ -533,7 +626,7 @@ async def clear_kyc_data(database: Optional[str] = "all"):
             detail=f"KYC deletion failed: {str(e)}"
         )
 
-@app.delete("/dev/clear-news-data")
+@app.delete("/api/dev/clear-news-data")
 async def clear_news_data(target: Optional[str] = "all"):
     """
     Clear news data only, preserving compliance content
@@ -706,6 +799,10 @@ async def run_kyc_agent(request: KYCRequest):
     Run KYC Compliance Agent - trigger type and query
     """
     try:
+        # Extract customer info from request if available
+        customer_database_id = None
+        customer_profile = None
+        
         customer_info = f" for customer {customer_database_id}" if customer_database_id else ""
         logger.info(f"🏛️ Running KYC agent with trigger_type: {request.trigger_type}{customer_info}, query: {request.query[:50]}...")
         
@@ -718,10 +815,6 @@ async def run_kyc_agent(request: KYCRequest):
         
         # Create compiled workflow
         workflow = create_master_supervisor_workflow()
-        
-        # Extract customer info from request if available
-        customer_database_id = None
-        customer_profile = None
         
         if request.customer_data:
             customer_database_id = request.customer_data.get('customer_id')
@@ -951,6 +1044,18 @@ class CustomerRegistrationRequest(BaseModel):
     # Risk Factors
     is_pep: bool = False
     
+@app.get("/customers/")
+async def get_customers():
+    """Get all customers for duplicate prevention"""
+    try:
+        # For now, return empty list since we don't have a persistent customer database
+        # In production, this would query the PostgreSQL customers table
+        logger.info("📋 Retrieving customers for duplicate prevention")
+        return []
+    except Exception as e:
+        logger.error(f"Failed to retrieve customers: {e}")
+        return []
+
 @app.post("/api/customers/create")
 async def create_customer(customer_request: CustomerRegistrationRequest):
     """
@@ -964,6 +1069,7 @@ async def create_customer(customer_request: CustomerRegistrationRequest):
     """
     try:
         logger.info(f"📝 Creating new customer: {customer_request.first_name} {customer_request.last_name} ({customer_request.email})")
+        add_workflow_log(f"📝 Creating new customer: {customer_request.first_name} {customer_request.last_name} ({customer_request.email})")
         
         # Initialize customer database service
         try:
@@ -1010,6 +1116,7 @@ async def create_customer(customer_request: CustomerRegistrationRequest):
         }
         
         # Insert customer into database (this will trigger the KYC workflow via PostgreSQL trigger)
+        add_workflow_log(f"💾 Inserting customer into PostgreSQL database...")
         customer_id = await customer_service.create_customer(customer_data)
         
         if customer_id:
@@ -1019,6 +1126,8 @@ async def create_customer(customer_request: CustomerRegistrationRequest):
             
             logger.info(f"✅ Customer created: {customer_number} (ID: {customer_id})")
             logger.info(f"📞 PostgreSQL trigger should automatically call KYC workflow endpoint")
+            add_workflow_log(f"✅ Customer created successfully: {customer_number} (ID: {customer_id})", customer_id=customer_id)
+            add_workflow_log(f"🔄 PostgreSQL trigger should fire and update workflow_state to 'kyc_trigger_fired'", customer_id=customer_id)
             
             return {
                 "success": True,
@@ -1128,7 +1237,7 @@ async def get_prompt_suggestions(max_suggestions: int = 6):
             "count": 0
         }
 
-@app.post("/dev/test-sync")
+@app.post("/api/dev/test-sync")
 async def test_sync():
     """Test the database sync function directly"""
     try:
@@ -1176,7 +1285,43 @@ class GenerateCustomerDataRequest(BaseModel):
     country: Optional[str] = "United Kingdom"
     existing_emails: Optional[List[str]] = []  # List of existing emails to prevent duplicates
 
-@app.post("/dev/test-unified-search")
+class CustomerData(BaseModel):
+    """Structured customer data schema for KYC onboarding"""
+    # Personal Information
+    first_name: str = Field(description="Customer's first name")
+    last_name: str = Field(description="Customer's last name")
+    email: str = Field(description="Customer's email address")
+    phone: str = Field(description="Phone number with country code")
+    date_of_birth: str = Field(description="Date of birth in YYYY-MM-DD format")
+    nationality: str = Field(description="Customer's nationality")
+    
+    # Address Information
+    country_of_residence: str = Field(description="Country where customer resides")
+    city: str = Field(description="City of residence")
+    address: str = Field(description="Street address")
+    postal_code: str = Field(description="Postal or ZIP code")
+    
+    # Financial Information
+    customer_type: str = Field(description="Type of customer: individual or corporate")
+    occupation: str = Field(description="Customer's occupation")
+    employer: str = Field(description="Employer name")
+    annual_income: str = Field(description="Annual income as plain number without currency symbols")
+    source_of_funds: str = Field(description="Source of funds description")
+    
+    # Compliance Information
+    risk_assessment: str = Field(description="Risk profile: low, medium, high")
+    purpose_of_relationship: str = Field(description="Purpose for precious metals trading")
+    expected_transaction_volume: str = Field(description="Expected transaction amount")
+    identification_type: str = Field(description="ID type: passport or national_id")
+    identification_number: str = Field(description="ID document number")
+    identification_expiry: str = Field(description="ID expiry date in YYYY-MM-DD format")
+    
+    # Trading Information
+    pep_status: bool = Field(description="Politically Exposed Person status")
+    sanctions_screening: str = Field(description="Sanctions screening result")
+    customer_number: str = Field(description="Generated unique customer identifier")
+
+@app.post("/api/dev/test-unified-search")
 async def test_unified_search(request: TestSearchRequest):
     """Test unified search with specific index and agent type"""
     try:
@@ -1227,7 +1372,7 @@ async def test_unified_search(request: TestSearchRequest):
         traceback.print_exc()
         return {"status": "error", "error": str(e)}
 
-@app.post("/dev/test-direct-db")
+@app.post("/api/dev/test-direct-db")
 async def test_direct_database(request: dict):
     """Test direct database access bypassing LangGraph workflow"""
     try:
@@ -1354,104 +1499,116 @@ async def run_daily_crawl_job(direct_urls: Optional[List[str]] = None):
         logger.error(f"Daily crawl job failed: {e}")
         raise
 
+@app.get("/api/workflow-logs")
+async def get_workflow_logs():
+    """Get recent workflow logs for UI display"""
+    with logs_lock:
+        return {
+            "success": True,
+            "logs": list(workflow_logs)
+        }
+
 @app.post("/api/kyc/generate-customer-data")
 async def generate_customer_data(request: GenerateCustomerDataRequest):
-    """Generate realistic sample customer data for KYC onboarding using LLM"""
+    """Generate realistic sample customer data for KYC onboarding using LLM with structured output"""
     try:
         logger.info(f"🎲 Generating customer data: {request.customer_type}, {request.risk_profile}, {request.country}")
+        add_workflow_log(f"🎲 Generating customer data for {request.customer_type} customer in {request.country}")
         
-        # Initialize LLM
+        # Initialize LLM with structured output
         llm = ChatAnthropic(
             model="claude-sonnet-4-20250514",
             temperature=0.8,  # Higher temperature for varied data generation
             max_tokens=1500
         )
         
-        system_prompt = """You are a realistic customer data generator for KYC onboarding. Generate diverse, realistic customer information that matches the specified profile. 
-
-IMPORTANT: 
-- Create realistic but fictional data
-- Use proper formatting for dates, phone numbers, addresses
-- Generate varied but believable information
-- Include all required KYC fields
-- Ensure data consistency (e.g., names match nationality)
-
-Return ONLY a JSON object with the customer data, no additional text."""
-
+        # Use structured output for reliable JSON parsing
+        structured_llm = llm.with_structured_output(CustomerData)
+        
         existing_emails_text = f"\n\nIMPORTANT: Avoid these existing email addresses: {', '.join(request.existing_emails)}" if request.existing_emails else ""
         
+        # Define risk-specific field values (focused on characteristics that trigger third-party detection)
+        risk_settings = {
+            "low": {
+                "occupations": ["Teacher", "Software Developer", "Nurse", "Engineer", "Accountant", "Librarian"],
+                "employers": ["Local Primary School", "Tech Solutions Ltd", "NHS Trust", "Engineering Firm", "Accounting Services"],
+                "income_range": "35000-65000",
+                "transaction_volume": "£5,000 - £15,000 annually",
+                "countries": ["United Kingdom", "Germany", "Netherlands", "Sweden"],
+                "risk_assessment": "low",
+                "profile_notes": "Standard professional with clear employment history"
+            },
+            "medium": {
+                "occupations": ["Investment Manager", "Doctor", "Lawyer", "Business Owner", "Consultant", "Financial Advisor"],
+                "employers": ["Private Investment Firm", "Private Medical Practice", "Legal Chambers", "Consulting Group", "Financial Advisory"],
+                "income_range": "70000-120000", 
+                "transaction_volume": "£20,000 - £75,000 annually",
+                "countries": ["United Kingdom", "Switzerland", "Singapore", "United States"],
+                "risk_assessment": "medium",
+                "profile_notes": "Higher-income professional requiring standard enhanced verification"
+            },
+            "high": {
+                "occupations": ["Investment Banker", "Politician", "Embassy Official", "CEO", "Government Minister", "Cryptocurrency Trader"],
+                "employers": ["Major Investment Bank", "Government Ministry", "Embassy", "Multinational Corporation", "Political Party", "Crypto Exchange"],
+                "income_range": "150000-500000",
+                "transaction_volume": "£100,000 - £1,000,000 annually",
+                "countries": ["United Kingdom", "United States", "Russia", "China", "High-risk jurisdictions"],
+                "risk_assessment": "high",
+                "profile_notes": "High-profile position likely to trigger PEP detection and enhanced screening"
+            }
+        }
+        
+        settings = risk_settings.get(request.risk_profile, risk_settings["medium"])
+
         human_prompt = f"""Generate realistic customer data for KYC onboarding with these parameters:
 
 Customer Type: {request.customer_type}
 Risk Profile: {request.risk_profile}
 Country: {request.country}{existing_emails_text}
 
-Required fields (return as JSON):
-{{
-  "first_name": "realistic first name",
-  "last_name": "realistic surname",
-  "email": "realistic email address",
-  "phone": "realistic phone number with country code",
-  "date_of_birth": "YYYY-MM-DD format (realistic age 25-65)",
-  "nationality": "nationality matching country",
-  "country_of_residence": "country name",
-  "city": "realistic city in that country", 
-  "address": "realistic street address",
-  "postal_code": "realistic postal code",
-  "customer_type": "{request.customer_type}",
-  "occupation": "realistic occupation",
-  "employer": "realistic employer name",
-  "annual_income": "realistic annual income number",
-  "source_of_funds": "realistic source description",
-  "risk_assessment": "{request.risk_profile}",
-  "purpose_of_relationship": "realistic purpose for precious metals trading",
-  "expected_transaction_volume": "realistic transaction amount",
-  "identification_type": "passport or national_id",
-  "identification_number": "realistic document number",
-  "identification_expiry": "YYYY-MM-DD format (future date)",
-  "pep_status": false,
-  "sanctions_screening": "clear",
-  "customer_number": "generated unique customer ID"
-}}
+PROFILE CHARACTERISTICS FOR {request.risk_profile.upper()} RISK CUSTOMER:
+- occupation: Choose from {settings['occupations']}
+- employer: Choose from {settings['employers']} or create similar realistic employer
+- annual_income: Generate number in range {settings['income_range']}
+- expected_transaction_volume: "{settings['transaction_volume']}"
+- risk_assessment: "{settings['risk_assessment']}"
+- Profile Context: {settings['profile_notes']}
 
-Make the data realistic and varied each time."""
+CUSTOMER DECLARATION FIELDS (what customer actually declares):
+- pep_status: "no" (customers typically declare "no" regardless of actual status)
+- sanctions_check: "clear" (customers self-declare as clear)
 
-        try:
-            messages = [
-                SystemMessage(content=system_prompt),
-                HumanMessage(content=human_prompt)
-            ]
-            
-            response = await llm.ainvoke(messages)
-            
-            # Parse the JSON response
-            customer_data = json.loads(response.content.strip())
-            
-            logger.info(f"✅ Generated customer data for {customer_data.get('first_name')} {customer_data.get('last_name')}")
-            
-            return {
-                "status": "success",
-                "customer_data": customer_data,
-                "generation_timestamp": datetime.now().isoformat()
-            }
-            
-        except json.JSONDecodeError as e:
-            logger.error(f"❌ Failed to parse LLM response as JSON: {e}")
-            # Fallback with basic data
-            return {
-                "status": "success", 
-                "customer_data": {
-                    "first_name": "John",
-                    "last_name": "Smith", 
-                    "email": "john.smith@example.com",
-                    "phone": "+44 20 1234 5678",
-                    "customer_type": request.customer_type,
-                    "country_of_residence": request.country,
-                    "customer_number": f"CUST{datetime.now().strftime('%Y%m%d%H%M%S')}"
-                },
-                "generation_timestamp": datetime.now().isoformat(),
-                "note": "Used fallback data due to LLM parsing error"
-            }
+NOTE: Third-party KYC providers (Sumsub/Onfido) will automatically detect actual PEP status and sanctions matches based on the occupation, employer, and profile characteristics above.
+
+INSTRUCTIONS:
+- Create realistic but fictional data
+- Use proper formatting for dates (YYYY-MM-DD), phone numbers with country codes
+- Generate varied but believable information for each field
+- Ensure data consistency (names match nationality, addresses match country)
+- Make the customer aged 25-65 years old
+- Match occupation with appropriate employer from the suggested list
+- Generate a unique customer number with format CUST + timestamp
+- For identification_expiry, use a future date (2025-2030)
+- IMPORTANT: For annual_income, use ONLY plain numbers without currency symbols (e.g., "125000" not "£125,000")
+- FOCUS: Create profiles that would realistically trigger the appropriate third-party verification results
+
+Make each generation unique and varied while using the required field values."""
+
+        # Generate structured customer data
+        customer_data = await structured_llm.ainvoke(human_prompt)
+        
+        # Ensure customer_number is generated if not provided
+        if not hasattr(customer_data, 'customer_number') or not customer_data.customer_number:
+            customer_data.customer_number = f"CUST{datetime.now().strftime('%Y%m%d%H%M%S')}"
+        
+        logger.info(f"✅ Generated customer data for {customer_data.first_name} {customer_data.last_name}")
+        add_workflow_log(f"✅ Generated complete customer data for {customer_data.first_name} {customer_data.last_name}")
+        
+        return {
+            "status": "success",
+            "customer_data": customer_data.dict(),
+            "generation_timestamp": datetime.now().isoformat()
+        }
             
     except Exception as e:
         logger.error(f"❌ Customer data generation failed: {e}")

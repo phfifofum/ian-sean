@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import CustomerRegistrationModal from './CustomerRegistrationModal';
 
@@ -23,6 +23,16 @@ const AgentWindow = () => {
   // Customer registration modal state
   const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [currentFormPage, setCurrentFormPage] = useState(0);
+  
+  // Workflow logs state
+  const [workflowLogs, setWorkflowLogs] = useState([]);
+  const [customerCreationSuccess, setCustomerCreationSuccess] = useState(null);
+  const [kycFormData, setKycFormData] = useState({});
+  const [isGeneratingData, setIsGeneratingData] = useState(false);
+  const [workflowResults, setWorkflowResults] = useState([]);
+  const [expandedResults, setExpandedResults] = useState({});
+  const [hideKycForm, setHideKycForm] = useState(false);
+  const logsContainerRef = useRef(null);
   
   // Form sections for pagination
   const formSections = [
@@ -103,89 +113,181 @@ const AgentWindow = () => {
     { value: 'teams', label: '💬 Teams Post', description: 'Internal team communication' }
   ];
   
-  const [customerCreationSuccess, setCustomerCreationSuccess] = useState(null);
-  
-  // KYC onboarding form state
-  const [kycFormData, setKycFormData] = useState({});
-  const [isGeneratingData, setIsGeneratingData] = useState(false);
 
-  // Fallback prompts for different agent types (used when dynamic prompts fail)
-  const fallbackPrompts = {
-    comprehensive: [
-      'Gold prices in the last 2 days',
-      'Federal Reserve policy changes this week',
-      'Bitcoin market trends today',
-      'Inflation impact on precious metals',
-      'Central bank digital currency developments'
-    ],
-    linkedin_short: [
-      'Latest gold market surge',
-      'Fed interest rate decision',
-      'Cryptocurrency adoption news',
-      'Silver investment trends',
-      'Economic inflation concerns'
-    ],
-    linkedin_long: [
-      'Future of digital currencies and traditional banking',
-      'Precious metals as inflation hedge strategy',
-      'Central bank policies impact on markets',
-      'ESG investing trends in commodities sector',
-      'Geopolitical tensions affecting gold prices'
-    ],
-    kyc: {
-      query: [
-        'What are the AML requirements for gold purchases over £10,000?',
-        'Customer due diligence requirements for precious metals trading',
-        'EDD requirements for PEP customers',
-        'Cross-jurisdictional compliance for Swiss intermediaries',
-        'Sanctions screening procedures for high-value trades',
-        'Customer due diligence (ES and Graph)'
-      ],
-      onboarding: [
-        'New customer onboarding for high-value precious metals trading account',
-        'KYC requirements for corporate client onboarding in precious metals',
-        'Enhanced verification process for PEP customer onboarding',
-        'Risk assessment procedure for new institutional client'
-      ],
-      transaction: [
-        'Large gold purchase transaction monitoring requirements',
-        'Suspicious transaction patterns in precious metals trading',
-        'Wire transfer compliance for international bullion purchase',
-        'Cash transaction reporting thresholds for gold sales'
-      ],
-      investigation: [
-        'Investigation into suspicious activity patterns for existing customer',
-        'Enhanced due diligence investigation for PEP-related transactions',
-        'Cross-border compliance investigation for multi-jurisdictional client',
-        'Sanctions screening investigation for flagged entity'
-      ],
-      annual_review: [
-        'Annual KYC review for high-value precious metals customer',
-        'Periodic review of enhanced due diligence measures',
-        'Annual risk assessment update for institutional client',
-        'Compliance review for politically exposed person status'
-      ],
-      alert: [
-        'AML alert triggered by unusual transaction patterns',
-        'Sanctions screening alert for customer transaction',
-        'High-risk jurisdiction alert for wire transfer',
-        'PEP status change alert requiring enhanced monitoring'
-      ],
-      enhanced_due_diligence: [
-        'Enhanced due diligence requirements for high-risk customer',
-        'EDD procedures for customers from sanctioned jurisdictions',
-        'Additional verification measures for shell company clients',
-        'Enhanced monitoring requirements for PEP relationships'
-      ],
-      suspicious_activity_report: [
-        'SAR filing requirements for unusual precious metals transactions',
-        'Suspicious activity reporting for structured transactions',
-        'AML reporting obligations for cash-intensive activities',
-        'Regulatory notification requirements for potential money laundering'
-      ]
-    }
+
+  // Function to add log entries
+  const addWorkflowLog = (message, level = 'info') => {
+    const newLog = {
+      timestamp: new Date().toLocaleTimeString(),
+      message,
+      level
+    };
+    setWorkflowLogs(prev => [...prev, newLog]);
   };
 
+  // Function to add workflow results
+  const addWorkflowResult = (result) => {
+    const workflowResult = {
+      id: Date.now(),
+      timestamp: new Date().toLocaleString(),
+      customerName: `${result.customer_data?.first_name || ''} ${result.customer_data?.last_name || ''}`.trim(),
+      customerNumber: result.customer_data?.customer_number || 'N/A',
+      requestType: result.request_type || result.trigger_type || 'unknown',
+      status: result.workflow_results?.workflow_status || 'unknown',
+      riskLevel: result.workflow_results?.risk_level || 'unknown',
+      confidence: result.workflow_results?.confidence || 'N/A',
+      progressPercentage: result.workflow_results?.progress_percentage || 0,
+      complianceResponse: result.compliance_response?.primary_answer || 'No response available',
+      workflowResults: result.workflow_results || {},
+      rawResult: result
+    };
+    
+    setWorkflowResults(prev => [workflowResult, ...prev]);
+  };
+
+  // Toggle expanded state for workflow results
+  const toggleResultExpanded = (resultId) => {
+    setExpandedResults(prev => ({
+      ...prev,
+      [resultId]: !prev[resultId]
+    }));
+  };
+
+  // Poll for workflow logs when in KYC mode
+  useEffect(() => {
+    if (agentType !== 'kyc') return;
+    
+    const pollLogs = async () => {
+      try {
+        const response = await axios.get('/api/workflow-logs');
+        if (response.data.success && response.data.logs) {
+          // Convert backend logs to frontend format
+          const formattedLogs = response.data.logs.map(log => ({
+            timestamp: new Date(log.timestamp).toLocaleTimeString(),
+            message: log.message,
+            level: log.level,
+            customer_id: log.customer_id
+          }));
+          setWorkflowLogs(formattedLogs);
+          
+          // Auto-detect workflow events and create workflow result boxes
+          const recentLogs = response.data.logs.filter(log => 
+            new Date(log.timestamp) > new Date(Date.now() - 60000) // Last 60 seconds
+          );
+          
+          // Look for workflow completion events and structured events
+          const workflowCompletions = recentLogs.filter(log => 
+            log.message.includes('KYC workflow completed successfully') ||
+            log.message.includes('WORKFLOW_EVENT:') ||
+            log.message.includes('Onboarding decision') ||
+            log.message.includes('Risk evaluation') ||
+            log.message.includes('KYC verification')
+          );
+          
+          // Auto-create workflow result boxes for new completions
+          workflowCompletions.forEach(log => {
+            // Parse customer info from various log formats
+            let customerName = '', customerNumber = '';
+            
+            // Try different patterns to extract customer info
+            const patterns = [
+              /for ([^(]+)\s*\(([^)]+)\)/, // "for John Doe (CU00000123)"
+              /customer ([A-Z]{2}\d+)/, // "customer CU00000123"
+              /Customer ([^:]+): ([A-Z]{2}\d+)/, // "Customer John Doe: CU00000123"
+              /([A-Z]{2}\d+)/ // Just the customer number
+            ];
+            
+            for (const pattern of patterns) {
+              const match = log.message.match(pattern);
+              if (match) {
+                if (pattern === patterns[0]) {
+                  customerName = match[1].trim();
+                  customerNumber = match[2];
+                  break;
+                } else if (pattern === patterns[1]) {
+                  customerNumber = match[1];
+                  customerName = 'Customer'; // Default name
+                  break;
+                } else if (pattern === patterns[2]) {
+                  customerName = match[1];
+                  customerNumber = match[2];
+                  break;
+                } else if (pattern === patterns[3]) {
+                  customerNumber = match[1];
+                  customerName = 'Customer'; // Default name
+                  break;
+                }
+              }
+            }
+            
+            if (customerNumber && !workflowResults.find(r => r.customerNumber === customerNumber)) {
+              // Gather workflow details from recent logs for this customer
+              const customerLogs = recentLogs.filter(l => 
+                l.message.includes(customerNumber) || 
+                l.customer_id === log.customer_id ||
+                (customerName !== 'Customer' && l.message.includes(customerName))
+              );
+              
+              // Extract workflow details
+              const hasDocumentAssessment = customerLogs.some(l => l.message.includes('Document assessment'));
+              const hasKycVerification = customerLogs.some(l => l.message.includes('KYC verification'));
+              const hasRiskEvaluation = customerLogs.some(l => l.message.includes('Risk evaluation'));
+              const hasOnboardingDecision = customerLogs.some(l => l.message.includes('Onboarding decision'));
+              const hasErrors = customerLogs.some(l => l.level === 'error' || l.message.includes('failed'));
+              
+              const workflowResult = {
+                id: `auto-${customerNumber}-${Date.now()}`,
+                timestamp: new Date(log.timestamp).toLocaleString(),
+                customerName: customerName,
+                customerNumber: customerNumber,
+                requestType: 'onboarding',
+                status: log.message.includes('successfully') ? 'completed' : hasErrors ? 'failed' : 'processing',
+                riskLevel: 'processing', // Will be extracted from actual workflow data
+                confidence: 'N/A',
+                progressPercentage: log.message.includes('successfully') ? 100 : hasErrors ? 25 : 75,
+                complianceResponse: log.message.includes('successfully') ? 
+                  'KYC onboarding workflow completed successfully' : 
+                  hasErrors ? 'KYC workflow encountered errors - manual review required' :
+                  'KYC workflow in progress...',
+                workflowResults: {
+                  workflow_status: log.message.includes('successfully') ? 'completed' : hasErrors ? 'failed' : 'processing',
+                  current_supervisor: hasKycVerification ? 'onboarding_supervisor' : 'master_supervisor',
+                  request_id: log.customer_id || customerNumber,
+                  document_assessment_attempted: hasDocumentAssessment,
+                  kyc_verification_attempted: hasKycVerification,
+                  risk_evaluation_attempted: hasRiskEvaluation,
+                  onboarding_decision_attempted: hasOnboardingDecision,
+                  has_errors: hasErrors,
+                  error_summary: hasErrors ? 'Workflow encountered technical issues - check logs for details' : null
+                },
+                rawResult: { 
+                  auto_generated: true, 
+                  source_log: log,
+                  related_logs: customerLogs.map(l => l.message)
+                }
+              };
+              
+              setWorkflowResults(prev => {
+                // Only add if not already exists
+                if (!prev.find(r => r.customerNumber === customerNumber)) {
+                  return [workflowResult, ...prev];
+                }
+                return prev;
+              });
+            }
+          });
+        }
+      } catch (error) {
+        // Silently fail - don't spam console with polling errors
+      }
+    };
+
+    // Poll immediately, then every 2 seconds
+    pollLogs();
+    const interval = setInterval(pollLogs, 2000);
+    
+    return () => clearInterval(interval);
+  }, [agentType]);
 
   // Don't load dynamic prompts automatically - only when refresh button is clicked
 
@@ -230,11 +332,8 @@ const AgentWindow = () => {
       return filteredPrompts.slice(0, 5).map(p => p.prompt);
     }
     
-    // Fallback to static prompts
-    if (agentType === 'kyc') {
-      return fallbackPrompts.kyc[kycTriggerType] || fallbackPrompts.kyc.query;
-    }
-    return fallbackPrompts[agentType] || fallbackPrompts.comprehensive;
+    // Return empty array if no dynamic prompts available
+    return [];
   };
 
   const generateReport = async () => {
@@ -272,6 +371,11 @@ const AgentWindow = () => {
 
       if (response.data.success || agentType === 'kyc') {
         setReport(response.data);
+        
+        // Capture workflow results for KYC agents
+        if (agentType === 'kyc' && response.data.workflow_results) {
+          addWorkflowResult(response.data);
+        }
       } else {
         setError(response.data.result?.error || response.data.error || 'Failed to generate report');
       }
@@ -295,7 +399,7 @@ const AgentWindow = () => {
 
   // Handle customer creation success
   // Generate customer data using backend LLM with duplicate prevention
-  const generateCustomerData = async () => {
+  const generateCustomerData = async (riskProfile = 'medium') => {
     setIsGeneratingData(true);
     try {
       // First check existing customers to prevent duplicates
@@ -304,7 +408,7 @@ const AgentWindow = () => {
       
       const response = await axios.post('/api/kyc/generate-customer-data', {
         customer_type: 'individual',
-        risk_profile: 'medium',
+        risk_profile: riskProfile,
         country: 'United Kingdom',
         existing_emails: existingEmails  // Pass existing emails to prevent duplicates
       });
@@ -333,12 +437,54 @@ const AgentWindow = () => {
   const submitKycForm = async () => {
     try {
       setIsLoading(true);
-      const response = await axios.post('/api/customers/create', kycFormData);
+      
+      // Convert country names to ISO 3166-1 alpha-3 codes
+      const countryNameToCode = {
+        'United Kingdom': 'GBR',
+        'United States': 'USA', 
+        'Germany': 'DEU',
+        'France': 'FRA',
+        'Italy': 'ITA',
+        'Spain': 'ESP',
+        'Netherlands': 'NLD',
+        'Canada': 'CAN',
+        'Australia': 'AUS',
+        'Switzerland': 'CHE',
+        'British': 'GBR',
+        'American': 'USA',
+        'German': 'DEU',
+        'French': 'FRA'
+      };
+      
+      const getCountryCode = (countryName) => {
+        if (!countryName) return 'GBR';
+        // If already 3 characters, assume it's a code
+        if (countryName.length === 3) return countryName;
+        // Convert name to code
+        return countryNameToCode[countryName] || 'GBR';
+      };
+
+      // Map UI field names to database field names
+      const mappedFormData = {
+        ...kycFormData,
+        // Map address fields
+        address_line1: kycFormData.address || 'Address not provided',
+        country: getCountryCode(kycFormData.country_of_residence),
+        nationality: getCountryCode(kycFormData.nationality),
+        // Ensure required fields have defaults
+        city: kycFormData.city || 'City not provided',
+        postal_code: kycFormData.postal_code || '00000'
+      };
+      
+      const response = await axios.post('/api/customers/create', mappedFormData);
       
       if (response.data.success) {
         handleCustomerCreated({
           customer_number: response.data.customer_number,
-          name: `${kycFormData.first_name} ${kycFormData.last_name}`
+          name: `${kycFormData.first_name} ${kycFormData.last_name}`,
+          workflow_triggered: response.data.kyc_workflow_triggered,
+          workflow_status: response.data.workflow_status,
+          next_steps: response.data.next_steps
         });
         
         // Clear form
@@ -360,16 +506,16 @@ const AgentWindow = () => {
     // Show success message
     setCustomerCreationSuccess(customerInfo);
     
-    // Auto-set KYC onboarding and update query if in KYC mode
+    // Hide the KYC form after successful creation
+    setHideKycForm(true);
+    
+    // Auto-set KYC onboarding trigger type but don't populate query field
     if (agentType === 'kyc') {
       setKycTriggerType('onboarding');
-      setQuery(`KYC onboarding for customer ${customerInfo.customer_number} (${customerInfo.name})`);
     }
     
-    // Clear success message after 10 seconds
-    setTimeout(() => {
-      setCustomerCreationSuccess(null);
-    }, 10000);
+    // Don't auto-clear success message - let user close it manually
+    // This allows them to see the workflow status persistently
   };
 
   // Convert markdown to HTML for display
@@ -473,7 +619,52 @@ const AgentWindow = () => {
             <div className="success-details">
               <strong>{customerCreationSuccess.name}</strong> (ID: {customerCreationSuccess.customer_number})
               <br />
-              <small>PostgreSQL trigger automatically started KYC onboarding workflow</small>
+              {customerCreationSuccess.workflow_triggered && (
+                <>
+                  <div style={{marginTop: '8px', padding: '8px', backgroundColor: '#e8f5e8', borderRadius: '4px'}}>
+                    <div style={{fontWeight: 'bold', color: '#2d5a2d', marginBottom: '4px'}}>
+                      🔄 KYC Workflow Status: TRIGGERED
+                    </div>
+                    <div style={{fontSize: '13px', color: '#2d5a2d', marginBottom: '8px'}}>
+                      {customerCreationSuccess.workflow_status}
+                    </div>
+                    {customerCreationSuccess.next_steps && (
+                      <div>
+                        <div style={{fontWeight: 'bold', color: '#2d5a2d', fontSize: '13px', marginBottom: '4px'}}>
+                          Workflow Steps:
+                        </div>
+                        <ul style={{fontSize: '12px', color: '#2d5a2d', margin: '0', paddingLeft: '16px'}}>
+                          {customerCreationSuccess.next_steps.map((step, index) => (
+                            <li key={index} style={{marginBottom: '2px'}}>{step}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                  
+                  {/* Auto-dismiss after workflow completes */}
+                  <div style={{marginTop: '8px'}}>
+                    <button 
+                      onClick={() => setCustomerCreationSuccess(null)}
+                      style={{
+                        padding: '6px 12px',
+                        backgroundColor: '#6c757d',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '4px',
+                        fontSize: '12px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      ✕ Dismiss
+                    </button>
+                  </div>
+                  
+                  <small style={{color: '#666'}}>
+                    💡 KYC workflows are automatically triggered. Watch the live logs and workflow results below.
+                  </small>
+                </>
+              )}
             </div>
             <button 
               className="close-success"
@@ -483,6 +674,7 @@ const AgentWindow = () => {
             </button>
           </div>
         )}
+
         
       </div>
 
@@ -501,16 +693,30 @@ const AgentWindow = () => {
       )}
 
       {/* Conditional Content Based on Agent Type and Trigger */}
-      {agentType === 'kyc' && kycTriggerType === 'onboarding' ? (
+      {agentType === 'kyc' && kycTriggerType === 'onboarding' && !hideKycForm ? (
         /* KYC Onboarding: Show Comprehensive Customer Creation Form */
         <div className="kyc-onboarding-section">
           <div className="onboarding-header">
             <h4>👤 KYC Customer Onboarding</h4>
             <p>Create new customer with comprehensive KYC details</p>
             <div className="generation-controls">
+              <div className="risk-profile-selector">
+                <label htmlFor="risk-profile">Risk Profile:</label>
+                <select 
+                  id="risk-profile"
+                  value={kycFormData.risk_profile || 'medium'}
+                  onChange={(e) => handleFormChange('risk_profile', e.target.value)}
+                  className="risk-profile-select"
+                >
+                  <option value="low">🟢 Low Risk - Standard customer</option>
+                  <option value="medium">🟡 Medium Risk - Additional checks needed</option>
+                  <option value="high">🔴 High Risk - Enhanced due diligence required</option>
+                </select>
+              </div>
+              
               <button 
                 className={`generate-data-btn ${isGeneratingData ? 'loading' : ''}`}
-                onClick={generateCustomerData}
+                onClick={() => generateCustomerData(kycFormData.risk_profile || 'medium')}
                 disabled={isGeneratingData || isLoading}
               >
                 {isGeneratingData ? (
@@ -524,7 +730,7 @@ const AgentWindow = () => {
                   </>
                 )}
               </button>
-              <span className="generation-info">Auto-fills form with realistic customer data</span>
+              <span className="generation-info">Auto-fills form with realistic customer data based on selected risk profile</span>
             </div>
           </div>
           
@@ -719,20 +925,23 @@ const AgentWindow = () => {
                 </select>
               </div>
             )}
-            <button 
-              className={`news-generate-btn ${(isLoading || !query.trim()) ? 'disabled' : ''}`}
-              onClick={generateReport} 
-              disabled={isLoading || !query.trim()}
-            >
-              {isLoading ? (
-                <>
-                  <div className="spinner inline-spinner"></div>
-                  Generating...
-                </>
-              ) : (
-                '🚀 Run Agent'
-              )}
-            </button>
+            {/* Only show Run Agent button for non-KYC agents since KYC workflows are triggered automatically */}
+            {agentType !== 'kyc' && (
+              <button 
+                className={`news-generate-btn ${(isLoading || !query.trim()) ? 'disabled' : ''}`}
+                onClick={generateReport} 
+                disabled={isLoading || !query.trim()}
+              >
+                {isLoading ? (
+                  <>
+                    <div className="spinner inline-spinner"></div>
+                    Generating...
+                  </>
+                ) : (
+                  '🚀 Run Agent'
+                )}
+              </button>
+            )}
           </div>
         </>
       )}
@@ -1440,7 +1649,7 @@ const AgentWindow = () => {
         </div>
       )}
 
-      <style jsx>{`
+      <style>{`
         .news-agent-wrapper {
           max-width: 1200px;
           margin: 0 auto;
@@ -3899,6 +4108,440 @@ const AgentWindow = () => {
           transform: none;
         }
       `}</style>
+
+      {/* Workflow Results Section - Above Logs */}
+      {workflowResults.length > 0 && (
+        <div className="workflow-results" style={{marginTop: '20px', marginBottom: '20px'}}>
+          <div className="results-header" style={{
+            padding: '12px',
+            backgroundColor: '#e8f4f8',
+            border: '1px solid #b8daff',
+            borderRadius: '8px 8px 0 0',
+            fontWeight: 'bold',
+            color: '#0c5460'
+          }}>
+            📊 Workflow Results ({workflowResults.length})
+          </div>
+          
+          {workflowResults.map((result) => (
+            <div key={result.id} style={{
+              border: '1px solid #b8daff',
+              borderTop: 'none',
+              backgroundColor: '#ffffff'
+            }}>
+              {/* Result Header - Always Visible */}
+              <div 
+                onClick={() => toggleResultExpanded(result.id)}
+                style={{
+                  padding: '12px',
+                  backgroundColor: '#f8fdff',
+                  cursor: 'pointer',
+                  borderBottom: expandedResults[result.id] ? '1px solid #dee2e6' : 'none',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center'
+                }}
+              >
+                <div style={{display: 'flex', alignItems: 'center', gap: '12px'}}>
+                  <span style={{fontSize: '18px'}}>
+                    {expandedResults[result.id] ? '🔽' : '▶️'}
+                  </span>
+                  <div>
+                    <strong>{result.customerName || 'Unknown Customer'}</strong> 
+                    <span style={{color: '#666', marginLeft: '8px'}}>({result.customerNumber})</span>
+                  </div>
+                </div>
+                <div style={{display: 'flex', alignItems: 'center', gap: '12px'}}>
+                  <span style={{
+                    padding: '4px 8px',
+                    borderRadius: '4px',
+                    fontSize: '12px',
+                    fontWeight: 'bold',
+                    backgroundColor: result.status === 'completed' ? '#d4edda' : '#fff3cd',
+                    color: result.status === 'completed' ? '#155724' : '#856404',
+                    border: result.status === 'completed' ? '1px solid #c3e6cb' : '1px solid #ffeaa7'
+                  }}>
+                    {result.status.toUpperCase()}
+                  </span>
+                  <span style={{
+                    padding: '4px 8px',
+                    borderRadius: '4px',
+                    fontSize: '12px',
+                    fontWeight: 'bold',
+                    backgroundColor: result.riskLevel === 'low' ? '#d4edda' : result.riskLevel === 'medium' ? '#fff3cd' : '#f8d7da',
+                    color: result.riskLevel === 'low' ? '#155724' : result.riskLevel === 'medium' ? '#856404' : '#721c24'
+                  }}>
+                    {result.riskLevel.toUpperCase()} RISK
+                  </span>
+                  <span style={{color: '#666', fontSize: '12px'}}>
+                    {result.timestamp}
+                  </span>
+                </div>
+              </div>
+              
+              {/* Expanded Content */}
+              {expandedResults[result.id] && (
+                <div style={{padding: '16px'}}>
+                  {/* Workflow Summary */}
+                  <div style={{marginBottom: '16px'}}>
+                    <h4 style={{margin: '0 0 8px 0', color: '#0c5460'}}>📋 Workflow Summary</h4>
+                    <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px'}}>
+                      <div><strong>Request Type:</strong> {result.requestType}</div>
+                      <div><strong>Progress:</strong> {result.progressPercentage}%</div>
+                      <div><strong>Risk Level:</strong> {result.riskLevel}</div>
+                      <div><strong>Confidence:</strong> {result.confidence}</div>
+                    </div>
+                  </div>
+                  
+                  {/* Compliance Response */}
+                  <div style={{marginBottom: '16px'}}>
+                    <h4 style={{margin: '0 0 8px 0', color: '#0c5460'}}>📑 Compliance Response</h4>
+                    <div style={{
+                      maxHeight: '300px',
+                      overflowY: 'auto',
+                      padding: '12px',
+                      backgroundColor: '#f8f9fa',
+                      border: '1px solid #dee2e6',
+                      borderRadius: '4px',
+                      fontSize: '14px',
+                      lineHeight: '1.5',
+                      whiteSpace: 'pre-wrap'
+                    }}>
+                      {result.complianceResponse}
+                    </div>
+                  </div>
+                  
+                  {/* Technical Details (Collapsible) */}
+                  <details style={{marginTop: '12px'}}>
+                    <summary style={{cursor: 'pointer', fontWeight: 'bold', color: '#666'}}>
+                      🔧 Technical Details
+                    </summary>
+                    <div style={{
+                      marginTop: '8px',
+                      padding: '12px',
+                      backgroundColor: '#f8f9fa',
+                      border: '1px solid #dee2e6',
+                      borderRadius: '4px',
+                      fontSize: '12px'
+                    }}>
+                      <pre style={{margin: 0, whiteSpace: 'pre-wrap', fontSize: '11px'}}>
+                        {JSON.stringify(result.workflowResults, null, 2)}
+                      </pre>
+                    </div>
+                  </details>
+                </div>
+              )}
+            </div>
+          ))}
+          
+          {/* Clear Results Button */}
+          <div style={{
+            padding: '8px 12px',
+            backgroundColor: '#f8f9fa',
+            border: '1px solid #b8daff',
+            borderTop: 'none',
+            borderRadius: '0 0 8px 8px',
+            textAlign: 'right'
+          }}>
+            <button 
+              onClick={() => setWorkflowResults([])}
+              style={{
+                background: '#dc3545',
+                color: 'white',
+                border: 'none',
+                padding: '4px 12px',
+                borderRadius: '4px',
+                fontSize: '12px',
+                cursor: 'pointer'
+              }}
+            >
+              Clear All Results
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Workflow Results Display - Above Logs */}
+      {workflowResults.length > 0 && (
+        <div className="workflow-results-section" style={{marginTop: '30px', marginBottom: '20px'}}>
+          <h3 style={{color: '#495057', marginBottom: '15px'}}>🔄 Workflow Results</h3>
+          {workflowResults.map((result, index) => (
+            <div key={index} className="workflow-result-box" style={{
+              border: '1px solid #dee2e6',
+              borderRadius: '8px',
+              marginBottom: '15px',
+              backgroundColor: '#ffffff'
+            }}>
+              <div 
+                className="workflow-result-header" 
+                onClick={() => toggleResultExpanded(result.id)}
+                style={{
+                  padding: '12px 16px',
+                  backgroundColor: result.success ? '#d4edda' : '#f8d7da',
+                  borderBottom: '1px solid #dee2e6',
+                  borderRadius: '8px 8px 0 0',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center'
+                }}
+              >
+                <div style={{display: 'flex', alignItems: 'center', gap: '10px'}}>
+                  <span style={{fontSize: '18px'}}>
+                    {result.success ? '✅' : '❌'}
+                  </span>
+                  <strong style={{color: result.success ? '#155724' : '#721c24'}}>
+                    {result.agent_type === 'kyc' ? '🏛️ KYC Workflow' : `📰 ${result.agent_type}`} - {result.timestamp}
+                  </strong>
+                </div>
+                <span style={{
+                  transform: expandedResults[result.id] ? 'rotate(90deg)' : 'rotate(0deg)',
+                  transition: 'transform 0.2s',
+                  fontSize: '12px'
+                }}>
+                  ▶
+                </span>
+              </div>
+              
+              {expandedResults[result.id] && (
+                <div className="workflow-result-content" style={{padding: '16px'}}>
+                  
+                  {/* Summary Section */}
+                  <div className="result-summary" style={{
+                    backgroundColor: '#f8f9fa',
+                    padding: '12px',
+                    borderRadius: '6px',
+                    marginBottom: '16px'
+                  }}>
+                    <h4 style={{margin: '0 0 8px 0', color: '#495057'}}>📋 Summary</h4>
+                    <div style={{fontSize: '14px', color: '#6c757d'}}>
+                      <strong>Status:</strong> {result.success ? 'Completed Successfully' : 'Failed'}
+                      <br />
+                      <strong>Processing Time:</strong> {result.processing_time || 'N/A'}
+                      <br />
+                      {result.workflow_results?.request_id && (
+                        <>
+                          <strong>Request ID:</strong> {result.workflow_results.request_id}
+                          <br />
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* KYC-specific Results */}
+                  {result.agent_type === 'kyc' && result.workflow_results && (
+                    <div className="kyc-specific-results" style={{marginBottom: '16px'}}>
+                      <h4 style={{color: '#495057', marginBottom: '10px'}}>🏛️ KYC Compliance Response</h4>
+                      
+                      {/* Risk Assessment */}
+                      {result.workflow_results.risk_level && (
+                        <div style={{marginBottom: '12px'}}>
+                          <strong>Risk Level:</strong> 
+                          <span className={`risk-badge ${result.workflow_results.risk_level}`} style={{
+                            marginLeft: '8px',
+                            padding: '4px 8px',
+                            borderRadius: '4px',
+                            fontSize: '12px',
+                            backgroundColor: result.workflow_results.risk_level === 'high' ? '#f8d7da' : 
+                                           result.workflow_results.risk_level === 'medium' ? '#fff3cd' : '#d4edda',
+                            color: result.workflow_results.risk_level === 'high' ? '#721c24' : 
+                                   result.workflow_results.risk_level === 'medium' ? '#856404' : '#155724'
+                          }}>
+                            {result.workflow_results.risk_level.toUpperCase()}
+                          </span>
+                        </div>
+                      )}
+                      
+                      {/* Workflow Status */}
+                      {result.workflow_results.workflow_status && (
+                        <div style={{marginBottom: '12px'}}>
+                          <strong>Workflow Status:</strong> 
+                          <span style={{
+                            marginLeft: '8px',
+                            padding: '4px 8px',
+                            borderRadius: '4px',
+                            fontSize: '12px',
+                            backgroundColor: '#e3f2fd',
+                            color: '#1976d2'
+                          }}>
+                            {result.workflow_results.workflow_status}
+                          </span>
+                        </div>
+                      )}
+                      
+                      {/* Email Actions */}
+                      {(result.workflow_results.emails_sent || result.workflow_results.email_responses_processed) && (
+                        <div className="email-actions" style={{
+                          backgroundColor: '#e8f4fd',
+                          padding: '12px',
+                          borderRadius: '6px',
+                          marginBottom: '12px'
+                        }}>
+                          <h5 style={{margin: '0 0 8px 0', color: '#0066cc'}}>📧 Email Communication</h5>
+                          {result.workflow_results.emails_sent > 0 && (
+                            <div>📤 Emails Sent: <strong>{result.workflow_results.emails_sent}</strong></div>
+                          )}
+                          {result.workflow_results.email_responses_processed > 0 && (
+                            <div>📥 Responses Processed: <strong>{result.workflow_results.email_responses_processed}</strong></div>
+                          )}
+                        </div>
+                      )}
+                      
+                      {/* Additional Flags */}
+                      <div className="compliance-flags">
+                        {result.workflow_results.hitl_required && (
+                          <div style={{
+                            padding: '8px 12px',
+                            backgroundColor: '#fff3cd',
+                            color: '#856404',
+                            borderRadius: '4px',
+                            marginBottom: '6px',
+                            fontSize: '14px'
+                          }}>
+                            ⚠️ Human Review Required
+                          </div>
+                        )}
+                        
+                        {result.workflow_results.account_blocked && (
+                          <div style={{
+                            padding: '8px 12px',
+                            backgroundColor: '#f8d7da',
+                            color: '#721c24',
+                            borderRadius: '4px',
+                            marginBottom: '6px',
+                            fontSize: '14px'
+                          }}>
+                            🚫 Account Blocked
+                          </div>
+                        )}
+                        
+                        {result.workflow_results.edd_triggered && (
+                          <div style={{
+                            padding: '8px 12px',
+                            backgroundColor: '#cff4fc',
+                            color: '#055160',
+                            borderRadius: '4px',
+                            marginBottom: '6px',
+                            fontSize: '14px'
+                          }}>
+                            🔍 Enhanced Due Diligence Triggered
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Search Results Summary */}
+                  {result.search_results && (
+                    <div className="search-results-summary" style={{
+                      backgroundColor: '#f0f8f0',
+                      padding: '12px',
+                      borderRadius: '6px',
+                      marginBottom: '16px'
+                    }}>
+                      <h4 style={{margin: '0 0 8px 0', color: '#2d5a2d'}}>🔍 Knowledge Base Search</h4>
+                      <div style={{fontSize: '14px', color: '#2d5a2d'}}>
+                        <div>📄 Elasticsearch Results: <strong>{result.search_results.elasticsearch_results || 0}</strong></div>
+                        <div>🕸️ Graph Results: <strong>{result.search_results.neo4j_graph_results || 0}</strong></div>
+                        {result.search_results.deduplication_summary?.duplicates_removed && (
+                          <div>🔄 Duplicates Removed: <strong>{result.search_results.deduplication_summary.duplicates_removed}</strong></div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Technical Details */}
+                  <details style={{marginTop: '12px'}}>
+                    <summary style={{
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      color: '#6c757d',
+                      marginBottom: '8px'
+                    }}>
+                      🔧 Technical Details
+                    </summary>
+                    <div style={{
+                      backgroundColor: '#f8f9fa',
+                      padding: '12px',
+                      borderRadius: '4px',
+                      fontSize: '12px',
+                      fontFamily: 'monospace',
+                      color: '#495057',
+                      marginTop: '8px',
+                      maxHeight: '200px',
+                      overflowY: 'auto'
+                    }}>
+                      <pre style={{margin: 0, whiteSpace: 'pre-wrap'}}>
+                        {JSON.stringify(result, null, 2)}
+                      </pre>
+                    </div>
+                  </details>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Live Workflow Logs - Bottom Position */}
+      <div className="workflow-logs" style={{marginTop: '30px', marginBottom: '20px'}}>
+          <div className="logs-header" style={{
+            padding: '12px',
+            backgroundColor: '#f8f9fa',
+            border: '1px solid #dee2e6',
+            borderBottom: 'none',
+            borderRadius: '8px 8px 0 0',
+            fontWeight: 'bold',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center'
+          }}>
+            <span>🔍 Live Workflow Logs</span>
+            <button 
+              onClick={() => setWorkflowLogs([])}
+              style={{
+                background: 'none',
+                border: 'none',
+                fontSize: '12px',
+                color: '#6c757d',
+                cursor: 'pointer'
+              }}
+            >
+              Clear
+            </button>
+          </div>
+          <div 
+            ref={logsContainerRef}
+            className="logs-content" 
+            style={{
+              height: '200px',
+              overflowY: 'auto',
+              padding: '12px',
+              backgroundColor: '#000',
+              color: '#00ff00',
+              fontFamily: 'Monaco, Consolas, "Courier New", monospace',
+              fontSize: '12px',
+              border: '1px solid #dee2e6',
+              borderRadius: '0 0 8px 8px',
+              whiteSpace: 'pre-wrap'
+            }}
+          >
+            {workflowLogs.length === 0 ? (
+              <div style={{color: '#6c757d', fontStyle: 'italic'}}>
+                Waiting for workflow activity...
+              </div>
+            ) : (
+              workflowLogs.map((log, index) => (
+                <div key={index} style={{marginBottom: '4px'}}>
+                  <span style={{color: '#888'}}>[{log.timestamp}]</span> 
+                  <span style={{color: log.level === 'error' ? '#ff6b6b' : log.level === 'warn' ? '#ffd43b' : '#00ff00'}}>
+                    {log.level.toUpperCase()}
+                  </span>: {log.message}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
 
       {/* Customer Registration Modal */}
       <CustomerRegistrationModal

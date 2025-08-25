@@ -16,8 +16,8 @@ from datetime import datetime
 from enum import Enum
 
 from .kyc_state_schemas import CustomerProfile
-from ...utils.gmail_service import GmailService, EmailType
-from ...utils.elastic_and_neo_search import SearchUtil
+from utils.gmail_service import GmailService, EmailType
+from utils.elastic_and_neo_search import ElasticAndNeoSearch
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +40,7 @@ class KYCEmailComposer:
         self.gmail_service = GmailService()
         
         try:
-            self.search_util = SearchUtil()
+            self.search_util = ElasticAndNeoSearch(content_storage=None, intelligence_service=None)
         except ImportError:
             self.search_util = None
             

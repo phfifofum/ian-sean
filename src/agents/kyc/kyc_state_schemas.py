@@ -700,6 +700,9 @@ class KYCAgentState(TypedDict):
     database_update_required: bool  # Flag for pending database updates
     database_update_fields: Annotated[List[str], operator.add]  # Fields requiring updates
     
+    # Context Data - Workflow execution context and intermediate results
+    context_data: Dict[str, Any]  # Stores workflow-specific data like assessments, decisions, etc.
+    
     # Agent Intelligence - multiple nodes add to these lists
     decisions_made: Annotated[List[AgentDecision], operator.add]
     actions_taken: Annotated[List[AgentAction], operator.add]
@@ -1019,6 +1022,9 @@ def create_kyc_state(
         "customer_database_sync_status": "pending",
         "database_update_required": False,
         "database_update_fields": [],
+        
+        # Context Data - Initialize empty for workflow execution
+        "context_data": {},
         
         # System Metadata
         "processing_time_ms": None,
