@@ -384,34 +384,6 @@ const AgentWindow = () => {
         </div>
 
 
-        {/* Search Input */}
-        <div className="news-input-container">
-          <input
-            type="text"
-            className="news-input"
-            placeholder={agentType === 'kyc' ? 
-              "Enter compliance query (e.g. 'AML requirements for gold purchases', 'customer due diligence', 'suspicious activity reporting')..." :
-              "Enter news query (e.g. 'gold prices', 'Federal Reserve policy', 'Bitcoin trends')..."}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyPress={handleKeyPress}
-            disabled={isLoading}
-          />
-          <button 
-            className={`news-generate-btn ${(isLoading || !query.trim()) ? 'disabled' : ''}`}
-            onClick={generateReport} 
-            disabled={isLoading || !query.trim()}
-          >
-            {isLoading ? (
-              <>
-                <div className="spinner inline-spinner"></div>
-                Generating...
-              </>
-            ) : (
-              '🚀 Run Agent'
-            )}
-          </button>
-        </div>
         
         {/* Customer Creation Success Banner */}
         {agentType === 'kyc' && customerCreationSuccess && (
@@ -433,89 +405,30 @@ const AgentWindow = () => {
           </div>
         )}
         
-        {/* Row 3: Refresh Prompts and Example Prompts Carousel */}
-        <div className="prompts-row">
-          <div className="refresh-section">
-            <button
-              className={`refresh-prompts-btn ${isLoadingPrompts ? 'loading' : ''}`}
-              onClick={loadDynamicPrompts}
-              disabled={isLoadingPrompts || isLoading}
-              title="Refresh prompts based on latest articles"
-            >
-              {isLoadingPrompts ? (
-                <>
-                  <div className="mini-spinner"></div>
-                  Loading...
-                </>
-              ) : (
-                <>
-                  🔄 Refresh Prompts
-                </>
-              )}
-            </button>
-            {lastPromptUpdate && (
-              <span className="prompt-update-info">
-                Last updated: {lastPromptUpdate.toLocaleTimeString()}
-              </span>
+        {/* Row 3: Refresh Prompts Button */}
+        <div className="refresh-section">
+          <button
+            className={`refresh-prompts-btn ${isLoadingPrompts ? 'loading' : ''}`}
+            onClick={loadDynamicPrompts}
+            disabled={isLoadingPrompts || isLoading}
+            title="Refresh prompts based on latest articles"
+          >
+            {isLoadingPrompts ? (
+              <>
+                <div className="mini-spinner"></div>
+                Loading...
+              </>
+            ) : (
+              <>
+                🔄 Refresh Prompts
+              </>
             )}
-          </div>
-          
-          <div className="example-prompts-carousel">
-            <div className="prompts-header">
-              <h4>
-                {dynamicPrompts.length > 0 ? '🎯 Smart Prompts (Based on Latest Articles):' : 'Example Prompts:'}
-              </h4>
-            </div>
-            
-            <div className="prompts-container">
-              {getPrompts().map((prompt, index) => {
-                // Find the dynamic prompt data for enhanced display
-                const dynamicPrompt = dynamicPrompts.find(p => p.prompt === prompt);
-                
-                return (
-                  <button
-                    key={`${prompt}-${index}`}
-                    className={`prompt-btn ${dynamicPrompt ? `category-${dynamicPrompt.category}` : 'fallback'}`}
-                    onClick={() => handleExampleClick(prompt)}
-                    disabled={isLoading || isLoadingPrompts}
-                    title={dynamicPrompt ? 
-                      `Category: ${dynamicPrompt.category} | Source: ${dynamicPrompt.source_channel} | ${dynamicPrompt.article_count} articles` : 
-                      'Fallback prompt'
-                    }
-                  >
-                    <span className="prompt-text">{prompt}</span>
-                    {dynamicPrompt && (
-                      <span className="prompt-metadata">
-                        <span className="category-tag">{dynamicPrompt.category}</span>
-                        <span className="channel-tag">{dynamicPrompt.source_channel.replace('_', ' ')}</span>
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            
-            {dynamicPrompts.length > 0 && (
-              <div className="prompt-legend">
-                <span className="legend-item">
-                  <span className="legend-color category-trending"></span>
-                  Trending
-                </span>
-                <span className="legend-item">
-                  <span className="legend-color category-breaking"></span>
-                  Breaking
-                </span>
-                <span className="legend-item">
-                  <span className="legend-color category-market_focus"></span>
-                  Market Focus
-                </span>
-                <span className="legend-item">
-                  <span className="legend-color category-analysis"></span>
-                  Analysis
-                </span>
-              </div>
-            )}
-          </div>
+          </button>
+          {lastPromptUpdate && (
+            <span className="prompt-update-info">
+              Last updated: {lastPromptUpdate.toLocaleTimeString()}
+            </span>
+          )}
         </div>
       </div>
 
@@ -532,6 +445,93 @@ const AgentWindow = () => {
           <p style={{ fontSize: '12px', color: '#666' }}>This may take 30-60 seconds</p>
         </div>
       )}
+
+      {/* Row 4: Example Prompts Above Input Box */}
+      <div className="example-prompts-carousel">
+        <div className="prompts-header">
+          <h4>
+            {dynamicPrompts.length > 0 ? '🎯 Smart Prompts (Based on Latest Articles):' : 'Example Prompts:'}
+          </h4>
+        </div>
+        
+        <div className="prompts-container">
+          {getPrompts().map((prompt, index) => {
+            // Find the dynamic prompt data for enhanced display
+            const dynamicPrompt = dynamicPrompts.find(p => p.prompt === prompt);
+            
+            return (
+              <button
+                key={`${prompt}-${index}`}
+                className={`prompt-btn ${dynamicPrompt ? `category-${dynamicPrompt.category}` : 'fallback'}`}
+                onClick={() => handleExampleClick(prompt)}
+                disabled={isLoading || isLoadingPrompts}
+                title={dynamicPrompt ? 
+                  `Category: ${dynamicPrompt.category} | Source: ${dynamicPrompt.source_channel} | ${dynamicPrompt.article_count} articles` : 
+                  'Fallback prompt'
+                }
+              >
+                <span className="prompt-text">{prompt}</span>
+                {dynamicPrompt && (
+                  <span className="prompt-metadata">
+                    <span className="category-tag">{dynamicPrompt.category}</span>
+                    <span className="channel-tag">{dynamicPrompt.source_channel.replace('_', ' ')}</span>
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        
+        {dynamicPrompts.length > 0 && (
+          <div className="prompt-legend">
+            <span className="legend-item">
+              <span className="legend-color category-trending"></span>
+              Trending
+            </span>
+            <span className="legend-item">
+              <span className="legend-color category-breaking"></span>
+              Breaking
+            </span>
+            <span className="legend-item">
+              <span className="legend-color category-market_focus"></span>
+              Market Focus
+            </span>
+            <span className="legend-item">
+              <span className="legend-color category-analysis"></span>
+              Analysis
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Row 5: Search Input */}
+      <div className="news-input-container">
+        <input
+          type="text"
+          className="news-input"
+          placeholder={agentType === 'kyc' ? 
+            "Enter compliance query (e.g. 'AML requirements for gold purchases', 'customer due diligence', 'suspicious activity reporting')..." :
+            "Enter news query (e.g. 'gold prices', 'Federal Reserve policy', 'Bitcoin trends')..."}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyPress={handleKeyPress}
+          disabled={isLoading}
+        />
+        <button 
+          className={`news-generate-btn ${(isLoading || !query.trim()) ? 'disabled' : ''}`}
+          onClick={generateReport} 
+          disabled={isLoading || !query.trim()}
+        >
+          {isLoading ? (
+            <>
+              <div className="spinner inline-spinner"></div>
+              Generating...
+            </>
+          ) : (
+            '🚀 Run Agent'
+          )}
+        </button>
+      </div>
 
       {report && (
         <div className="report-container">
