@@ -31,6 +31,7 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+
 class CustomerStatus(str, Enum):
     """Customer account status options"""
     PENDING = "pending"
@@ -198,11 +199,11 @@ class CustomerDatabaseService:
                     'phone': customer_data.get('phone'),
                     'date_of_birth': date_of_birth,
                     'nationality': customer_data.get('nationality'),
-                    'address_line1': customer_data.get('address_line1'),
+                    'address_line1': customer_data.get('address_line1') or customer_data.get('address'),
                     'address_line2': customer_data.get('address_line2'),
                     'city': customer_data.get('city'),
                     'postal_code': customer_data.get('postal_code'),
-                    'country': customer_data.get('country'),
+                    'country': customer_data.get('country') or customer_data.get('country_of_residence'),
                     'occupation': customer_data.get('occupation'),
                     'trading_experience': customer_data.get('trading_experience'),
                     'preferred_metals': json.dumps(customer_data.get('preferred_metals', [])),

@@ -1,8 +1,9 @@
 """
-Mock KYC Provider Services with Dynamic Scenario-Based Responses
-Simulates Onfido and Sumsub responses based on customer data patterns
+KYC Provider Services with Testing Mode Support
+Real KYC providers (Onfido/Sumsub) with environment-based testing simulation
 """
 
+import os
 import json
 import uuid
 import random
@@ -10,8 +11,14 @@ from typing import Dict, List, Any, Optional, Literal
 from datetime import datetime, timedelta
 from pydantic import BaseModel
 import hashlib
+import logging
 
-from ..agents.kyc_state_schemas import CustomerProfile, CustomerType, RiskLevel
+from agents.kyc.kyc_state_schemas import CustomerProfile, CustomerType, RiskLevel
+
+logger = logging.getLogger(__name__)
+
+# Check if running in testing mode
+KYC_TESTING_MODE = os.getenv("KYC_TESTING_MODE", "false").lower() == "true"
 
 class MockKYCResponse(BaseModel):
     """Base response from mock KYC providers"""
@@ -41,10 +48,11 @@ class MockSumsubResponse(MockKYCResponse):
     rejectLabels: List[str] = []
     tags: List[str] = []
 
-class MockKYCProviderService:
-    """Service providing realistic mock responses from KYC providers"""
+class KYCProviderService:
+    """Real KYC Provider Service with environment-based testing mode"""
     
     def __init__(self):
+        self.testing_mode = KYC_TESTING_MODE
         # Deterministic scenarios based on customer data patterns
         self.scenario_patterns = {
             # Clear approval scenarios

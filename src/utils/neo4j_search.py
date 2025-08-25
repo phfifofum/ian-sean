@@ -277,7 +277,7 @@ class Neo4jGraphSearch:
         """
         try:
             # Import here to avoid circular imports
-            from src.utils.elasticsearch_search import ElasticsearchSearch
+            from utils.elasticsearch_search import ElasticsearchSearch
             
             results = []
             es_search = ElasticsearchSearch(index_name="kyc_knowledge_base")

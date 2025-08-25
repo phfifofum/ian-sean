@@ -584,3 +584,6 @@ async def db_search(content_storage, intelligence_service, query: str, search_ty
     """
     search_util = ElasticAndNeoSearch(content_storage, intelligence_service, graph_service, elasticsearch_index=elasticsearch_index, neo4j_domain_config=neo4j_domain_config)
     return await search_util.db_search(query, search_type, graph_service=graph_service, **kwargs)
+
+# Alias for backwards compatibility
+SearchUtil = ElasticAndNeoSearch

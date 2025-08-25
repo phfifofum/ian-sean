@@ -25,8 +25,8 @@ from .kyc_onboarding_supervisor import OnboardingSupervisorAgent
 from .kyc_monitoring_supervisor import MonitoringSupervisorAgent
 from .kyc_investigation_supervisor import InvestigationSupervisorAgent
 from .kyc_swarm_agents import KYCSwarmCoordinator
-from src.services.news.intelligence import LocalIntelligenceService
-from src.utils.elastic_and_neo_search import ElasticAndNeoSearch
+from services.news.intelligence import LocalIntelligenceService
+from utils.elastic_and_neo_search import ElasticAndNeoSearch
 
 logger = logging.getLogger(__name__)
 
@@ -738,7 +738,7 @@ def create_master_supervisor_workflow(checkpointer=None):
     async def _search_kyc_neo4j_relationships(query_text: str, elasticsearch_ids: set) -> List[dict]:
         """Search Neo4j for KYC compliance relationships using centralized utility"""
         try:
-            from src.utils.neo4j_search import Neo4jGraphSearch
+            from utils.neo4j_search import Neo4jGraphSearch
             
             # Define KYC domain configuration for Neo4j node labels and relationships
             kyc_domain_config = {
@@ -770,40 +770,7 @@ def create_master_supervisor_workflow(checkpointer=None):
             logger.error(f"Neo4j KYC relationship search failed: {e}")
             return []
     
-    async def enhanced_onboarding_supervisor(state: KYCAgentState) -> KYCAgentState:
-        """Enhanced onboarding supervisor with comprehensive KYC workflow"""
-        try:
-            logger.info("=== ENHANCED ONBOARDING SUPERVISOR ACTIVATED ===")
-            
-            # Initialize the actual onboarding supervisor agent
-            onboarding_agent = OnboardingSupervisorAgent()
-            
-            # Process the onboarding request using the enhanced supervisor
-            result_state = await onboarding_agent.process_onboarding_request(state)
-            
-            # Ensure output is set for master supervisor
-            if not result_state.get("output"):
-                # Generate summary output from the onboarding process
-                customer_profile = result_state.get("customer_profile")
-                assessment = result_state.get("context_data", {}).get("risk_assessment", {})
-                
-                customer_name = "Unknown Customer"
-                if customer_profile:
-                    customer_name = customer_profile.get_full_name()
-                
-                recommendation = assessment.get("recommendation", "unknown")
-                risk_score = assessment.get("overall_risk_score", 0)
-                
-                result_state["output"] = f"Onboarding completed for {customer_name}. Recommendation: {recommendation} (Risk Score: {risk_score:.0f}/100)"
-            
-            logger.info(f"Onboarding supervisor completed: {result_state.get('output', 'No output')}")
-            return result_state
-            
-        except Exception as e:
-            logger.error(f"Enhanced onboarding supervisor failed: {e}")
-            add_reasoning_to_state(state, f"Onboarding supervisor error: {str(e)}")
-            state["output"] = f"Onboarding process failed: {str(e)}"
-            return state
+    # enhanced_onboarding_supervisor function removed - now using direct subgraph import
         
     def simple_monitoring_supervisor(state: KYCAgentState) -> KYCAgentState:
         """Simple monitoring supervisor for testing"""
@@ -817,8 +784,9 @@ def create_master_supervisor_workflow(checkpointer=None):
         state["output"] = "Investigation completed"
         return state
     
-    # Add enhanced supervisor nodes
-    workflow.add_node("onboarding_supervisor", enhanced_onboarding_supervisor)
+    # Add onboarding supervisor as compiled subgraph
+    onboarding_subgraph = OnboardingSupervisorAgent.create_compiled_subgraph()
+    workflow.add_node("onboarding_supervisor", onboarding_subgraph)
     workflow.add_node("monitoring_supervisor", simple_monitoring_supervisor)
     workflow.add_node("investigation_supervisor", simple_investigation_supervisor)
     workflow.add_node("communication_supervisor", enhanced_communication_supervisor)

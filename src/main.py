@@ -128,7 +128,7 @@ async def handle_kyc_trigger_notification(connection, pid, channel, payload):
         # Call the KYC endpoint directly (same as HTTP call but internal)
         result = await run_kyc_agent(kyc_request)
         
-        add_workflow_log(f"✅ KYC workflow completed successfully for {customer_name}", "info")
+        add_workflow_log(f"✅ KYC workflow completed successfully for {customer_name} ({customer_number})", "info")
         
     except Exception as e:
         add_workflow_log(f"❌ Failed to process KYC trigger notification: {e}", "error")
@@ -1590,6 +1590,9 @@ INSTRUCTIONS:
 - Generate a unique customer number with format CUST + timestamp
 - For identification_expiry, use a future date (2025-2030)
 - IMPORTANT: For annual_income, use ONLY plain numbers without currency symbols (e.g., "125000" not "£125,000")
+- CRITICAL DATABASE COMPLIANCE:
+  * nationality: Use ISO 3166-1 alpha-3 codes ONLY (e.g., "GBR" for British, "USA" for American, "DEU" for German, "FRA" for French, "CHE" for Swiss, "CAN" for Canadian, "AUS" for Australian, "JPN" for Japanese, "CHN" for Chinese, "IND" for Indian, "SGP" for Singaporean)
+  * country_of_residence: Use ISO 3166-1 alpha-3 codes ONLY (e.g., "GBR" for United Kingdom, "USA" for United States, "DEU" for Germany, "FRA" for France, "CHE" for Switzerland, "CAN" for Canada, "AUS" for Australia, "JPN" for Japan, "CHN" for China, "IND" for India, "SGP" for Singapore)
 - FOCUS: Create profiles that would realistically trigger the appropriate third-party verification results
 
 Make each generation unique and varied while using the required field values."""
