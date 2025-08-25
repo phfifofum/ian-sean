@@ -36,14 +36,14 @@ logger = logging.getLogger(__name__)
 class KYCMasterState(TypedDict):
     """Master KYC state for routing between subgraphs"""
     
-    # Core state
+    # SHARED KEYS WITH SUBGRAPHS - these must match exactly
     messages: Annotated[List[BaseMessage], add_messages]
+    customer_id: str  # Changed from Optional to match onboarding state
+    customer_data: Dict[str, Any]  # Changed from Optional to match onboarding state
+    
+    # MASTER-SPECIFIC KEYS
     request_id: str
     request_type: str  # 'onboarding', 'monitoring', 'investigation'
-    customer_id: Optional[str]
-    
-    # Request context
-    customer_data: Optional[Dict[str, Any]]
     user_query: Optional[str]
     priority: str  # 'low', 'medium', 'high', 'urgent'
     
@@ -51,7 +51,13 @@ class KYCMasterState(TypedDict):
     assigned_supervisor: Optional[str]
     workflow_status: str  # 'pending', 'processing', 'completed', 'failed'
     
-    # Results
+    # SUBGRAPH RESULTS (added to capture results from onboarding)
+    workflow_step: int  # From onboarding state - must match exactly
+    assessment_result: Optional[Dict[str, Any]]  # From onboarding state
+    sumsub_verification: Optional[Dict[str, Any]]  # From onboarding state  
+    risk_evaluation: Optional[Dict[str, Any]]  # From onboarding state
+    
+    # Master completion
     final_result: Optional[Dict[str, Any]]
     error_details: Optional[str]
 
@@ -95,9 +101,55 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     user_query = state.get("user_query")
     current_status = state.get("workflow_status", "pending")
     
-    # If we have a final result, return completion
+    # Check if we're returning from a subgraph with results
+    if current_status == "processing" and state.get("assigned_supervisor"):
+        assigned_supervisor = state.get("assigned_supervisor")
+        logger.info(f"🔄 Master supervisor: Checking completion from {assigned_supervisor}")
+        
+        # Check onboarding completion
+        if assigned_supervisor == "onboarding_supervisor":
+            assessment_result = state.get("assessment_result")
+            sumsub_verification = state.get("sumsub_verification") 
+            risk_evaluation = state.get("risk_evaluation")
+            
+            if assessment_result and sumsub_verification and risk_evaluation:
+                logger.info("✅ Onboarding workflow completed successfully")
+                
+                # Create final result from onboarding components
+                final_result = {
+                    "supervisor": "onboarding_supervisor",
+                    "status": "completed",
+                    "summary": f"Customer onboarding completed - Risk Level: {risk_evaluation.get('risk_level', 'Unknown')}",
+                    "components": {
+                        "document_collection": assessment_result,
+                        "kyc_verification": sumsub_verification,
+                        "risk_assessment": risk_evaluation
+                    },
+                    "recommendation": risk_evaluation.get("recommendation", "Manual review required")
+                }
+                
+                return {
+                    "workflow_status": "completed",
+                    "final_result": final_result,
+                    "messages": [HumanMessage(content=f"KYC onboarding completed: {final_result['summary']}")]
+                }
+            else:
+                logger.info("🔄 Onboarding still in progress, continuing workflow")
+                return {
+                    "messages": [HumanMessage(content="Onboarding workflow continuing...")]
+                }
+        
+        # Check other subgraph completions (monitoring, investigation)
+        elif state.get("final_result"):
+            logger.info(f"✅ {assigned_supervisor} completed successfully")
+            return {
+                "workflow_status": "completed",
+                "messages": [HumanMessage(content=f"KYC workflow completed: {state.get('final_result', {}).get('summary', 'No summary')}")]
+            }
+    
+    # If we already have a completed final result, return it
     if current_status == "completed" and state.get("final_result"):
-        logger.info("✅ Master supervisor: Workflow completed, returning results")
+        logger.info("✅ Master supervisor: Workflow already completed, returning results")
         return {
             "messages": [HumanMessage(content=f"KYC workflow completed successfully: {state.get('final_result', {}).get('summary', 'No summary')}")]
         }
@@ -292,12 +344,16 @@ def create_kyc_request(
         messages=[],
         request_id=str(uuid.uuid4()),
         request_type=request_type,
-        customer_id=customer_id,
+        customer_id=customer_id or "",
         customer_data=customer_data or {},
         user_query=user_query,
         priority="medium",
         assigned_supervisor=None,
         workflow_status="pending",
+        workflow_step=0,  # Initialize workflow step
+        assessment_result=None,
+        sumsub_verification=None,
+        risk_evaluation=None,
         final_result=None,
         error_details=None
     )
