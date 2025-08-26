@@ -313,14 +313,20 @@ const HomePage = ({ onNavigate }) => {
 
           <div className="network-visualization">
             <svg className="network-svg" viewBox="0 0 800 650">
-              {/* Connection Lines */}
+              {/* Connection Lines - Hub and spoke pattern from center */}
               <g className="connections">
+                {/* Center to all nodes */}
                 <line className="connection-line" x1="400" y1="260" x2="160" y2="162" />
                 <line className="connection-line" x1="400" y1="260" x2="640" y2="162" />
                 <line className="connection-line" x1="400" y1="260" x2="120" y2="422" />
                 <line className="connection-line" x1="400" y1="260" x2="680" y2="422" />
                 <line className="connection-line" x1="400" y1="260" x2="400" y2="65" />
+                <line className="connection-line" x1="400" y1="260" x2="80" y2="260" />
+                <line className="connection-line" x1="400" y1="260" x2="720" y2="260" />
+                {/* Inter-node connections */}
                 <line className="connection-line" x1="160" y1="162" x2="640" y2="162" />
+                <line className="connection-line" x1="120" y1="422" x2="680" y2="422" />
+                <line className="connection-line" x1="80" y1="260" x2="720" y2="260" />
               </g>
             </svg>
 
@@ -331,8 +337,10 @@ const HomePage = ({ onNavigate }) => {
                 { id: 'agents', title: 'Agent-to-Agent Communication', x: '20%', y: '25%' },
                 { id: 'compliance', title: 'Automated Compliance Reporting', x: '80%', y: '25%' },
                 { id: 'intelligence', title: 'Zero-Knowledge Market Intelligence', x: '15%', y: '65%' },
-                { id: 'onchain', title: 'On-Chain Services Hub', x: '85%', y: '65%' },
-                { id: 'tokenized', title: 'Tokenized Gold Prospects', x: '50%', y: '10%' }
+                { id: 'payments', title: 'Programmable Money and Payments', x: '85%', y: '65%' },
+                { id: 'insurance', title: 'On Chain Insurance', x: '50%', y: '10%' },
+                { id: 'legals', title: 'Smart Contract Legals', x: '10%', y: '40%' },
+                { id: 'tokenized', title: 'Prospect Tokenization & Trading', x: '90%', y: '40%' }
               ].map((node) => (
                 <div
                   key={node.id}
@@ -347,20 +355,6 @@ const HomePage = ({ onNavigate }) => {
               ))}
             </div>
 
-            <div className="network-features">
-              {[
-                'On-Chain Banking & Settlement',
-                'Equipment Leasing & Insurance',
-                'Legal & Compliance Automation',
-                'Autonomous Market Making',
-                'Prospect Tokenization & Trading'
-              ].map((feature, index) => (
-                <div key={index} className="network-feature">
-                  <div className="feature-pulse" />
-                  {feature}
-                </div>
-              ))}
-            </div>
           </div>
 
         </div>
