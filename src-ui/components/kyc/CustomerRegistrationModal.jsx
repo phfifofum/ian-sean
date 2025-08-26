@@ -207,6 +207,15 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
       console.log('📥 CustomerModal: API Response received:', response.status, response.statusText);
       console.log('📊 CustomerModal: Response data:', JSON.stringify(response.data, null, 2));
       
+      // Check for correspondence log
+      if (response.data.kyc_workflow_result && response.data.kyc_workflow_result.correspondence_log) {
+        console.log('📧 CustomerModal: Found correspondence_log with', response.data.kyc_workflow_result.correspondence_log.length, 'entries');
+        console.log('📧 CustomerModal: Correspondence details:', response.data.kyc_workflow_result.correspondence_log);
+      } else {
+        console.log('❌ CustomerModal: No correspondence_log found in response');
+        console.log('🔍 CustomerModal: kyc_workflow_result keys:', response.data.kyc_workflow_result ? Object.keys(response.data.kyc_workflow_result) : 'No kyc_workflow_result');
+      }
+      
       if (response.data.success) {
         console.log('✅ CustomerModal: Customer creation successful!');
         // Create comprehensive success data for chat response
@@ -219,6 +228,8 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
           progress_percentage: response.data.kyc_workflow_result?.progress_percentage || 0,
           assigned_supervisor: response.data.kyc_workflow_result?.assigned_supervisor,
           next_steps: response.data.next_steps || [],
+          // Include correspondence data from workflow
+          correspondence_log: response.data.kyc_workflow_result?.correspondence_log || [],
           // Include key generated data details
           generated_data: {
             employer: formData.employer_name,

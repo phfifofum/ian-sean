@@ -456,6 +456,13 @@ async def run_news_agent(
                 detail=f"Unknown news agent type: '{agent_type}'. Available types: comprehensive, linkedin_short, linkedin_long"
             )
         
+        # Debug logging for LinkedIn agent
+        if agent_type == "linkedin_long":
+            print(f"🔍 DEBUG: LinkedIn agent result keys: {list(result.keys()) if isinstance(result, dict) else 'Not a dict'}")
+            if isinstance(result, dict) and 'sections' in result:
+                print(f"🔍 DEBUG: sections type: {type(result['sections'])}")
+                print(f"🔍 DEBUG: sections content: {result['sections']}")
+        
         # Return standardized response
         return {
             "success": result.get("success", False),
@@ -597,16 +604,29 @@ async def create_customer(request: CustomerData):
                 kyc_result = await workflow.ainvoke(kyc_request)
                 
                 logger.info(f"✅ KYC workflow completed for customer {created_customer.get('customer_number')}")
-                print(f"🔍 DEBUG: kyc_result = {kyc_result}")  # Force print to stdout
+                print(f"🔍 DEBUG: kyc_result type: {type(kyc_result)}")
+                print(f"🔍 DEBUG: kyc_result keys: {list(kyc_result.keys()) if isinstance(kyc_result, dict) else 'Not a dict'}")
+                if isinstance(kyc_result, dict) and 'correspondence_log' in kyc_result:
+                    print(f"🔍 DEBUG: correspondence_log has {len(kyc_result['correspondence_log'])} entries")
+                    print(f"🔍 DEBUG: correspondence_log content: {kyc_result['correspondence_log']}")
+                else:
+                    print(f"🔍 DEBUG: correspondence_log NOT found in result")
                 
-                # Return the complete graph state as kyc_workflow_result
-                return {
+                # Create response
+                response_data = {
                     "success": True,
                     "message": "Customer created successfully and KYC workflow completed",
                     "customer": created_customer,
                     "kyc_workflow_result": kyc_result,  # Complete unfiltered graph state with all keys
                     "next_steps": ["KYC assessment completed", "Review results in the workflow panel", "Customer onboarding complete"]
                 }
+                
+                print(f"🔍 DEBUG: Returning response with keys: {list(response_data.keys())}")
+                print(f"🔍 DEBUG: kyc_workflow_result in response has keys: {list(response_data['kyc_workflow_result'].keys()) if isinstance(response_data['kyc_workflow_result'], dict) else 'Not a dict'}")
+                if isinstance(response_data['kyc_workflow_result'], dict) and 'correspondence_log' in response_data['kyc_workflow_result']:
+                    print(f"🔍 DEBUG: Response will include correspondence_log with {len(response_data['kyc_workflow_result']['correspondence_log'])} entries")
+                
+                return response_data
                 
             except Exception as kyc_error:
                 customer_number = created_customer.get('customer_number') if isinstance(created_customer, dict) else "unknown"

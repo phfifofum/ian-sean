@@ -150,12 +150,23 @@ Please try again with a different question or check if the compliance service is
 • **Preferred Metals:** ${customerData.generated_data?.preferred_metals ? customerData.generated_data.preferred_metals.join(', ') : 'None specified'}
 • **Monthly Volume:** ${customerData.generated_data?.monthly_volume ? `£${customerData.generated_data.monthly_volume.toLocaleString()}` : 'Not specified'}
 
+📧 **Customer Communications:**
+${customerData.correspondence_log && customerData.correspondence_log.length > 0 
+  ? customerData.correspondence_log.map(email => 
+      `• **Email Sent:** "${email.subject}"
+  **To:** ${email.to}
+  **Content:** ${email.content || 'Document request for KYC verification'}
+  **Status:** ✅ ${email.status || 'Sent'} at ${new Date(email.timestamp).toLocaleString()}
+  **Awaiting:** Customer document upload response`
+    ).join('\n\n')
+  : '• No correspondence yet'}
+
 📋 **Next Steps:**
 ${customerData.next_steps && customerData.next_steps.length > 0 
   ? customerData.next_steps.map(step => `• ${step}`).join('\n')
-  : '• Customer profile created in database\n• KYC verification workflow initiated\n• Compliance team notified for review'}
+  : '• Customer profile created in database\n• KYC verification workflow initiated\n• Awaiting customer document submission'}
 
-**System Integration Complete:** The customer has been added to our database with full KYC data, workflow automation is active, and all compliance processes have been initiated. You can now query this customer's status or process additional onboarding requests.
+**System Integration Complete:** The customer has been added to our database with full KYC data, workflow automation is active, and compliance processes have been initiated. An email has been sent to the customer requesting required documents.
 
 *Ready for your next compliance question or customer processing request!*`,
       timestamp: new Date()

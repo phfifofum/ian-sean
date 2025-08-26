@@ -144,7 +144,7 @@ const formatLinkedInPost = (result) => {
 };
 
 const formatLinkedInArticle = (result) => {
-  if (!result.article_content) return result.toString();
+  if (!result.content) return result.toString();
 
   let formatted = `📄 **Your LinkedIn Article is Ready!**\n\n`;
   
@@ -153,12 +153,25 @@ const formatLinkedInArticle = (result) => {
   }
   
   formatted += `---\n\n`;
-  formatted += result.article_content;
+  formatted += result.content;
   formatted += `\n\n---\n\n`;
   
   formatted += `📊 **Article Analytics:**\n`;
   formatted += `• Word Count: ${result.word_count || 'N/A'} words\n`;
-  formatted += `• Reading Time: ${result.reading_time || 'N/A'} minutes\n`;
+  formatted += `• Reading Time: ${result.reading_time || 'N/A'} minutes\n\n`;
+  
+  // Format sections properly if they exist
+  if (result.sections && result.sections.length > 0) {
+    formatted += `📋 **Article Structure:**\n`;
+    result.sections.forEach((section, index) => {
+      formatted += `${index + 1}. **${section.title}**\n`;
+      if (section.content) {
+        const preview = section.content.trim().substring(0, 100);
+        formatted += `   ${preview}${section.content.length > 100 ? '...' : ''}\n`;
+      }
+    });
+    formatted += `\n`;
+  }
 
   return formatted;
 };

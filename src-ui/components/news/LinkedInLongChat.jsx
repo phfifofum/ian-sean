@@ -52,6 +52,8 @@ What topic would you like me to write a comprehensive article about?`,
   ];
 
   const handleSubmit = async (query) => {
+    console.log('🚀 LinkedIn Long: handleSubmit called with query:', query);
+    
     const userMessage = {
       id: Date.now(),
       type: 'user',
@@ -59,32 +61,45 @@ What topic would you like me to write a comprehensive article about?`,
       timestamp: new Date()
     };
 
+    console.log('👤 LinkedIn Long: Adding user message to chat:', userMessage);
     setMessages(prev => [...prev, userMessage]);
     setIsLoading(true);
+    console.log('⏳ LinkedIn Long: Loading state set to true');
 
     try {
-      const response = await fetch(`/api/agents/news?query=${encodeURIComponent(query)}&agent_type=linkedin_long&days_back=${daysBack}&style=${style}`, {
+      const apiUrl = `/api/agents/news?query=${encodeURIComponent(query)}&agent_type=linkedin_long&days_back=${daysBack}&style=${style}`;
+      console.log('🌐 LinkedIn Long: Making API call to:', apiUrl);
+      
+      const response = await fetch(apiUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         }
       });
 
+      console.log('📥 LinkedIn Long: Response status:', response.status, response.statusText);
+      console.log('📥 LinkedIn Long: Response headers:', Object.fromEntries(response.headers.entries()));
+
       const data = await response.json();
+      console.log('📊 LinkedIn Long: Full response data:', JSON.stringify(data, null, 2));
 
       if (data.success && data.result) {
+        console.log('✅ LinkedIn Long: Success response received, formatting article');
         const assistantMessage = {
           id: Date.now() + 1,
           type: 'assistant',
           content: formatLinkedInArticle(data.result),
           timestamp: new Date()
         };
+        console.log('🤖 LinkedIn Long: Adding assistant message:', assistantMessage);
         setMessages(prev => [...prev, assistantMessage]);
       } else {
-        throw new Error(data.error || 'Failed to generate LinkedIn article');
+        console.error('❌ LinkedIn Long: Invalid response structure:', data);
+        throw new Error(data.error || 'Failed to generate LinkedIn article - invalid response structure');
       }
     } catch (error) {
-      console.error('LinkedIn long agent error:', error);
+      console.error('💥 LinkedIn Long: Article generation error:', error);
+      console.error('💥 LinkedIn Long: Error stack:', error.stack);
       const errorMessage = {
         id: Date.now() + 1,
         type: 'assistant',
@@ -93,15 +108,37 @@ What topic would you like me to write a comprehensive article about?`,
 Please try again with a different topic or check if the service is available.`,
         timestamp: new Date()
       };
+      console.log('⚠️ LinkedIn Long: Adding error message:', errorMessage);
       setMessages(prev => [...prev, errorMessage]);
     } finally {
       setIsLoading(false);
+      console.log('✅ LinkedIn Long: Loading state set to false');
     }
   };
 
   const formatLinkedInArticle = (result) => {
-    if (!result.article_content) return result.toString();
+    console.log('📝 LinkedIn Long: formatLinkedInArticle called with result type:', typeof result);
+    console.log('📝 LinkedIn Long: Result keys:', Object.keys(result));
+    console.log('📝 LinkedIn Long: Full result structure:', JSON.stringify(result, null, 2));
+    
+    if (!result) {
+      console.warn('⚠️ LinkedIn Long: No result data, returning generic message');
+      return 'No article content received from the backend.';
+    }
 
+    // Handle different response structures
+    let articleContent = result.article_content || result.content || result.article || result.text;
+    
+    console.log('📝 LinkedIn Long: Article content found:', !!articleContent);
+    console.log('📝 LinkedIn Long: Sections found:', !!result.sections, 'Count:', result.sections?.length);
+    
+    if (!articleContent) {
+      console.warn('⚠️ LinkedIn Long: No article content found in result, available keys:', Object.keys(result));
+      return `📄 **LinkedIn Article Generated**\n\nResult: ${JSON.stringify(result, null, 2)}`;
+    }
+
+    console.log('✨ LinkedIn Long: Found article content, formatting response');
+    
     let formatted = `📄 **Your LinkedIn Article is Ready!**\n\n`;
     
     if (result.title) {
@@ -109,7 +146,7 @@ Please try again with a different topic or check if the service is available.`,
     }
     
     formatted += `---\n\n`;
-    formatted += result.article_content;
+    formatted += articleContent;
     formatted += `\n\n---\n\n`;
     
     formatted += `📊 **Article Analytics:**\n`;
@@ -127,9 +164,19 @@ Please try again with a different topic or check if the service is available.`,
     }
 
     if (result.sections && result.sections.length > 0) {
+      console.log('📋 LinkedIn Long: Processing sections array:', result.sections);
       formatted += `📋 **Article Structure:**\n`;
       result.sections.forEach((section, index) => {
-        formatted += `${index + 1}. ${section}\n`;
+        console.log(`📋 LinkedIn Long: Section ${index + 1}:`, section);
+        if (typeof section === 'object' && section.title) {
+          formatted += `${index + 1}. **${section.title}**\n`;
+          if (section.content && section.content.trim()) {
+            const preview = section.content.trim().substring(0, 100);
+            formatted += `   ${preview}${section.content.length > 100 ? '...' : ''}\n`;
+          }
+        } else {
+          formatted += `${index + 1}. ${section}\n`;
+        }
       });
       formatted += `\n`;
     }
@@ -141,6 +188,7 @@ Please try again with a different topic or check if the service is available.`,
       });
     }
 
+    console.log('✨ LinkedIn Long: Formatted article response:', formatted.substring(0, 200) + '...');
     return formatted;
   };
 
