@@ -13,6 +13,7 @@ Uses LLM-driven routing with tool nodes, same structure as onboarding supervisor
 from typing import Dict, List, Any, Optional, TypedDict, Annotated, Literal
 from datetime import datetime
 import logging
+import operator
 from enum import Enum
 
 from langchain_core.messages import BaseMessage, SystemMessage, HumanMessage, ToolMessage
@@ -58,6 +59,9 @@ class KYCMasterState(TypedDict):
     assessment_result: Optional[Dict[str, Any]]  # From onboarding state
     sumsub_verification: Optional[Dict[str, Any]]  # From onboarding state  
     risk_evaluation: Optional[Dict[str, Any]]  # From onboarding state
+    
+    # CORRESPONDENCE TRACKING - shared key for all supervisor levels
+    correspondence_log: Annotated[List[Dict[str, Any]], operator.add]
     
     # COMMUNICATION SUPERVISOR RESULTS
     query_response: Optional[str]  # From communication supervisor
@@ -394,6 +398,8 @@ def create_kyc_request(
         assessment_result=None,
         sumsub_verification=None,
         risk_evaluation=None,
+        # Correspondence tracking - shared across all supervisor levels
+        correspondence_log=[],
         # Communication supervisor fields
         query_response=None,
         search_results=None,

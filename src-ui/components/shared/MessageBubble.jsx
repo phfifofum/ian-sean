@@ -1,4 +1,5 @@
 import React from 'react';
+import ReactMarkdown from 'react-markdown';
 
 const MessageBubble = ({ type, content, timestamp, isLoading }) => {
   const formatTimestamp = (timestamp) => {
@@ -38,7 +39,9 @@ const MessageBubble = ({ type, content, timestamp, isLoading }) => {
       </div>
       <div className="message-content">
         {typeof content === 'string' ? (
-          <div dangerouslySetInnerHTML={{ __html: content.replace(/\n/g, '<br/>') }} />
+          <ReactMarkdown className="markdown-content">
+            {content}
+          </ReactMarkdown>
         ) : (
           content
         )}
