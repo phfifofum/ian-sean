@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import bullionLogo from '../assets/bullionagentslogo.png';
 import {
   CpuChipIcon,
   ChartBarIcon,
@@ -97,7 +98,7 @@ const HomePage = ({ onNavigate }) => {
       <header className="main-header">
         <div className="header-content">
           <div className="header-logo">
-            <h1>Bullion Agents</h1>
+            <img src={bullionLogo} alt="Bullion Agents" style={{ height: '50px', width: 'auto' }} />
           </div>
           <div className="header-buttons">
             <button className="header-btn" onClick={() => onNavigate('news')}>
@@ -150,6 +151,11 @@ const HomePage = ({ onNavigate }) => {
         </div>
       </div>
 
+      {/* Background Logo */}
+      <div className="background-logo">
+        <img src={bullionLogo} alt="" />
+      </div>
+
       {/* Particle Background */}
       <div className="particle-background">
         {[...Array(20)].map((_, i) => (
@@ -173,7 +179,7 @@ const HomePage = ({ onNavigate }) => {
             <div className="tagline">Specialist Services | AI Platform | Ecosystem</div>
           </div>
           <div className="hero-description">
-            <p>Your digital partner in a traditional industry</p>
+            <p>Your digital partner in a physical industry</p>
           </div>
           <div className="scroll-indicator" onClick={scrollToNextSection}>
             <div className="scroll-arrow">
@@ -648,6 +654,26 @@ const HomePage = ({ onNavigate }) => {
           color: white;
           transform: translateX(5px) scale(1.02);
           background: #990F3D;
+        }
+
+        /* Background Logo */
+        .background-logo {
+          position: fixed;
+          top: 5vh;
+          left: 0;
+          width: 100vw;
+          height: 100vh;
+          pointer-events: none;
+          z-index: 0;
+          opacity: 0.03;
+          overflow: hidden;
+        }
+
+        .background-logo img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          object-position: center;
         }
 
         /* Particle Background */
