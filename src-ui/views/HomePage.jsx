@@ -127,13 +127,13 @@ const HomePage = ({ onNavigate }) => {
             className={activeSection >= 0 ? 'active' : ''}
             onClick={() => scrollToSection(0)}
           >
-            Start
+            Concept
           </span>
           <span 
             className={activeSection >= 1 ? 'active' : ''}
             onClick={() => scrollToSection(1)}
           >
-            Foundation
+            Services
           </span>
           <span 
             className={activeSection >= 2 ? 'active' : ''}
@@ -386,53 +386,70 @@ const HomePage = ({ onNavigate }) => {
           <div className="network-visualization">
               <svg className="network-svg" viewBox="0 0 800 650">
                 <g className="connections">
-                  {/* Full mesh network connections between nodes */}
-                  {/* Core to all nodes */}
-                  <path className="flow-path" d="M400,325 Q350,280 200,250" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.4" />
-                  <path className="flow-path" d="M400,325 Q450,280 600,250" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.4" />
-                  <path className="flow-path" d="M400,325 Q300,400 150,450" fill="none" stroke="#889CE7" strokeWidth="2" opacity="0.4" />
-                  <path className="flow-path" d="M400,325 Q500,400 650,450" fill="none" stroke="#889CE7" strokeWidth="2" opacity="0.4" />
-                  <path className="flow-path" d="M400,325 Q400,200 400,150" fill="none" stroke="#54463B" strokeWidth="2" opacity="0.4" />
-                  <path className="flow-path" d="M400,325 Q400,450 400,500" fill="none" stroke="#54463B" strokeWidth="2" opacity="0.4" />
-                  <path className="flow-path" d="M400,325 Q250,325 100,325" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.4" />
-                  <path className="flow-path" d="M400,325 Q550,325 700,325" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.4" />
+                  {/* Central node to all outer nodes - curved lines that apex outward */}
+                  {/* Top node */}
+                  <path className="flow-path" d="M400,325 C400,200 450,150 400,65" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.6" />
+                  {/* Top-right node */}
+                  <path className="flow-path" d="M400,325 C500,275 600,225 640,130" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.6" />
+                  {/* Right node */}
+                  <path className="flow-path" d="M400,325 C550,325 650,350 760,325" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.6" />
+                  {/* Bottom-right node */}
+                  <path className="flow-path" d="M400,325 C500,400 600,500 640,520" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.6" />
+                  {/* Bottom node */}
+                  <path className="flow-path" d="M400,325 C400,450 350,500 400,585" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.6" />
+                  {/* Bottom-left node */}
+                  <path className="flow-path" d="M400,325 C300,400 200,500 160,520" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.6" />
+                  {/* Left node */}
+                  <path className="flow-path" d="M400,325 C250,325 150,350 40,325" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.6" />
+                  {/* Top-left node */}
+                  <path className="flow-path" d="M400,325 C300,275 200,225 160,130" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.6" />
                   
-                  {/* Peer-to-peer connections creating mesh topology */}
-                  <path className="flow-path" d="M200,250 Q400,200 600,250" fill="none" stroke="#889CE7" strokeWidth="1.5" opacity="0.3" />
-                  <path className="flow-path" d="M150,450 Q400,400 650,450" fill="none" stroke="#889CE7" strokeWidth="1.5" opacity="0.3" />
-                  <path className="flow-path" d="M100,325 Q200,280 400,150" fill="none" stroke="#54463B" strokeWidth="1.5" opacity="0.3" />
-                  <path className="flow-path" d="M700,325 Q600,280 400,150" fill="none" stroke="#54463B" strokeWidth="1.5" opacity="0.3" />
-                  <path className="flow-path" d="M400,500 Q300,475 200,250" fill="none" stroke="#990F3D" strokeWidth="1" opacity="0.25" />
-                  <path className="flow-path" d="M400,500 Q500,475 600,250" fill="none" stroke="#990F3D" strokeWidth="1" opacity="0.25" />
-                  <path className="flow-path" d="M150,450 Q175,350 200,250" fill="none" stroke="#889CE7" strokeWidth="1" opacity="0.25" />
-                  <path className="flow-path" d="M650,450 Q625,350 600,250" fill="none" stroke="#889CE7" strokeWidth="1" opacity="0.25" />
-                  <path className="flow-path" d="M100,325 Q275,400 400,500" fill="none" stroke="#54463B" strokeWidth="1" opacity="0.25" />
-                  <path className="flow-path" d="M700,325 Q525,400 400,500" fill="none" stroke="#54463B" strokeWidth="1" opacity="0.25" />
+                  {/* Outer ring connections - clockwise with slight curves */}
+                  <path className="flow-path" d="M400,65 C500,80 600,100 640,130" fill="none" stroke="#889CE7" strokeWidth="1.5" opacity="0.5" />
+                  <path className="flow-path" d="M640,130 C700,200 750,250 760,325" fill="none" stroke="#889CE7" strokeWidth="1.5" opacity="0.5" />
+                  <path className="flow-path" d="M760,325 C750,400 700,450 640,520" fill="none" stroke="#889CE7" strokeWidth="1.5" opacity="0.5" />
+                  <path className="flow-path" d="M640,520 C550,550 450,575 400,585" fill="none" stroke="#889CE7" strokeWidth="1.5" opacity="0.5" />
+                  <path className="flow-path" d="M400,585 C300,575 250,550 160,520" fill="none" stroke="#889CE7" strokeWidth="1.5" opacity="0.5" />
+                  <path className="flow-path" d="M160,520 C100,450 50,400 40,325" fill="none" stroke="#889CE7" strokeWidth="1.5" opacity="0.5" />
+                  <path className="flow-path" d="M40,325 C50,250 100,200 160,130" fill="none" stroke="#889CE7" strokeWidth="1.5" opacity="0.5" />
+                  <path className="flow-path" d="M160,130 C250,100 300,80 400,65" fill="none" stroke="#889CE7" strokeWidth="1.5" opacity="0.5" />
+                  
+                  {/* Cross connections with elegant curves */}
+                  <path className="flow-path" d="M400,65 C550,200 600,400 640,520" fill="none" stroke="#54463B" strokeWidth="1" opacity="0.4" />
+                  <path className="flow-path" d="M760,325 C600,400 500,500 400,585" fill="none" stroke="#54463B" strokeWidth="1" opacity="0.4" />
+                  <path className="flow-path" d="M640,520 C400,450 200,400 40,325" fill="none" stroke="#54463B" strokeWidth="1" opacity="0.4" />
+                  <path className="flow-path" d="M400,585 C250,450 200,250 160,130" fill="none" stroke="#54463B" strokeWidth="1" opacity="0.4" />
+                  {/* Removed diagonal connection between On-Chain Insurance and Zero-Knowledge Market */}
+                  <path className="flow-path" d="M40,325 C200,250 300,150 400,65" fill="none" stroke="#54463B" strokeWidth="1" opacity="0.4" />
                 </g>
               </svg>
               <div className="network-nodes mesh-layout">
                 {/* Central node */}
                 <div className="network-node-wrapper" style={{position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)'}}>
-                  <div className="node-pulse" style={{width: '120px', height: '120px'}} />
+                  <div className="node-pulse" style={{width: '140px', height: '140px'}} />
                   <div className="node-content">
-                    <div className="node-title">Bullion Ecosystem Core (central data hub)</div>
+                    <div className="node-title">Bullion Agents Core Infrastructure</div>
                   </div>
                 </div>
                 
-                {/* Surrounding nodes */}
+                {/* Surrounding nodes - positioned exactly at the end points of SVG paths */}
                 {[
-                  // Top - matches path endpoint (400,150)
-                  { title: 'Agent-to-Agent Communication', x: '50%', y: '18%' },
-                  // Left positions - matches path endpoints (200,250) and (100,325) and (150,450)
-                  { title: 'Automated Compliance Reporting', x: '22%', y: '35%' },
-                  { title: 'Programmable Money and Payments', x: '12.5%', y: '50%' },
-                  { title: 'On-Chain Insurance', x: '18.75%', y: '69%' },
-                  // Right positions - matches path endpoints (600,250) and (700,325) and (650,450)
-                  { title: 'Zero-Knowledge Market Intelligence', x: '78%', y: '35%' },
-                  { title: 'Smart Contract Legals', x: '87.5%', y: '50%' },
-                  { title: 'Anti-fraud Detection', x: '81.25%', y: '69%' },
-                  // Bottom - matches path endpoint (400,500)
-                  { title: 'Prospect Tokenization & Trading', x: '50%', y: '82%' }
+                  // Top node - exact coordinates (400,65)
+                  { title: 'Agent-to-Agent Communication', x: 'calc(400px / 800 * 100%)', y: 'calc(65px / 650 * 100%)' },
+                  // Top-right node - exact coordinates (640,130)
+                  { title: 'Zero-Knowledge Market Intelligence', x: 'calc(640px / 800 * 100%)', y: 'calc(130px / 650 * 100%)' },
+                  // Right node - exact coordinates (760,325)
+                  { title: 'Smart Contract Legals', x: 'calc(760px / 800 * 100%)', y: 'calc(325px / 650 * 100%)' },
+                  // Bottom-right node - exact coordinates (640,520)
+                  { title: 'Anti-fraud Detection', x: 'calc(640px / 800 * 100%)', y: 'calc(520px / 650 * 100%)' },
+                  // Bottom node - exact coordinates (400,585)
+                  { title: 'Gold and RWA Tokenization', x: 'calc(400px / 800 * 100%)', y: 'calc(585px / 650 * 100%)' },
+                  // Bottom-left node - exact coordinates (160,520)
+                  { title: 'On-Chain Insurance', x: 'calc(160px / 800 * 100%)', y: 'calc(520px / 650 * 100%)' },
+                  // Left node - exact coordinates (40,325)
+                  { title: 'On-Chain Banking and Leasing', x: 'calc(40px / 800 * 100%)', y: 'calc(325px / 650 * 100%)' },
+                  // Top-left node - exact coordinates (160,130)
+                  { title: 'Automated Compliance Reporting', x: 'calc(160px / 800 * 100%)', y: 'calc(130px / 650 * 100%)' }
                 ].map((node, index) => (
                   <div key={index} className="network-node-wrapper" style={{
                     position: 'absolute',
@@ -440,7 +457,11 @@ const HomePage = ({ onNavigate }) => {
                     top: node.y,
                     transform: 'translate(-50%, -50%)'
                   }}>
-                    <div className="node-pulse" style={{width: '100px', height: '100px'}} />
+                    <div className="node-pulse" style={{
+                      width: '130px', 
+                      height: '130px',
+                      background: 'radial-gradient(circle, rgba(153, 15, 61, 0.95) 0%, rgba(153, 15, 61, 0.6) 60%, transparent 90%)'
+                    }} />
                     <div className="node-content">
                       <div className="node-title">{node.title}</div>
                     </div>
@@ -1089,14 +1110,14 @@ const HomePage = ({ onNavigate }) => {
         }
 
         .network-node.large .node-pulse {
-          width: 120px;
-          height: 120px;
+          width: 140px;
+          height: 140px;
           background-color: transparent;
         }
 
         .network-node.medium .node-pulse {
-          width: 100px;
-          height: 100px;
+          width: 130px;
+          height: 130px;
           background-color: transparent;
         }
 
@@ -1138,9 +1159,10 @@ const HomePage = ({ onNavigate }) => {
           transform: translate(-50%, -50%);
           white-space: normal;
           text-align: center;
-          max-width: 90px;
+          max-width: 110px;
           line-height: 1.2;
           background-color: transparent;
+          z-index: 10;
         }
 
         .node-title {
@@ -1165,22 +1187,22 @@ const HomePage = ({ onNavigate }) => {
           0%, 100% { 
             stroke-dasharray: 15, 8;
             stroke-dashoffset: 0;
-            opacity: 0.3;
+            opacity: 0.4;
           }
           25% { 
             stroke-dasharray: 15, 8;
             stroke-dashoffset: 23;
-            opacity: 0.6;
+            opacity: 0.7;
           }
           50% { 
             stroke-dasharray: 15, 8;
             stroke-dashoffset: 46;
-            opacity: 0.4;
+            opacity: 0.5;
           }
           75% { 
             stroke-dasharray: 15, 8;
             stroke-dashoffset: 23;
-            opacity: 0.7;
+            opacity: 0.8;
           }
         }
 
