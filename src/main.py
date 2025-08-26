@@ -17,6 +17,7 @@ from typing import List, Optional, Dict, Any
 from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks
+from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -255,7 +256,8 @@ async def handle_kyc_notification(connection, pid, channel, payload):
 app = FastAPI(
     title="Bullion Agents MVP",
     description="LLM-first news intelligence system with KYC workflows",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan
 )
 
 # CORS middleware
@@ -276,11 +278,12 @@ content_storage = None
 intelligence_service = None
 graph_service = None
 
-@app.on_event("startup")
-async def startup_event():
-    """Initialize services and start background tasks on startup"""
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Modern FastAPI lifespan manager for startup and shutdown"""
     global content_storage, intelligence_service, graph_service, pg_listener_task
     
+    # Startup
     logger.info("🚀 Starting Bullion Agents MVP...")
     
     try:
@@ -296,12 +299,20 @@ async def startup_event():
     except asyncio.TimeoutError:
         error_msg = "❌ Startup timed out after 30 seconds"
         logger.error(error_msg)
-        # Timeout error already logged
         raise
     except Exception as e:
         logger.error(f"❌ Startup failed: {e}")
-        # Startup failed - error already logged
         raise
+    
+    # Application is running
+    yield
+    
+    # Shutdown
+    logger.info("🔄 Shutting down Bullion Agents MVP...")
+    if pg_listener_task and not pg_listener_task.done():
+        pg_listener_task.cancel()
+        logger.info("✅ PostgreSQL listener task cancelled")
+    logger.info("👋 Bullion Agents MVP shutdown complete")
 
 async def _perform_startup_initialization():
     """Perform the actual startup initialization with detailed logging"""

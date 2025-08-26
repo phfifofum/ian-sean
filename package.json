@@ -28,10 +28,11 @@
     "vite": "^4.4.5"
   },
   "dependencies": {
+    "@heroicons/react": "^2.2.0",
+    "axios": "^1.4.0",
+    "d3": "^7.8.5",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "d3": "^7.8.5",
-    "axios": "^1.4.0",
     "recharts": "^2.8.0"
   }
 }
