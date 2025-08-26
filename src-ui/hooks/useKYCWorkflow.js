@@ -41,15 +41,15 @@ export const useKYCWorkflow = () => {
   const runKYCWorkflow = useCallback(async (triggerType, userQuery, customerData = null) => {
     setIsProcessing(true);
     try {
-      const response = await fetch('/api/agents/run', {
+      const response = await fetch('/api/agents/kyc', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          agent_type: 'kyc',
-          trigger_type: triggerType,
+          request_type: triggerType,
           user_query: userQuery,
+          customer_id: customerData?.customer_number || currentCustomer?.customer_number,
           customer_data: customerData || currentCustomer || {}
         })
       });

@@ -99,9 +99,10 @@ export const QUICK_SUGGESTIONS = {
 };
 
 export const API_ENDPOINTS = {
-  AGENTS_RUN: '/api/agents/run',
+  AGENTS_NEWS: '/api/agents/news',
+  AGENTS_KYC: '/api/agents/kyc',
   CUSTOMERS_CREATE: '/api/customers/create',
-  SEARCH: '/api/search'
+  SEARCH: '/api/dev/testing/search'
 };
 
 export const UI_CONSTANTS = {

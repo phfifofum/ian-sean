@@ -91,12 +91,12 @@ class CustomerRegistrationRequest(BaseModel):
     phone: str = Field(description="Phone number")
     
     # Address Information
-    address: str = Field(description="Full address or address line 1", alias="address_line1")
+    address_line1: str = Field(description="Full address or address line 1")
     address_line2: Optional[str] = Field(default="", description="Address line 2 (optional)")
     city: str = Field(description="City")
     state_province: Optional[str] = Field(default="", description="State or Province")
     postal_code: str = Field(description="Postal/ZIP code")
-    country_of_residence: str = Field(description="Country of residence", alias="country")
+    country: str = Field(description="Country of residence")
     
     # KYC Information
     nationality: str = Field(description="Nationality")
@@ -560,22 +560,100 @@ async def create_customer(request: CustomerRegistrationRequest):
         customer_service = None
         try:
             customer_service = create_customer_database_service()
+            await customer_service.initialize()
             
-            # Convert request to dictionary, handling aliases
-            customer_data = request.model_dump(by_alias=True)
+            # Convert request to dictionary
+            customer_data = request.model_dump()
             
             # Create customer in database
-            created_customer = await customer_service.create_customer(customer_data)
+            customer_id = await customer_service.create_customer(customer_data)
+            
+            if not customer_id:
+                raise HTTPException(status_code=400, detail="Failed to create customer")
+            
+            # Get created customer details
+            created_customer = await customer_service.get_customer_by_id(customer_id)
+            
+            if not created_customer:
+                # If database is not available, create mock customer from request data
+                created_customer = {
+                    "id": customer_id,
+                    "customer_number": f"CU{str(hash(customer_id))[-8:]}",
+                    "first_name": customer_data.get('first_name'),
+                    "last_name": customer_data.get('last_name'),
+                    "email": customer_data.get('email'),
+                    "phone": customer_data.get('phone'),
+                    "kyc_status": "pending",
+                    "account_status": "pending",
+                    **customer_data  # Include all submitted data
+                }
             
             logger.info(f"✅ Customer created with ID: {created_customer.get('customer_number')}")
-            # Customer creation success already logged
             
-            return {
-                "success": True,
-                "message": "Customer created successfully",
-                "customer": created_customer,
-                "kyc_status": "triggered"
-            }
+            # Automatically trigger KYC onboarding workflow
+            logger.info("🏛️ Automatically triggering KYC onboarding workflow for new customer...")
+            
+            try:
+                # Import KYC workflow
+                from agents.kyc.kyc_workflows import create_master_supervisor_workflow, create_kyc_request
+                
+                # Create and run KYC workflow
+                workflow = create_master_supervisor_workflow()
+                kyc_request = create_kyc_request(
+                    request_type="onboarding",
+                    customer_id=created_customer.get('customer_number'),
+                    user_query="New customer onboarding - complete KYC assessment",
+                    customer_data=created_customer
+                )
+                
+                # Execute KYC workflow
+                kyc_result = await workflow.ainvoke(kyc_request)
+                
+                logger.info(f"✅ KYC workflow completed for customer {created_customer.get('customer_number')}")
+                
+                # Handle case where kyc_result might be a string or other type
+                if isinstance(kyc_result, dict):
+                    kyc_workflow_data = {
+                        "request_id": kyc_result.get("request_id", "unknown"),
+                        "workflow_status": kyc_result.get('workflow_status', 'completed'),
+                        "assigned_supervisor": kyc_result.get('assigned_supervisor', 'onboarding_supervisor'),
+                        "final_results": kyc_result.get('final_result', {}),
+                        "progress_percentage": 100.0,
+                        "completion_status": kyc_result.get('workflow_status', 'completed')
+                    }
+                else:
+                    # If kyc_result is not a dict, create basic workflow data
+                    kyc_workflow_data = {
+                        "request_id": "auto-generated",
+                        "workflow_status": "completed",
+                        "assigned_supervisor": "onboarding_supervisor",
+                        "final_results": {"result": str(kyc_result)},
+                        "progress_percentage": 100.0,
+                        "completion_status": "completed"
+                    }
+                
+                return {
+                    "success": True,
+                    "message": "Customer created successfully and KYC workflow completed",
+                    "customer": created_customer,
+                    "kyc_workflow_result": kyc_workflow_data,
+                    "next_steps": ["KYC assessment completed", "Review results in the workflow panel", "Customer onboarding complete"]
+                }
+                
+            except Exception as kyc_error:
+                customer_number = created_customer.get('customer_number') if isinstance(created_customer, dict) else "unknown"
+                logger.error(f"❌ KYC workflow failed for customer {customer_number}: {kyc_error}")
+                
+                # Return customer creation success even if KYC workflow failed
+                return {
+                    "success": True,
+                    "message": "Customer created successfully, but KYC workflow encountered an issue",
+                    "customer": created_customer,
+                    "kyc_workflow_triggered": False,
+                    "workflow_status": "failed",
+                    "kyc_error": str(kyc_error),
+                    "next_steps": ["Customer created successfully", "KYC workflow failed", "Please manually trigger KYC workflow"]
+                }
             
         except Exception as e:
             logger.error(f"❌ Customer creation failed: {e}")

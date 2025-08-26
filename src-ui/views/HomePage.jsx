@@ -48,7 +48,7 @@ const HomePage = ({ onNavigate }) => {
                 }, index * 200);
               });
             } else if (sectionIndex === 3) {
-              // Tier 3 - Network connection animation
+              // Tier 3 - Ecosystem connection animation
               const nodes = entry.target.querySelectorAll('.network-node');
               const connections = entry.target.querySelectorAll('.connection-line');
               
@@ -93,6 +93,25 @@ const HomePage = ({ onNavigate }) => {
 
   return (
     <div className="homepage-container">
+      {/* Header */}
+      <header className="main-header">
+        <div className="header-content">
+          <div className="header-logo">
+            <h1>Bullion Agents</h1>
+          </div>
+          <div className="header-buttons">
+            <button className="header-btn" onClick={() => onNavigate('news')}>
+              News Intelligence
+            </button>
+            <button className="header-btn" onClick={() => onNavigate('kyc')}>
+              KYC Onboarding
+            </button>
+            <button className="header-btn primary" onClick={() => onNavigate('login')}>
+              Login
+            </button>
+          </div>
+        </div>
+      </header>
 
       {/* Progress Timeline with Integrated Navigation */}
       <div className="timeline-progress">
@@ -126,7 +145,7 @@ const HomePage = ({ onNavigate }) => {
             className={activeSection >= 3 ? 'active' : ''}
             onClick={() => scrollToSection(3)}
           >
-            Vision
+            Ecosystem
           </span>
         </div>
       </div>
@@ -150,17 +169,17 @@ const HomePage = ({ onNavigate }) => {
       >
         <div className="hero-content">
           <div className="company-logo">
-            <h1><SparklesIcon className="network-icon" /> Bullion Agents Network</h1>
-            <div className="tagline">Powered by Proprietary AI Agent Platform</div>
+            <h1>Bullion Agents</h1>
+            <div className="tagline">Specialist Services | AI Platform | Ecosystem</div>
           </div>
           <div className="hero-description">
-            <p>A three-tier evolution from professional services to intelligent agent network</p>
+            <p>Your digital partner in a traditional industry</p>
           </div>
           <div className="scroll-indicator" onClick={scrollToNextSection}>
             <div className="scroll-arrow">
               <ChevronDownIcon className="icon-svg" />
             </div>
-            <span>Discover Our Journey</span>
+            <span>Discover More</span>
           </div>
         </div>
       </section>
@@ -173,29 +192,45 @@ const HomePage = ({ onNavigate }) => {
       >
         <div className="tier-content">
           <div className="tier-header">
-            <div className="tier-badge validated">✅ Validated & Operating</div>
-            <h2>Technical Services Partnership</h2>
-            <p>We become your technology partner, not just a vendor</p>
+            <h2>Bullion-Specific Technical Services</h2>
+            <p>One partner, complete solutions, built for precious metals</p>
+            <div style={{
+              marginTop: '15px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(153, 15, 61, 0.1)',
+              color: '#990F3D',
+              padding: '6px 12px',
+              borderRadius: '20px',
+              fontSize: '0.85rem',
+              fontWeight: '600',
+              border: '1px solid rgba(153, 15, 61, 0.2)'
+            }}>
+              <span style={{color: '#22c55e', fontSize: '0.9rem'}}>●</span>
+              Currently Operational
+            </div>
           </div>
 
           <div className="services-grid">
             {[
-              { IconComponent: CpuChipIcon, title: 'AI/ML & Data Modeling', desc: 'Custom machine learning solutions' },
-              { IconComponent: ChartBarIcon, title: 'Analytics & Dashboard Design', desc: 'Business intelligence with Power BI and data warehousing solutions' },
-              { IconComponent: ShoppingCartIcon, title: 'E-commerce Systems', desc: 'Complete online trading platforms' },
-              { IconComponent: CogIcon, title: 'Business Management Systems', desc: 'Operations & workflow automation' },
-              { IconComponent: ArrowPathIcon, title: 'Digital Transformation', desc: 'Legacy system modernization' },
-              { IconComponent: DocumentTextIcon, title: 'Management & Change Consultancy', desc: 'Strategic guidance & implementation' }
+              { IconComponent: CpuChipIcon, title: 'AI/ML & Data Modeling', desc: 'Custom machine learning solutions', iconColor: '#990F3D' },
+              { IconComponent: ChartBarIcon, title: 'Analytics & Dashboard Design', desc: 'Business intelligence with Power BI and data warehousing solutions', iconColor: '#889CE7' },
+              { IconComponent: ShoppingCartIcon, title: 'E-commerce Systems', desc: 'Complete online trading platforms', iconColor: '#54463B' },
+              { IconComponent: CogIcon, title: 'Business Management Systems', desc: 'Operations & workflow automation', iconColor: '#990F3D' },
+              { IconComponent: ArrowPathIcon, title: 'Digital Transformation', desc: 'Legacy system modernization', iconColor: '#889CE7' },
+              { IconComponent: DocumentTextIcon, title: 'Management & Change Consultancy', desc: 'Strategic guidance & implementation', iconColor: '#54463B' }
             ].map((service, index) => (
               <div key={index} className="service-card" style={{ opacity: 0, transform: 'translateY(50px)' }}>
                 <div className="service-icon">
-                  <service.IconComponent className="icon-svg" />
+                  <service.IconComponent className="icon-svg" style={{color: service.iconColor}} />
                 </div>
                 <h3>{service.title}</h3>
                 <p>{service.desc}</p>
               </div>
             ))}
           </div>
+          
 
           {/* Navigation Arrow */}
           {activeSection < 3 && (
@@ -220,9 +255,24 @@ const HomePage = ({ onNavigate }) => {
       >
         <div className="tier-content">
           <div className="tier-header">
-            <div className="tier-badge pilot">Pilot & Beta - Join Early Adopters</div>
-            <h2>Purpose-Built for Bullion</h2>
-            <p>Industry-specific agents and automation</p>
+            <h2>AI Platform for Bullion</h2>
+            <p>Ready-to-run agent platform, infinitely extendable with our software and data engineering expertise</p>
+            <div style={{
+              marginTop: '15px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(153, 15, 61, 0.1)',
+              color: '#990F3D',
+              padding: '6px 12px',
+              borderRadius: '20px',
+              fontSize: '0.85rem',
+              fontWeight: '600',
+              border: '1px solid rgba(153, 15, 61, 0.2)'
+            }}>
+              <span style={{color: '#fbbf24', fontSize: '0.9rem'}}>●</span>
+              Currently in early testing
+            </div>
           </div>
 
           <div className="platform-showcase">
@@ -230,24 +280,31 @@ const HomePage = ({ onNavigate }) => {
               {[
                 { 
                   id: 'kyc', 
-                  title: 'KYC Agent', 
-                  desc: 'Onboarding & staff assistant',
+                  title: 'KYC & Compliance', 
+                  desc: 'Onboarding & compliance automation',
                   color: '#990F3D',
-                  features: ['Customer onboarding', 'Compliance screening', 'Staff assistance']
+                  features: ['Customer onboarding', 'Compliance screening', 'Compliance co-pilot']
                 },
                 { 
-                  id: 'news', 
-                  title: 'News & Content Intelligence', 
-                  desc: 'Crawler, LinkedIn agents, Teams integration',
+                  id: 'content', 
+                  title: 'Market News and Content', 
+                  desc: 'Real-time insights and content automation',
                   color: '#889CE7',
-                  features: ['Market analysis', 'Content creation', 'Social media automation']
+                  features: ['Market news', 'LinkedIn posts', 'Teams channel integration']
                 },
                 { 
-                  id: 'logistics', 
-                  title: 'Logistics & Operations', 
+                  id: 'operations', 
+                  title: 'Operations & Logistics', 
                   desc: 'Tooling for precious metals operations',
+                  color: '#54463B',
+                  features: ['Customer service agents', 'Inventory management', 'Purchasing']
+                },
+                { 
+                  id: 'financial', 
+                  title: 'Finance & Reporting', 
+                  desc: 'Agent-generated trading, hedging & monthly reports',
                   color: '#990F3D',
-                  features: ['Inventory management', 'Trade processing', 'Supply chain tracking']
+                  features: ['Trading performance reports', 'Hedging strategy analysis', 'Multi-format monthly reports (audio, text)']
                 }
               ].map((platform, index) => (
                 <div 
@@ -298,7 +355,7 @@ const HomePage = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* Section 3: Tier 3 - Network Vision */}
+      {/* Section 3: Tier 3 - Ecosystem Vision */}
       <section 
         ref={el => sectionsRef.current[3] = el}
         data-section="3"
@@ -306,61 +363,102 @@ const HomePage = ({ onNavigate }) => {
       >
         <div className="tier-content">
           <div className="tier-header">
-            <div className="tier-badge vision">Vision 2025+</div>
-            <h2>The Future: Connected Ecosystem</h2>
-            <p>Autonomous precious metals network with blockchain-powered services</p>
+            <h2>The Smart Ecosystem</h2>
+            <p>Interconnected partners | Automated compliance | Shared intelligence | Exponential value</p>
+            <div style={{
+              marginTop: '15px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(153, 15, 61, 0.1)',
+              color: '#990F3D',
+              padding: '6px 12px',
+              borderRadius: '20px',
+              fontSize: '0.85rem',
+              fontWeight: '600',
+              border: '1px solid rgba(153, 15, 61, 0.2)'
+            }}>
+              <span style={{color: '#9333ea', fontSize: '0.9rem'}}>●</span>
+              Currently philosophising......
+            </div>
           </div>
 
           <div className="network-visualization">
-            <svg className="network-svg" viewBox="0 0 800 650">
-              {/* Connection Lines - Hub and spoke pattern from center */}
-              <g className="connections">
-                {/* Center to all nodes */}
-                <line className="connection-line" x1="400" y1="260" x2="160" y2="162" />
-                <line className="connection-line" x1="400" y1="260" x2="640" y2="162" />
-                <line className="connection-line" x1="400" y1="260" x2="120" y2="422" />
-                <line className="connection-line" x1="400" y1="260" x2="680" y2="422" />
-                <line className="connection-line" x1="400" y1="260" x2="400" y2="65" />
-                <line className="connection-line" x1="400" y1="260" x2="80" y2="260" />
-                <line className="connection-line" x1="400" y1="260" x2="720" y2="260" />
-                {/* Inter-node connections */}
-                <line className="connection-line" x1="160" y1="162" x2="640" y2="162" />
-                <line className="connection-line" x1="120" y1="422" x2="680" y2="422" />
-                <line className="connection-line" x1="80" y1="260" x2="720" y2="260" />
-              </g>
-            </svg>
-
-            {/* Network Nodes */}
-            <div className="network-nodes">
-              {[
-                { id: 'center', title: 'Bullion Network Core', x: '50%', y: '40%', size: 'large' },
-                { id: 'agents', title: 'Agent-to-Agent Communication', x: '20%', y: '25%' },
-                { id: 'compliance', title: 'Automated Compliance Reporting', x: '80%', y: '25%' },
-                { id: 'intelligence', title: 'Zero-Knowledge Market Intelligence', x: '15%', y: '65%' },
-                { id: 'payments', title: 'Programmable Money and Payments', x: '85%', y: '65%' },
-                { id: 'insurance', title: 'On Chain Insurance', x: '50%', y: '10%' },
-                { id: 'legals', title: 'Smart Contract Legals', x: '10%', y: '40%' },
-                { id: 'tokenized', title: 'Prospect Tokenization & Trading', x: '90%', y: '40%' }
-              ].map((node) => (
-                <div
-                  key={node.id}
-                  className={`network-node ${node.size || 'medium'}`}
-                  style={{ left: node.x, top: node.y }}
-                >
-                  <div className="node-pulse" />
+              <svg className="network-svg" viewBox="0 0 800 650">
+                <g className="connections">
+                  {/* Full mesh network connections between nodes */}
+                  {/* Core to all nodes */}
+                  <path className="flow-path" d="M400,325 Q350,280 200,250" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.4" />
+                  <path className="flow-path" d="M400,325 Q450,280 600,250" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.4" />
+                  <path className="flow-path" d="M400,325 Q300,400 150,450" fill="none" stroke="#889CE7" strokeWidth="2" opacity="0.4" />
+                  <path className="flow-path" d="M400,325 Q500,400 650,450" fill="none" stroke="#889CE7" strokeWidth="2" opacity="0.4" />
+                  <path className="flow-path" d="M400,325 Q400,200 400,150" fill="none" stroke="#54463B" strokeWidth="2" opacity="0.4" />
+                  <path className="flow-path" d="M400,325 Q400,450 400,500" fill="none" stroke="#54463B" strokeWidth="2" opacity="0.4" />
+                  <path className="flow-path" d="M400,325 Q250,325 100,325" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.4" />
+                  <path className="flow-path" d="M400,325 Q550,325 700,325" fill="none" stroke="#990F3D" strokeWidth="2" opacity="0.4" />
+                  
+                  {/* Peer-to-peer connections creating mesh topology */}
+                  <path className="flow-path" d="M200,250 Q400,200 600,250" fill="none" stroke="#889CE7" strokeWidth="1.5" opacity="0.3" />
+                  <path className="flow-path" d="M150,450 Q400,400 650,450" fill="none" stroke="#889CE7" strokeWidth="1.5" opacity="0.3" />
+                  <path className="flow-path" d="M100,325 Q200,280 400,150" fill="none" stroke="#54463B" strokeWidth="1.5" opacity="0.3" />
+                  <path className="flow-path" d="M700,325 Q600,280 400,150" fill="none" stroke="#54463B" strokeWidth="1.5" opacity="0.3" />
+                  <path className="flow-path" d="M400,500 Q300,475 200,250" fill="none" stroke="#990F3D" strokeWidth="1" opacity="0.25" />
+                  <path className="flow-path" d="M400,500 Q500,475 600,250" fill="none" stroke="#990F3D" strokeWidth="1" opacity="0.25" />
+                  <path className="flow-path" d="M150,450 Q175,350 200,250" fill="none" stroke="#889CE7" strokeWidth="1" opacity="0.25" />
+                  <path className="flow-path" d="M650,450 Q625,350 600,250" fill="none" stroke="#889CE7" strokeWidth="1" opacity="0.25" />
+                  <path className="flow-path" d="M100,325 Q275,400 400,500" fill="none" stroke="#54463B" strokeWidth="1" opacity="0.25" />
+                  <path className="flow-path" d="M700,325 Q525,400 400,500" fill="none" stroke="#54463B" strokeWidth="1" opacity="0.25" />
+                </g>
+              </svg>
+              <div className="network-nodes mesh-layout">
+                {/* Central node */}
+                <div className="network-node-wrapper" style={{position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)'}}>
+                  <div className="node-pulse" style={{width: '120px', height: '120px'}} />
                   <div className="node-content">
-                    <div className="node-title">{node.title}</div>
+                    <div className="node-title">Bullion Ecosystem Core (central data hub)</div>
                   </div>
                 </div>
-              ))}
+                
+                {/* Surrounding nodes */}
+                {[
+                  // Top - matches path endpoint (400,150)
+                  { title: 'Agent-to-Agent Communication', x: '50%', y: '18%' },
+                  // Left positions - matches path endpoints (200,250) and (100,325) and (150,450)
+                  { title: 'Automated Compliance Reporting', x: '22%', y: '35%' },
+                  { title: 'Programmable Money and Payments', x: '12.5%', y: '50%' },
+                  { title: 'On-Chain Insurance', x: '18.75%', y: '69%' },
+                  // Right positions - matches path endpoints (600,250) and (700,325) and (650,450)
+                  { title: 'Zero-Knowledge Market Intelligence', x: '78%', y: '35%' },
+                  { title: 'Smart Contract Legals', x: '87.5%', y: '50%' },
+                  { title: 'Anti-fraud Detection', x: '81.25%', y: '69%' },
+                  // Bottom - matches path endpoint (400,500)
+                  { title: 'Prospect Tokenization & Trading', x: '50%', y: '82%' }
+                ].map((node, index) => (
+                  <div key={index} className="network-node-wrapper" style={{
+                    position: 'absolute',
+                    left: node.x, 
+                    top: node.y,
+                    transform: 'translate(-50%, -50%)'
+                  }}>
+                    <div className="node-pulse" style={{width: '100px', height: '100px'}} />
+                    <div className="node-content">
+                      <div className="node-title">{node.title}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-
-          </div>
 
         </div>
       </section>
 
-      <style jsx>{`
+      <style jsx global>{`
+        html, body {
+          background: #F8ECE4 !important;
+          margin: 0;
+          padding: 0;
+        }
+        
         .homepage-container {
           position: relative;
           width: 100%;
@@ -368,18 +466,73 @@ const HomePage = ({ onNavigate }) => {
           overflow-x: hidden;
           background: #F8ECE4;
           scroll-behavior: smooth;
+          margin: 0;
+          padding: 0;
+          box-sizing: border-box;
         }
 
-        .homepage-container::before {
-          content: '';
+
+        /* Header Styles */
+        .main-header {
           position: fixed;
           top: 0;
           left: 0;
-          width: 100%;
+          right: 0;
+          background: white;
+          box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+          z-index: 1100;
+          height: 70px;
+        }
+
+        .header-content {
+          max-width: 1200px;
+          margin: 0 auto;
+          padding: 0 60px;
           height: 100%;
-          background: linear-gradient(90deg, #54463B 0%, rgba(84, 70, 59, 0.95) 1%, rgba(84, 70, 59, 0.9) 2%, rgba(84, 70, 59, 0.8) 4%, rgba(84, 70, 59, 0.6) 7%, rgba(84, 70, 59, 0.4) 10%, rgba(84, 70, 59, 0.2) 13%, transparent 16%);
-          pointer-events: none;
-          z-index: 1;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+        }
+
+        .header-logo h1 {
+          color: #990F3D;
+          font-size: 1.8rem;
+          font-weight: 700;
+          margin: 0;
+        }
+
+        .header-buttons {
+          display: flex;
+          align-items: center;
+          gap: 20px;
+        }
+
+        .header-btn {
+          background: transparent;
+          border: 2px solid #990F3D;
+          color: #990F3D;
+          padding: 10px 20px;
+          border-radius: 8px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.3s ease;
+          font-size: 0.9rem;
+        }
+
+        .header-btn:hover {
+          background: #990F3D;
+          color: white;
+          transform: translateY(-2px);
+        }
+
+        .header-btn.primary {
+          background: #990F3D;
+          color: white;
+        }
+
+        .header-btn.primary:hover {
+          background: #7a0c31;
+          transform: translateY(-2px);
         }
 
 
@@ -451,6 +604,13 @@ const HomePage = ({ onNavigate }) => {
           transition: all 0.3s ease;
           font-weight: 500;
           cursor: pointer;
+          background: #54463B;
+          padding: 8px 16px;
+          border-radius: 20px;
+          margin: 4px 0;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+          display: block;
+          text-align: center;
           padding: 8px 12px;
           position: relative;
           min-width: 80px;
@@ -459,11 +619,14 @@ const HomePage = ({ onNavigate }) => {
         .timeline-labels span.active {
           color: white;
           font-weight: 600;
+          background: #990F3D;
+          transform: scale(1.05);
         }
 
         .timeline-labels span:hover {
           color: white;
-          transform: translateX(5px);
+          transform: translateX(5px) scale(1.02);
+          background: #990F3D;
         }
 
         /* Particle Background */
@@ -497,9 +660,9 @@ const HomePage = ({ onNavigate }) => {
           display: flex;
           align-items: center;
           justify-content: center;
-          padding: 80px 40px;
+          padding: 150px 40px 80px 40px;
           position: relative;
-          z-index: 10;
+          z-index: 600;
           opacity: 0;
           transform: translateY(50px);
           transition: all 0.8s ease;
@@ -514,14 +677,24 @@ const HomePage = ({ onNavigate }) => {
           max-width: 1200px;
           width: 100%;
           text-align: center;
-          margin-left: 120px;
-          margin-right: 60px;
+          margin: 0 auto 80px auto;
+          padding: 0 60px;
         }
 
         /* Hero Section */
         .hero-section {
           opacity: 1;
           transform: translateY(0);
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          align-items: center;
+          position: relative;
+        }
+
+        .hero-content {
+          text-align: center;
+          margin-bottom: 80px;
         }
 
         .hero-section.loaded .company-logo {
@@ -543,9 +716,10 @@ const HomePage = ({ onNavigate }) => {
 
         .tagline {
           font-size: 1.4rem;
-          color: #000000;
-          font-weight: 300;
+          color: #990F3D;
+          font-weight: 600;
           margin-bottom: 40px;
+          letter-spacing: 2px;
         }
 
         .hero-description p {
@@ -593,16 +767,16 @@ const HomePage = ({ onNavigate }) => {
         .hero-section { 
           background: transparent;
         }
-        .tier-1 { 
+        .tier-1, .tier-2, .tier-3 { 
           background: transparent;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          align-items: center;
+          position: relative;
+          min-height: 100vh;
         }
-        .tier-2 { 
-          background: transparent;
-        }
-        .tier-3 { 
-          background: transparent;
-        }
-
+        
         .tier-header {
           margin-bottom: 60px;
         }
@@ -651,9 +825,12 @@ const HomePage = ({ onNavigate }) => {
         /* Service Cards */
         .services-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+          grid-template-columns: repeat(2, 1fr);
           gap: 30px;
           margin-bottom: 50px;
+          max-width: 800px;
+          margin-left: auto;
+          margin-right: auto;
         }
 
         .service-card {
@@ -663,12 +840,14 @@ const HomePage = ({ onNavigate }) => {
           border-radius: 20px;
           padding: 30px;
           transition: all 0.5s ease;
+          transform: translateY(-10px);
+          box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
         }
 
         .service-card:hover {
-          transform: translateY(-10px);
+          transform: translateY(-15px);
           background: rgba(255, 255, 255, 0.15);
-          box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+          box-shadow: 0 25px 50px rgba(0, 0, 0, 0.4);
         }
 
         .service-icon {
@@ -698,10 +877,8 @@ const HomePage = ({ onNavigate }) => {
 
         /* Section Navigation Arrows */
         .section-nav-arrow {
-          position: absolute;
-          bottom: 30px;
-          left: 50%;
-          transform: translateX(-50%);
+          position: relative;
+          margin: 40px auto 0 auto;
           cursor: pointer;
           transition: all 0.3s ease;
           animation: bounce 2s infinite;
@@ -709,11 +886,14 @@ const HomePage = ({ onNavigate }) => {
           display: flex;
           flex-direction: column;
           align-items: center;
+          justify-content: center;
           gap: 8px;
+          width: fit-content;
+          text-align: center;
         }
 
         .section-nav-arrow:hover {
-          transform: translateX(-50%) translateY(-5px);
+          transform: translateY(-5px);
         }
 
         .nav-arrow-icon {
@@ -753,6 +933,34 @@ const HomePage = ({ onNavigate }) => {
         .service-card p {
           color: #000000;
           line-height: 1.6;
+        }
+
+        .service-subtitle {
+          margin-bottom: 20px;
+          font-style: italic;
+          opacity: 0.8;
+        }
+
+        .service-features {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin-top: 15px;
+        }
+
+        .feature-tag {
+          background: rgba(255, 255, 255, 0.2);
+          padding: 4px 10px;
+          border-radius: 12px;
+          font-size: 0.8rem;
+          color: #000000;
+          border: 1px solid rgba(255, 255, 255, 0.3);
+          transition: all 0.3s ease;
+        }
+
+        .feature-tag:hover {
+          background: rgba(255, 255, 255, 0.3);
+          transform: translateY(-1px);
         }
 
         /* Platform Showcase */
@@ -828,6 +1036,9 @@ const HomePage = ({ onNavigate }) => {
           position: relative;
           height: 650px;
           margin-bottom: 30px;
+          background: transparent;
+          box-shadow: none;
+          border: none;
         }
 
         .network-svg {
@@ -867,28 +1078,35 @@ const HomePage = ({ onNavigate }) => {
           transform: translate(-50%, -50%);
           opacity: 0.6;
           transition: all 0.6s ease;
+          background-color: transparent !important;
+          box-shadow: none !important;
+          border: none !important;
+          outline: none !important;
         }
 
         .network-node.active {
           opacity: 1;
-          animation: nodeGlow 2s infinite alternate;
         }
 
         .network-node.large .node-pulse {
-          width: 80px;
-          height: 80px;
+          width: 120px;
+          height: 120px;
+          background-color: transparent;
         }
 
         .network-node.medium .node-pulse {
-          width: 60px;
-          height: 60px;
+          width: 100px;
+          height: 100px;
+          background-color: transparent;
         }
 
-        .node-pulse {
-          background: radial-gradient(circle, rgba(153, 15, 61, 0.9) 0%, rgba(153, 15, 61, 0.2) 70%);
+                  .node-pulse {
+          background: radial-gradient(circle, rgba(153, 15, 61, 0.9) 0%, rgba(153, 15, 61, 0.2) 60%, transparent 80%);
           border-radius: 50%;
           position: relative;
           border: 3px solid #990F3D;
+          box-shadow: none;
+          -webkit-box-shadow: none;
         }
 
         .network-node.active .node-pulse::before {
@@ -918,14 +1136,92 @@ const HomePage = ({ onNavigate }) => {
           top: 50%;
           left: 50%;
           transform: translate(-50%, -50%);
-          white-space: nowrap;
+          white-space: normal;
+          text-align: center;
+          max-width: 90px;
+          line-height: 1.2;
+          background-color: transparent;
         }
 
         .node-title {
-          font-size: 0.9rem;
+          font-size: 0.8rem;
           font-weight: 700;
           color: white;
           text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+          word-wrap: break-word;
+          hyphens: auto;
+        }
+
+        /* ==================== MESH NETWORK TOPOLOGY ==================== */
+        .flow-path {
+          stroke: #990F3D;
+          stroke-width: 2;
+          opacity: 0.4;
+          stroke-linecap: round;
+          animation: meshFlow 4s infinite;
+        }
+
+        @keyframes meshFlow {
+          0%, 100% { 
+            stroke-dasharray: 15, 8;
+            stroke-dashoffset: 0;
+            opacity: 0.3;
+          }
+          25% { 
+            stroke-dasharray: 15, 8;
+            stroke-dashoffset: 23;
+            opacity: 0.6;
+          }
+          50% { 
+            stroke-dasharray: 15, 8;
+            stroke-dashoffset: 46;
+            opacity: 0.4;
+          }
+          75% { 
+            stroke-dasharray: 15, 8;
+            stroke-dashoffset: 23;
+            opacity: 0.7;
+          }
+        }
+
+        .mesh-layout .network-node {
+          opacity: 0.8;
+          transition: all 0.3s ease;
+        }
+
+        .mesh-layout .network-node:hover {
+          opacity: 1;
+          transform: translate(-50%, -50%) scale(1.1);
+          z-index: 10;
+        }
+
+        .mesh-layout .network-node.large {
+          z-index: 5;
+          opacity: 1;
+        }
+
+        /* Enhanced mesh network connections */
+        .mesh-layout .flow-path:nth-child(odd) {
+          animation-delay: -1s;
+        }
+
+        .mesh-layout .flow-path:nth-child(even) {
+          animation-delay: -2s;
+        }
+
+        /* Enhanced Node Interactions */
+        .network-node {
+          cursor: pointer;
+        }
+
+        .network-node:hover .node-pulse {
+          background: radial-gradient(circle, rgba(153, 15, 61, 1) 0%, rgba(153, 15, 61, 0.3) 70%);
+          box-shadow: 0 0 20px rgba(153, 15, 61, 0.6);
+        }
+
+        .network-node:hover .node-title {
+          color: #F8ECE4;
+          text-shadow: 2px 2px 6px rgba(0, 0, 0, 1);
         }
 
         .network-features {
@@ -1038,8 +1334,7 @@ const HomePage = ({ onNavigate }) => {
           }
 
           .tier-content {
-            margin-left: 60px;
-            margin-right: 20px;
+            padding: 0 20px;
           }
 
           .company-logo h1 {

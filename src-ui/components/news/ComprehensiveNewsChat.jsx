@@ -85,18 +85,45 @@ Please try again with a different query or check if the service is available.`,
   };
 
   const formatComprehensiveReport = (result) => {
-    if (!result.report_content) return result.toString();
+    console.log('Formatting comprehensive report:', result);
+    
+    // Handle nested result structure from API
+    const report = result.report || result.report_content || result;
+    
+    if (!report || (typeof report === 'object' && !report.content && !report.sections)) {
+      console.warn('No report content found, result structure:', result);
+      return `❌ **Error: No report content available**\n\nReceived data structure: ${JSON.stringify(result, null, 2)}`;
+    }
 
     let formatted = `📊 **Comprehensive Market Analysis Report**\n\n`;
     formatted += `**Query:** ${result.query || 'Market Analysis'}\n`;
     formatted += `**Analysis Period:** Last ${daysBack} days\n\n`;
     formatted += `---\n\n`;
-    formatted += result.report_content;
+    
+    // Handle different report content formats
+    if (typeof report === 'string') {
+      formatted += report;
+    } else if (report.content) {
+      formatted += report.content;
+    } else if (report.sections) {
+      // Handle sectioned report format
+      report.sections.forEach(section => {
+        if (section.title) formatted += `## ${section.title}\n\n`;
+        if (section.content) formatted += `${section.content}\n\n`;
+      });
+    } else {
+      formatted += JSON.stringify(report, null, 2);
+    }
 
-    if (result.source_articles && result.source_articles.length > 0) {
+    // Add sources if available
+    const sources = result.source_articles || result.sources || [];
+    if (sources && sources.length > 0) {
       formatted += `\n\n📚 **Sources Referenced:**\n`;
-      result.source_articles.slice(0, 5).forEach((article, index) => {
-        formatted += `${index + 1}. [${article.title}](${article.url}) - ${article.source}\n`;
+      sources.slice(0, 5).forEach((article, index) => {
+        const title = article.title || article.headline || 'Untitled';
+        const url = article.url || article.link || '#';
+        const source = article.source || article.domain || 'Unknown Source';
+        formatted += `${index + 1}. [${title}](${url}) - ${source}\n`;
       });
     }
 

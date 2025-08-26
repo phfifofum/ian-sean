@@ -272,7 +272,7 @@ const AgentWindow = () => {
         console.log('🟢 KYC RESPONSE RECEIVED:', response.data);
       } else {
         // Handle regular news agents
-        response = await axios.post('/api/agents/run', null, {
+        response = await axios.post('/api/agents/news', null, {
           params: { 
             query: query.trim(),
             agent_type: agentType,
