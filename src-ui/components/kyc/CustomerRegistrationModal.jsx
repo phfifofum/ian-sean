@@ -3,33 +3,55 @@ import axios from 'axios';
 
 const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
   const [formData, setFormData] = useState({
+    // Basic Information - matching CustomerData schema
+    customer_type: 'individual',
     first_name: '',
-    last_name: '',
     middle_name: '',
+    last_name: '',
+    date_of_birth: '',
+    gender: 'prefer_not_to_say',
+    nationality: '',
+    place_of_birth: '',
+    
+    // Contact Information - matching CustomerData schema
     email: '',
     phone: '',
-    date_of_birth: '',
+    phone_secondary: '',
     address_line1: '',
     address_line2: '',
     city: '',
     postal_code: '',
     country: '',
-    nationality: '',
-    trading_experience: 'novice',
-    expected_monthly_volume: '',
-    preferred_metals: [],
-    investment_objectives: '',
+    
+    // Employment & Financial Information - matching CustomerData schema
     occupation: '',
     employer_name: '',
     employment_status: 'employed',
     annual_income_range: '',
+    net_worth_range: '',
     source_of_wealth: '',
-    is_pep: false
+    source_of_funds: '',
+    
+    // Trading Profile - matching CustomerData schema
+    trading_experience: 'novice',
+    investment_objectives: '',
+    preferred_metals: [],
+    storage_preferences: 'allocated',
+    risk_tolerance: 'medium',
+    expected_trading_frequency: 'monthly',
+    expected_monthly_volume: '',
+    
+    // PEP Status - matching CustomerData schema
+    is_pep: false,
+    pep_category: '',
+    pep_position: '',
+    pep_country: ''
   });
 
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [step, setStep] = useState(1);
+  const [generatingData, setGeneratingData] = useState(false);
 
   const tradingExperienceOptions = [
     { value: 'novice', label: 'Novice (0-1 years)' },
@@ -108,34 +130,91 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
   };
 
   const handleNext = () => {
+    console.log(`🔄 CustomerModal: handleNext called - Current step: ${step}`);
     if (validateStep(step)) {
+      console.log(`✅ CustomerModal: Step ${step} validated, moving to step ${step + 1}`);
       setStep(step + 1);
+    } else {
+      console.log(`❌ CustomerModal: Step ${step} validation failed`);
     }
   };
 
   const handlePrevious = () => {
+    console.log(`⬅️ CustomerModal: handlePrevious called - Moving from step ${step} to ${step - 1}`);
     setStep(step - 1);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    console.log('🚀 CustomerModal: handleSubmit called - Form submission initiated');
+    console.log(`📊 CustomerModal: Current step: ${step}, Form data:`, formData);
     
     if (!validateStep(step)) {
+      console.log('❌ CustomerModal: Final step validation failed, aborting submission');
       return;
     }
     
+    console.log('✅ CustomerModal: Final validation passed, proceeding with customer creation');
     setLoading(true);
     
     try {
-      // Prepare data for API
+      // Send ALL available form data - complete database compatibility
       const apiData = {
-        ...formData,
-        expected_monthly_volume: formData.expected_monthly_volume ? parseFloat(formData.expected_monthly_volume) : null
+        // Basic Information - send everything we have
+        customer_type: formData.customer_type || "individual",
+        first_name: formData.first_name,
+        middle_name: formData.middle_name || "",
+        last_name: formData.last_name,
+        date_of_birth: formData.date_of_birth,
+        gender: formData.gender,
+        nationality: formData.nationality || formData.country,
+        place_of_birth: formData.place_of_birth || "",
+        
+        // Contact Information - send everything we have
+        email: formData.email,
+        phone: formData.phone,
+        phone_secondary: formData.phone_secondary || "",
+        address_line1: formData.address_line1,
+        address_line2: formData.address_line2 || "",
+        city: formData.city,
+        postal_code: formData.postal_code,
+        country: formData.country,
+        
+        // Employment & Financial - send everything we have
+        occupation: formData.occupation,
+        employer_name: formData.employer_name || "",
+        employment_status: formData.employment_status || "employed",
+        annual_income_range: formData.annual_income_range || "",
+        net_worth_range: formData.net_worth_range || "",
+        source_of_wealth: formData.source_of_wealth || "",
+        source_of_funds: formData.source_of_funds || "",
+        
+        // Trading Profile - send everything we have
+        trading_experience: formData.trading_experience,
+        investment_objectives: formData.investment_objectives || "",
+        preferred_metals: formData.preferred_metals || [],
+        storage_preferences: formData.storage_preferences || "allocated",
+        risk_tolerance: formData.risk_tolerance || "medium",
+        expected_trading_frequency: formData.expected_trading_frequency || "monthly",
+        expected_monthly_volume: formData.expected_monthly_volume ? parseFloat(formData.expected_monthly_volume) : null,
+        
+        // PEP Status - send everything we have
+        is_pep: formData.is_pep || false,
+        pep_category: formData.pep_category || "",
+        pep_position: formData.pep_position || "",
+        pep_country: formData.pep_country || ""
       };
       
-      const response = await axios.post('/api/customers/create', apiData);
+      console.log('📤 CustomerModal: Preparing API call with data:', JSON.stringify(apiData, null, 2));
+      console.log('🌐 CustomerModal: Making POST request to http://localhost:8000/api/customers/create');
+      
+      const response = await axios.post('http://localhost:8000/api/customers/create', apiData);
+      
+      console.log('📥 CustomerModal: API Response received:', response.status, response.statusText);
+      console.log('📊 CustomerModal: Response data:', JSON.stringify(response.data, null, 2));
       
       if (response.data.success) {
+        console.log('✅ CustomerModal: Customer creation successful!');
         // Notify parent component that customer was created
         onCustomerCreated({
           customer_id: response.data.customer_id,
@@ -152,27 +231,146 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
           postal_code: '', country: '', nationality: '', trading_experience: 'novice',
           expected_monthly_volume: '', preferred_metals: [], investment_objectives: '',
           occupation: '', employer_name: '', employment_status: 'employed',
-          annual_income_range: '', source_of_wealth: '', is_pep: false
+          annual_income: '', source_of_wealth: '', is_pep: false
         });
         setStep(1);
         setErrors({});
         onClose();
       }
     } catch (error) {
-      console.error('Customer creation failed:', error);
+      console.error('💥 CustomerModal: Customer creation failed:', error);
+      console.error('💥 CustomerModal: Error response:', error.response?.data);
+      console.error('💥 CustomerModal: Error status:', error.response?.status);
+      console.error('💥 CustomerModal: Error headers:', error.response?.headers);
+      
+      let errorMessage = 'Failed to create customer. Please try again.';
+      
+      if (error.response?.data?.detail) {
+        console.log('🔍 CustomerModal: Processing backend validation errors');
+        // Handle validation errors from backend
+        if (Array.isArray(error.response.data.detail)) {
+          errorMessage = error.response.data.detail.map(err => err.msg || err).join(', ');
+          console.log('📋 CustomerModal: Multiple validation errors:', error.response.data.detail);
+        } else {
+          errorMessage = error.response.data.detail;
+          console.log('📋 CustomerModal: Single validation error:', error.response.data.detail);
+        }
+      }
+      
+      console.log('⚠️ CustomerModal: Setting error message:', errorMessage);
       setErrors({
-        submit: error.response?.data?.detail || 'Failed to create customer. Please try again.'
+        submit: errorMessage
       });
     } finally {
+      console.log('🔄 CustomerModal: Setting loading to false');
       setLoading(false);
     }
   };
 
   const handleClose = () => {
-    if (!loading) {
+    if (!loading && !generatingData) {
       onClose();
       setErrors({});
       setStep(1);
+    }
+  };
+
+  const handleGenerateTestData = async () => {
+    console.log('🎲 CustomerModal: Starting test data generation...');
+    setGeneratingData(true);
+    setErrors({});
+    
+    try {
+      const requestData = {
+        customer_type: 'individual',
+        risk_profile: 'medium',
+        country: 'GB',
+        existing_emails: []
+      };
+      
+      console.log('📤 CustomerModal: Sending generate data request:', JSON.stringify(requestData, null, 2));
+      console.log('🌐 CustomerModal: Making POST request to http://localhost:8000/api/dev/kyc/generate-customer');
+      
+      const response = await axios.post('http://localhost:8000/api/dev/kyc/generate-customer', requestData);
+      
+      console.log('📥 CustomerModal: Generate Data API Response received:', response.status, response.statusText);
+      console.log('📊 CustomerModal: Full response object:', JSON.stringify(response.data, null, 2));
+      
+      if (response.data.success && response.data.customer_data) {
+        const customerData = response.data.customer_data;
+        console.log('✅ CustomerModal: Received customer data successfully');
+        console.log('🔍 CustomerModal: Customer data keys:', Object.keys(customerData));
+        console.log('👤 CustomerModal: Customer data details:', JSON.stringify(customerData, null, 2));
+        
+        // Map ALL generated data to form structure - COMPLETE MAPPING
+        const newFormData = {
+          // Basic Information - COMPLETE MAPPING
+          customer_type: customerData.customer_type || 'individual',
+          first_name: customerData.first_name || '',
+          middle_name: customerData.middle_name || '',
+          last_name: customerData.last_name || '',
+          date_of_birth: customerData.date_of_birth || '',
+          gender: customerData.gender || 'prefer_not_to_say',
+          nationality: customerData.nationality || '',
+          place_of_birth: customerData.place_of_birth || '',
+          
+          // Contact Information - COMPLETE MAPPING
+          email: customerData.email || '',
+          phone: customerData.phone || '',
+          phone_secondary: customerData.phone_secondary || '',
+          address_line1: customerData.address_line1 || '',
+          address_line2: customerData.address_line2 || '',
+          city: customerData.city || '',
+          postal_code: customerData.postal_code || '',
+          country: customerData.country || 'GBR',
+          
+          // Employment & Financial Information - COMPLETE MAPPING
+          occupation: customerData.occupation || '',
+          employer_name: customerData.employer_name || '',
+          employment_status: customerData.employment_status || 'employed',
+          annual_income_range: customerData.annual_income_range || '',
+          net_worth_range: customerData.net_worth_range || '',
+          source_of_wealth: customerData.source_of_wealth || '',
+          source_of_funds: customerData.source_of_funds || '',
+          
+          // Trading Profile - COMPLETE MAPPING
+          trading_experience: customerData.trading_experience || 'novice',
+          investment_objectives: customerData.investment_objectives || '',
+          preferred_metals: customerData.preferred_metals || [],
+          storage_preferences: customerData.storage_preferences || 'allocated',
+          risk_tolerance: customerData.risk_tolerance || 'medium',
+          expected_trading_frequency: customerData.expected_trading_frequency || 'monthly',
+          expected_monthly_volume: customerData.expected_monthly_volume || '',
+          
+          // PEP Status - COMPLETE MAPPING
+          is_pep: customerData.is_pep || false,
+          pep_category: customerData.pep_category || '',
+          pep_position: customerData.pep_position || '',
+          pep_country: customerData.pep_country || ''
+        };
+        
+        console.log('🔄 CustomerModal: Setting form data with mapped values:', JSON.stringify(newFormData, null, 2));
+        setFormData(newFormData);
+        
+        console.log('✅ CustomerModal: Form data updated successfully');
+        console.log('🔍 CustomerModal: Checking key fields:');
+        console.log('  - employer_name:', newFormData.employer_name);
+        console.log('  - annual_income_range:', newFormData.annual_income_range);
+        console.log('  - source_of_wealth:', newFormData.source_of_wealth);
+        console.log('  - expected_monthly_volume:', newFormData.expected_monthly_volume);
+      } else {
+        console.error('❌ CustomerModal: Generate data response invalid:', response.data);
+      }
+    } catch (error) {
+      console.error('💥 CustomerModal: Failed to generate test data:', error);
+      console.error('💥 CustomerModal: Error response:', error.response?.data);
+      console.error('💥 CustomerModal: Error status:', error.response?.status);
+      setErrors({
+        generate: 'Failed to generate test data. Please try again.'
+      });
+    } finally {
+      console.log('🔄 CustomerModal: Setting generatingData to false');
+      setGeneratingData(false);
     }
   };
 
@@ -183,7 +381,24 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
       <div className="modal-content">
         <div className="modal-header">
           <h2>📝 New Customer Registration</h2>
-          <button className="close-btn" onClick={handleClose} disabled={loading}>✕</button>
+          <div className="header-buttons">
+            <button 
+              type="button"
+              className="generate-data-btn" 
+              onClick={handleGenerateTestData}
+              disabled={loading || generatingData}
+            >
+              {generatingData ? (
+                <>
+                  <span className="spinner"></span>
+                  Generating...
+                </>
+              ) : (
+                '🎲 Generate Test Data'
+              )}
+            </button>
+            <button type="button" className="close-btn" onClick={handleClose} disabled={loading || generatingData}>✕</button>
+          </div>
         </div>
         
         <div className="progress-bar">
@@ -569,7 +784,12 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={handlePrevious}
+                onClick={(e) => {
+                  e.preventDefault(); // Prevent any form submission
+                  e.stopPropagation(); // Stop event bubbling
+                  console.log(`🔘 CustomerModal: Previous button clicked on step ${step}`);
+                  handlePrevious();
+                }}
                 disabled={loading}
               >
                 Previous
@@ -580,7 +800,12 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
               <button
                 type="button"
                 className="btn-primary"
-                onClick={handleNext}
+                onClick={(e) => {
+                  e.preventDefault(); // Prevent any form submission
+                  e.stopPropagation(); // Stop event bubbling
+                  console.log(`🔘 CustomerModal: Next button clicked on step ${step}`);
+                  handleNext();
+                }}
                 disabled={loading}
               >
                 Next
@@ -590,6 +815,9 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                 type="submit"
                 className="btn-primary"
                 disabled={loading}
+                onClick={() => {
+                  console.log('🔘 CustomerModal: CREATE CUSTOMER button clicked - this should trigger form submission');
+                }}
               >
                 {loading ? (
                   <>
@@ -638,6 +866,38 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
           border-bottom: 2px solid #e9ecef;
           background: #f8f9fa;
           border-radius: 12px 12px 0 0;
+        }
+
+        .header-buttons {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+        }
+
+        .generate-data-btn {
+          background: #990F3D;
+          color: white;
+          border: none;
+          padding: 8px 16px;
+          border-radius: 6px;
+          cursor: pointer;
+          font-size: 14px;
+          font-weight: 600;
+          transition: all 0.3s ease;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .generate-data-btn:hover:not(:disabled) {
+          background: #7a0c31;
+          transform: translateY(-1px);
+        }
+
+        .generate-data-btn:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+          transform: none;
         }
 
         .modal-header h2 {

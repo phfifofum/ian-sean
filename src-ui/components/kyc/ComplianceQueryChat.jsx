@@ -1,20 +1,23 @@
 import React, { useState, useEffect } from 'react';
 import MessageBubble from '../shared/MessageBubble';
 import InputField from '../shared/InputField';
+import CustomerRegistrationModal from './CustomerRegistrationModal';
 
 const ComplianceQueryChat = () => {
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [showCustomerModal, setShowCustomerModal] = useState(false);
 
   useEffect(() => {
     // Welcome message
     setMessages([{
       id: 1,
       type: 'assistant',
-      content: `Hello! I'm your KYC Compliance Assistant. ⚖️
+      content: `Hello! I'm your KYC & Compliance Assistant. ⚖️
 
-I can help answer your compliance questions and provide regulatory guidance on:
+I can help with both **compliance questions** and **customer onboarding**:
 
+**📋 Compliance Guidance:**
 • **Customer Due Diligence (CDD)** procedures
 • **Enhanced Due Diligence (EDD)** requirements  
 • **AML/CTF** regulations and compliance
@@ -24,9 +27,13 @@ I can help answer your compliance questions and provide regulatory guidance on:
 • **Record keeping** obligations
 • **Policy interpretation** and implementation
 
-I have access to our comprehensive compliance knowledge base with up-to-date regulations, internal policies, and best practices.
+**👤 Customer Onboarding:**
+• Process new customer applications
+• Document collection and verification
+• KYC verification and risk assessment
+• Compliance approval workflows
 
-What compliance question can I help you with today?`,
+Just type your question or provide customer details, and I'll route it appropriately!`,
       timestamp: new Date()
     }]);
   }, []);
@@ -35,9 +42,9 @@ What compliance question can I help you with today?`,
     "customer due diligence requirements",
     "PEP screening procedures", 
     "enhanced due diligence thresholds",
+    "Process customer: John Smith, john@example.com, onboarding",
     "suspicious activity reporting",
-    "record keeping obligations",
-    "sanctions screening process"
+    "What are AML requirements for new customers?"
   ];
 
   const handleSubmit = async (query) => {
@@ -59,7 +66,7 @@ What compliance question can I help you with today?`,
       // Updated API call to use full backend URL
       const apiUrl = 'http://localhost:8000/api/agents/kyc';
       const requestBody = {
-        request_type: 'query',
+        request_type: 'query', // Let backend master supervisor determine routing
         user_query: query,
         customer_data: {}
       };
@@ -81,19 +88,19 @@ What compliance question can I help you with today?`,
       const data = await response.json();
       console.log('📊 KYC: Full response data:', JSON.stringify(data, null, 2));
 
-      if (data.success && data.compliance_response) {
-        console.log('✅ KYC: Success response received, formatting compliance response');
+      if (data.success) {
+        console.log('✅ KYC: Success response received, formatting response');
         const assistantMessage = {
           id: Date.now() + 1,
           type: 'assistant',
-          content: formatComplianceResponse(data),
+          content: formatKYCResponse(data),
           timestamp: new Date()
         };
         console.log('🤖 KYC: Adding assistant message:', assistantMessage);
         setMessages(prev => [...prev, assistantMessage]);
       } else {
         console.error('❌ KYC: Invalid response structure:', data);
-        throw new Error(data.error || 'Failed to get compliance guidance - invalid response structure');
+        throw new Error(data.error || 'Failed to process KYC request - invalid response structure');
       }
     } catch (error) {
       console.error('💥 KYC: Compliance query agent error:', error);
@@ -176,11 +183,55 @@ Please try again with a different question or check if the compliance service is
     return formatted;
   };
 
+  const handleCustomerCreated = (customerData) => {
+    console.log('✅ Customer created successfully:', customerData);
+    
+    // Add success message to chat
+    const successMessage = {
+      id: Date.now(),
+      type: 'assistant',
+      content: `✅ **Customer Created Successfully!**
+
+**Customer Details:**
+• **Name:** ${customerData.name}
+• **Email:** ${customerData.email}
+• **Customer ID:** ${customerData.customer_number || customerData.customer_id}
+• **KYC Workflow:** ${customerData.workflow_triggered ? 'Automatically triggered' : 'Manual trigger required'}
+
+The customer has been added to the database and the KYC onboarding workflow has been initiated. You can now ask questions about this customer or process additional KYC requests.`,
+      timestamp: new Date()
+    };
+
+    setMessages(prev => [...prev, successMessage]);
+  };
+
   return (
     <div className="agent-chat-container">
       <div className="chat-header">
-        <h2>⚖️ KYC Compliance Assistant</h2>
-        <p className="chat-description">Get expert guidance on compliance questions and regulatory requirements</p>
+        <div className="header-with-button">
+          <div>
+            <h2>⚖️ KYC & Compliance</h2>
+          </div>
+          <button 
+            className="add-customer-btn"
+            onClick={() => setShowCustomerModal(true)}
+            style={{
+              backgroundColor: '#990F3D',
+              color: 'white',
+              border: 'none',
+              padding: '12px 20px',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '0.9rem',
+              fontWeight: '600',
+              transition: 'all 0.3s ease'
+            }}
+            onMouseOver={(e) => e.target.style.backgroundColor = '#7a0c31'}
+            onMouseOut={(e) => e.target.style.backgroundColor = '#990F3D'}
+          >
+            + Add New Customer
+          </button>
+        </div>
       </div>
       
       <div className="messages-container">
@@ -205,7 +256,7 @@ Please try again with a different question or check if the compliance service is
           {quickSuggestions.map((suggestion, index) => (
             <button
               key={index}
-              className="suggestion-button"
+              className="suggestion-pill"
               onClick={() => handleSubmit(suggestion)}
               disabled={isLoading}
             >
@@ -215,13 +266,19 @@ Please try again with a different question or check if the compliance service is
         </div>
         
         <InputField 
-          placeholder="Ask me any compliance question (e.g., 'What are the CDD requirements for high-risk customers?')"
+          placeholder="Ask me any compliance question or provide customer details for processing (e.g., 'What are the CDD requirements for high-risk customers?' or 'Process customer John Smith onboarding')"
           onSubmit={handleSubmit}
           loading={isLoading}
-          suggestions={quickSuggestions}
           multiline={true}
         />
       </div>
+      
+      {/* Customer Registration Modal */}
+      <CustomerRegistrationModal
+        isOpen={showCustomerModal}
+        onClose={() => setShowCustomerModal(false)}
+        onCustomerCreated={handleCustomerCreated}
+      />
     </div>
   );
 };

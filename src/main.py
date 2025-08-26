@@ -82,39 +82,6 @@ class KYCRequest(BaseModel):
     user_query: Optional[str] = Field(default=None, description="User query or question")
     customer_data: Optional[Dict[str, Any]] = Field(default=None, description="Customer data for onboarding")
 
-class CustomerRegistrationRequest(BaseModel):
-    # Basic Information
-    first_name: str = Field(description="Customer's first name")
-    last_name: str = Field(description="Customer's last name")
-    date_of_birth: str = Field(description="Date of birth (YYYY-MM-DD)")
-    email: str = Field(description="Email address")
-    phone: str = Field(description="Phone number")
-    
-    # Address Information
-    address_line1: str = Field(description="Full address or address line 1")
-    address_line2: Optional[str] = Field(default="", description="Address line 2 (optional)")
-    city: str = Field(description="City")
-    state_province: Optional[str] = Field(default="", description="State or Province")
-    postal_code: str = Field(description="Postal/ZIP code")
-    country: str = Field(description="Country of residence")
-    
-    # KYC Information
-    nationality: str = Field(description="Nationality")
-    id_number: str = Field(description="Government ID number")
-    id_type: str = Field(description="Type of ID document")
-    
-    # Professional Information
-    occupation: str = Field(description="Current occupation")
-    employer: str = Field(description="Current employer")
-    
-    # Risk Assessment Fields
-    annual_income: Optional[str] = Field(default="", description="Annual income range")
-    source_of_funds: Optional[str] = Field(default="", description="Primary source of funds")
-    politically_exposed: bool = Field(default=False, description="Politically Exposed Person status")
-    
-    # Model configuration
-    class Config:
-        allow_population_by_field_name = True
 
 # REMOVED: TestSearchRequest - no longer needed with unified search endpoint
 
@@ -125,38 +92,51 @@ class GenerateCustomerDataRequest(BaseModel):
     existing_emails: Optional[List[str]] = Field(default=[], description="Emails to avoid duplicating")
 
 class CustomerData(BaseModel):
-    # Basic Info
+    """Complete customer data matching EXACTLY the PostgreSQL database schema"""
+    
+    # Basic Information - EXACT MATCH to database
+    customer_type: str = Field(default="individual", description="Customer type: individual or corporate")
     first_name: str = Field(description="Customer's first name")
-    last_name: str = Field(description="Customer's last name") 
-    email: str = Field(description="Unique email address")
-    phone: str = Field(description="Phone number with country code")
-    date_of_birth: str = Field(description="Date of birth (YYYY-MM-DD format)")
+    middle_name: str = Field(default="", description="Middle name (optional)")
+    last_name: str = Field(description="Customer's last name")
+    date_of_birth: str = Field(description="Date of birth (YYYY-MM-DD)")
+    gender: str = Field(default="prefer_not_to_say", description="Gender: male, female, other, prefer_not_to_say")
+    nationality: str = Field(description="3-letter nationality code (ISO 3166-1 alpha-3)")
+    place_of_birth: str = Field(default="", description="Place of birth")
     
-    # Address
-    address_line1: str = Field(description="Primary address line")
-    address_line2: str = Field(default="", description="Secondary address line")
-    city: str = Field(description="City name")
-    state_province: str = Field(description="State or province")
+    # Contact Information - EXACT MATCH to database
+    email: str = Field(description="Email address")
+    phone: str = Field(description="Primary phone number")
+    phone_secondary: str = Field(default="", description="Secondary phone number")
+    address_line1: str = Field(description="Address line 1")
+    address_line2: str = Field(default="", description="Address line 2")
+    city: str = Field(description="City")
     postal_code: str = Field(description="Postal/ZIP code")
-    country: str = Field(description="3-letter country code (e.g., GBR, USA)")
+    country: str = Field(description="3-letter country code (ISO 3166-1 alpha-3)")
     
-    # Identity
-    nationality: str = Field(description="Nationality")
-    id_type: str = Field(description="Type of government ID")
-    id_number: str = Field(description="Government ID number")
-    
-    # Professional
+    # Employment & Financial Information - EXACT MATCH to database
     occupation: str = Field(description="Current occupation")
-    employer: str = Field(description="Current employer name")
-    annual_income: str = Field(description="Annual income range")
-    source_of_funds: str = Field(description="Primary source of funds")
+    employer_name: str = Field(default="", description="Employer name")
+    employment_status: str = Field(default="employed", description="Employment status: employed, self_employed, unemployed, retired, student, other")
+    annual_income_range: str = Field(description="Annual income range (e.g., £45,000 - £65,000)")
+    net_worth_range: str = Field(default="", description="Net worth range")
+    source_of_wealth: str = Field(description="Source of wealth description")
+    source_of_funds: str = Field(description="Source of funds description")
     
-    # Risk flags that trigger third-party screening
-    politically_exposed: bool = Field(description="PEP status - triggers enhanced screening")
-    high_risk_country: bool = Field(description="From high-risk jurisdiction")
-    pep_status: bool = Field(description="Politically Exposed Person status")
-    sanctions_screening: str = Field(description="Sanctions screening result")
-    customer_number: str = Field(description="Generated unique customer identifier")
+    # Trading Profile - EXACT MATCH to database
+    trading_experience: str = Field(description="Trading experience: novice, intermediate, experienced, professional")
+    investment_objectives: str = Field(description="Investment objectives description")
+    preferred_metals: List[str] = Field(default=[], description="Preferred metals: gold, silver, platinum, palladium")
+    storage_preferences: str = Field(default="allocated", description="Storage preferences: allocated, unallocated, home_delivery, vault_storage")
+    risk_tolerance: str = Field(default="medium", description="Risk tolerance: low, medium, high")
+    expected_trading_frequency: str = Field(default="monthly", description="Expected trading frequency")
+    expected_monthly_volume: float = Field(default=0, description="Expected monthly trading volume in GBP")
+    
+    # PEP (Politically Exposed Person) Status - EXACT MATCH to database
+    is_pep: bool = Field(default=False, description="Is politically exposed person")
+    pep_category: str = Field(default="", description="PEP category if applicable")
+    pep_position: str = Field(default="", description="PEP position if applicable")
+    pep_country: str = Field(default="", description="PEP country if applicable")
 
 # ===========================================================================================
 # UTILITY FUNCTIONS
@@ -552,7 +532,7 @@ async def run_kyc_agent(request: KYCRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/customers/create")
-async def create_customer(request: CustomerRegistrationRequest):
+async def create_customer(request: CustomerData):
     """Create a new customer in the database and trigger KYC workflow"""
     try:
         logger.info(f"👤 Creating customer: {request.first_name} {request.last_name}")
@@ -672,6 +652,10 @@ async def create_customer(request: CustomerRegistrationRequest):
     except Exception as e:
         logger.error(f"❌ Customer creation failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+# ===========================================================================================
+# DEVELOPMENT AND MONITORING ENDPOINTS
+# ===========================================================================================
 
 @app.get("/api/prompt-suggestions")
 async def get_prompt_suggestions(max_suggestions: int = 6):
@@ -1001,7 +985,7 @@ async def dev_generate_customer_data(request: GenerateCustomerDataRequest):
         llm = ChatAnthropic(
             model="claude-sonnet-4-20250514",
             temperature=0.8,  # Higher temperature for varied data generation
-            max_tokens=1500
+            max_tokens=3000  # Increased for comprehensive field population
         )
         
         # Use structured output for reliable JSON parsing
@@ -1009,17 +993,47 @@ async def dev_generate_customer_data(request: GenerateCustomerDataRequest):
         
         existing_emails_text = f"\n\nIMPORTANT: Avoid these existing email addresses: {', '.join(request.existing_emails)}" if request.existing_emails else ""
         
-        # Create customer generation prompt
-        prompt = f"""Generate realistic sample customer data for KYC testing.
+        # Create comprehensive customer generation prompt
+        prompt = f"""Generate a complete, realistic customer profile for KYC/AML testing with ALL required fields populated.
 
 Customer Requirements:
 - Type: {request.customer_type}
 - Risk Profile: {request.risk_profile}
 - Country: {request.country}
 
-Generate a complete customer profile with all required fields. Ensure the data reflects the specified risk profile through occupation, employer, income, and risk flags.{existing_emails_text}
+CRITICAL: You must populate ALL fields in the CustomerData schema. Generate:
 
-Make the customer realistic but clearly fictional for testing purposes."""
+PERSONAL INFORMATION:
+- Complete name (first_name, middle_name, last_name)
+- Date of birth (realistic age 25-65)
+- Gender, nationality (3-letter country code), place_of_birth
+
+CONTACT INFORMATION:
+- Professional email address (avoid {', '.join(request.existing_emails) if request.existing_emails else 'none specified'})
+- Phone numbers (primary and secondary)
+- Complete address (address_line1, address_line2, city, postal_code, country code)
+
+EMPLOYMENT & FINANCIAL:
+- Detailed occupation and employer_name
+- Employment status (employed/self_employed/retired)
+- Annual income range (e.g., "50000-100000", "100000-250000")
+- Net worth range and source descriptions
+- Source of wealth and source of funds (detailed explanations)
+
+TRADING PROFILE:
+- Trading experience level (novice/intermediate/experienced)
+- Investment objectives (detailed paragraph)
+- Preferred metals array (select from Gold, Silver, Platinum, Palladium)
+- Storage preferences and risk tolerance
+- Expected trading frequency and monthly volume (realistic £ amount)
+
+PEP STATUS:
+- Set is_pep appropriately based on risk profile
+- If PEP, include category, position, and country
+
+Make the profile internally consistent and realistic for the {request.risk_profile} risk profile. Higher risk = senior positions, higher income, PEP status. Lower risk = standard employment and income levels.{existing_emails_text}
+
+Create a detailed, believable customer that would pass KYC validation."""
         
         # Generate customer data
         customer_data = await structured_llm.ainvoke([HumanMessage(content=prompt)])

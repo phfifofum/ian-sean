@@ -6,6 +6,7 @@ import LinkedInShortChat from './components/news/LinkedInShortChat';
 import LinkedInLongChat from './components/news/LinkedInLongChat';
 import ComplianceQueryChat from './components/kyc/ComplianceQueryChat';
 import CustomerOnboardingChat from './components/kyc/CustomerOnboardingChat';
+import bullionLogo from './assets/bullionagentslogo.png';
 import './index.css';
 
 const App = () => {
@@ -76,7 +77,8 @@ const App = () => {
       setAgentFilter('news');
       setCurrentTab('agents');
     } else if (destination === 'kyc') {
-      setAgentFilter('kyc'); 
+      // Go directly to compliance chat - skip sub-menu
+      setSelectedAgent('compliance_query');
       setCurrentTab('agents');
     }
   };
@@ -87,35 +89,46 @@ const App = () => {
     }
 
     if (currentTab === 'agents') {
-      if (!selectedAgent) {
-        // Show agent selector with toggle
-        const filteredAgents = agents.filter(agent => 
-          agentFilter === 'news' 
-            ? agent.category === 'News & Content'
-            : agent.category === 'KYC & Compliance'
-        );
-        
-        return (
-          <div className="agent-selector">
-            <h2>Choose an Agent</h2>
-            
-            <div className="agent-toggle">
-              <button 
-                className={`toggle-btn ${agentFilter === 'news' ? 'active' : ''}`}
-                onClick={() => setAgentFilter('news')}
-              >
-                📰 News & Content
-              </button>
-              <button 
-                className={`toggle-btn ${agentFilter === 'kyc' ? 'active' : ''}`}
-                onClick={() => setAgentFilter('kyc')}
-              >
-                ⚖️ KYC & Compliance
-              </button>
-            </div>
-            
+      return (
+        <div className="agent-selector">
+          <h2>Choose an Agent</h2>
+          
+          <div className="agent-toggle">
+            <button 
+              className={`toggle-btn ${agentFilter === 'news' ? 'active' : ''}`}
+              onClick={() => {
+                setAgentFilter('news');
+                setSelectedAgent(null); // Show news agent list
+              }}
+            >
+              📰 News & Content
+            </button>
+            <button 
+              className={`toggle-btn ${agentFilter === 'kyc' ? 'active' : ''}`}
+              onClick={() => {
+                setAgentFilter('kyc');
+                setSelectedAgent('compliance_query'); // Go directly to KYC agent
+              }}
+            >
+              ⚖️ KYC & Compliance
+            </button>
+          </div>
+          
+          {selectedAgent ? (
+            // Show selected agent chat
+            (() => {
+              const agent = agents.find(a => a.id === selectedAgent);
+              const AgentComponent = agent.component;
+              return <AgentComponent />;
+            })()
+          ) : (
+            // Show agent list for news, direct chat for KYC
             <div className="agent-list">
-              {filteredAgents.map(agent => (
+              {agents.filter(agent => 
+                agentFilter === 'news' 
+                  ? agent.category === 'News & Content'
+                  : agent.category === 'KYC & Compliance'
+              ).map(agent => (
                 <div 
                   key={agent.id} 
                   className="agent-option"
@@ -129,54 +142,38 @@ const App = () => {
                 </div>
               ))}
             </div>
-          </div>
-        );
-      } else {
-        // Show selected agent
-        const agent = agents.find(a => a.id === selectedAgent);
-        const AgentComponent = agent.component;
-        
-        return (
-          <div className="agent-chat-view">
-            <div className="agent-header">
-              <button 
-                className="back-btn"
-                onClick={() => setSelectedAgent(null)}
-              >
-                ← Back
-              </button>
-              <h2>{agent.name}</h2>
-            </div>
-            <AgentComponent />
-          </div>
-        );
-      }
+          )}
+        </div>
+      );
     }
   };
 
   return (
     <div className="app">
-      <nav className="top-nav">
-        <div className="nav-brand">
-          <h1>Bullion Agents</h1>
+      {/* Global header across entire app - same as homepage */}
+      <header className="main-header">
+        <div className="header-content">
+          <div className="header-logo">
+            <img src={bullionLogo} alt="Bullion Agents" style={{ height: '50px', width: 'auto' }} />
+          </div>
+          <div className="header-buttons">
+            <button 
+              className={`header-btn ${currentTab === 'home' ? 'active' : ''}`}
+              onClick={() => handleTabChange('home')}
+            >
+              Home
+            </button>
+            <button 
+              className={`header-btn ${currentTab === 'agents' ? 'active' : ''}`}
+              onClick={() => handleTabChange('agents')}
+            >
+              Agents
+            </button>
+          </div>
         </div>
-        <div className="nav-tabs">
-          <button 
-            className={`nav-tab ${currentTab === 'home' ? 'active' : ''}`}
-            onClick={() => handleTabChange('home')}
-          >
-            Home
-          </button>
-          <button 
-            className={`nav-tab ${currentTab === 'agents' ? 'active' : ''}`}
-            onClick={() => handleTabChange('agents')}
-          >
-            Agents
-          </button>
-        </div>
-      </nav>
+      </header>
       
-      <main className="main-content">
+      <main className="main-content" style={{ paddingTop: '120px' }}>
         {renderContent()}
       </main>
     </div>

@@ -94,25 +94,6 @@ const HomePage = ({ onNavigate }) => {
 
   return (
     <div className="homepage-container">
-      {/* Header */}
-      <header className="main-header">
-        <div className="header-content">
-          <div className="header-logo">
-            <img src={bullionLogo} alt="Bullion Agents" style={{ height: '50px', width: 'auto' }} />
-          </div>
-          <div className="header-buttons">
-            <button className="header-btn" onClick={() => onNavigate('news')}>
-              News Agents
-            </button>
-            <button className="header-btn" onClick={() => onNavigate('kyc')}>
-              Compliance Agents
-            </button>
-            <button className="header-btn primary" onClick={() => onNavigate('login')}>
-              Login
-            </button>
-          </div>
-        </div>
-      </header>
 
       {/* Progress Timeline with Integrated Navigation */}
       <div className="timeline-progress">
@@ -495,7 +476,7 @@ const HomePage = ({ onNavigate }) => {
         </div>
       </section>
 
-      <style jsx global>{`
+      <style>{`
         html, body {
           background: #F8ECE4 !important;
           margin: 0;
@@ -568,12 +549,12 @@ const HomePage = ({ onNavigate }) => {
           transform: translateY(-2px);
         }
 
-        .header-btn.primary {
+        .header-btn.active {
           background: #990F3D;
           color: white;
         }
 
-        .header-btn.primary:hover {
+        .header-btn.active:hover {
           background: #7a0c31;
           transform: translateY(-2px);
         }
