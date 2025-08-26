@@ -101,10 +101,10 @@ const HomePage = ({ onNavigate }) => {
           </div>
           <div className="header-buttons">
             <button className="header-btn" onClick={() => onNavigate('news')}>
-              News Intelligence
+              News Agents
             </button>
             <button className="header-btn" onClick={() => onNavigate('kyc')}>
-              KYC Onboarding
+              Compliance Agents
             </button>
             <button className="header-btn primary" onClick={() => onNavigate('login')}>
               Login
@@ -432,24 +432,24 @@ const HomePage = ({ onNavigate }) => {
                   </div>
                 </div>
                 
-                {/* Surrounding nodes - positioned exactly at the end points of SVG paths */}
+                {/* Surrounding nodes - positioned at SVG path endpoints */}
                 {[
-                  // Top node - exact coordinates (400,65)
-                  { title: 'Agent-to-Agent Communication', x: 'calc(400px / 800 * 100%)', y: 'calc(65px / 650 * 100%)' },
-                  // Top-right node - exact coordinates (640,130)
-                  { title: 'Zero-Knowledge Market Intelligence', x: 'calc(640px / 800 * 100%)', y: 'calc(130px / 650 * 100%)' },
-                  // Right node - exact coordinates (760,325)
-                  { title: 'Smart Contract Legals', x: 'calc(760px / 800 * 100%)', y: 'calc(325px / 650 * 100%)' },
-                  // Bottom-right node - exact coordinates (640,520)
-                  { title: 'Anti-fraud Detection', x: 'calc(640px / 800 * 100%)', y: 'calc(520px / 650 * 100%)' },
-                  // Bottom node - exact coordinates (400,585)
-                  { title: 'Gold and RWA Tokenization', x: 'calc(400px / 800 * 100%)', y: 'calc(585px / 650 * 100%)' },
-                  // Bottom-left node - exact coordinates (160,520)
-                  { title: 'On-Chain Insurance', x: 'calc(160px / 800 * 100%)', y: 'calc(520px / 650 * 100%)' },
-                  // Left node - exact coordinates (40,325)
-                  { title: 'On-Chain Banking and Leasing', x: 'calc(40px / 800 * 100%)', y: 'calc(325px / 650 * 100%)' },
-                  // Top-left node - exact coordinates (160,130)
-                  { title: 'Automated Compliance Reporting', x: 'calc(160px / 800 * 100%)', y: 'calc(130px / 650 * 100%)' }
+                  // Top node - SVG endpoint (400,65) = 50%, 10%
+                  { title: 'Agent-to-Agent Communication', x: '50%', y: '10%' },
+                  // Top-left node - SVG endpoint (160,130) = 20%, 20%
+                  { title: 'Automated Compliance Reporting', x: '20%', y: '20%' },
+                  // Left node - SVG endpoint (40,325) = 5%, 50%
+                  { title: 'On-Chain Banking and Leasing', x: '5%', y: '50%' },
+                  // Bottom-left node - SVG endpoint (160,520) = 20%, 80%
+                  { title: 'On-Chain Insurance', x: '20%', y: '80%' },
+                  // Top-right node - SVG endpoint (640,130) = 80%, 20%
+                  { title: 'Zero-Knowledge Market Intelligence', x: '80%', y: '20%' },
+                  // Right node - SVG endpoint (760,325) = 95%, 50%
+                  { title: 'Smart Contract Legals', x: '95%', y: '50%' },
+                  // Bottom-right node - SVG endpoint (640,520) = 80%, 80%
+                  { title: 'Anti-fraud Detection', x: '80%', y: '80%' },
+                  // Bottom node - SVG endpoint (400,585) = 50%, 90%
+                  { title: 'Gold and RWA Tokenization', x: '50%', y: '90%' }
                 ].map((node, index) => (
                   <div key={index} className="network-node-wrapper" style={{
                     position: 'absolute',

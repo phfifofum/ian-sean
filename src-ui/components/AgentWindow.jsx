@@ -108,6 +108,7 @@ const AgentWindow = () => {
   
   // Content Type Options
   const contentTypeOptions = [
+    { value: 'daily_crawl', label: '🚀 Run Daily Crawl', description: 'Execute daily news data acquisition job' },
     { value: 'comprehensive', label: '📊 Comprehensive Report', description: 'Detailed market analysis report' },
     { value: 'linkedin_short', label: '📝 LinkedIn Short Post', description: 'Brief social media update' },
     { value: 'linkedin_long', label: '📄 LinkedIn Article', description: 'In-depth professional article' },
@@ -248,7 +249,7 @@ const AgentWindow = () => {
   };
 
   const generateReport = async () => {
-    if (!query.trim()) {
+    if (!query.trim() && agentType !== 'daily_crawl') {
       setError('Please enter a search query');
       return;
     }
@@ -270,6 +271,13 @@ const AgentWindow = () => {
         console.log('🔵 KYC REQUEST SENDING:', kycRequest);
         response = await axios.post('/api/agents/kyc', kycRequest);
         console.log('🟢 KYC RESPONSE RECEIVED:', response.data);
+      } else if (agentType === 'daily_crawl') {
+        // Handle daily crawl separately
+        console.log('🚀 STARTING DAILY CRAWL JOB');
+        response = await axios.post('/api/crawl/daily', {
+          urls: [] // Empty array for default crawl
+        });
+        console.log('🟢 DAILY CRAWL RESPONSE RECEIVED:', response.data);
       } else {
         // Handle regular news agents
         response = await axios.post('/api/agents/news', null, {
@@ -282,7 +290,7 @@ const AgentWindow = () => {
         });
       }
 
-      if (response.data.success || agentType === 'kyc') {
+      if (response.data.success || agentType === 'kyc' || agentType === 'daily_crawl') {
         console.log('🟡 SETTING REPORT:', response.data);
         setReport(response.data);
         
@@ -551,7 +559,7 @@ const AgentWindow = () => {
         <div className="agent-selection-row">
           <div className="agent-buttons">
             <button 
-              className={`agent-btn ${(agentType === 'comprehensive' || agentType === 'linkedin_short' || agentType === 'linkedin_long' || agentType === 'teams') ? 'active' : ''}`}
+              className={`agent-btn ${(agentType === 'daily_crawl' || agentType === 'comprehensive' || agentType === 'linkedin_short' || agentType === 'linkedin_long' || agentType === 'teams') ? 'active' : ''}`}
               onClick={() => setAgentType('comprehensive')}
               disabled={isLoading}
             >
@@ -568,7 +576,7 @@ const AgentWindow = () => {
         </div>
         
         {/* Row 2: Content Type Buttons (News and Content) */}
-        {(agentType === 'comprehensive' || agentType === 'linkedin_short' || agentType === 'linkedin_long' || agentType === 'teams') && (
+        {(agentType === 'daily_crawl' || agentType === 'comprehensive' || agentType === 'linkedin_short' || agentType === 'linkedin_long' || agentType === 'teams') && (
           <div className="content-type-section">
             <label className="content-type-label">Content Type:</label>
             <div className="content-buttons-grid">
@@ -953,6 +961,7 @@ const AgentWindow = () => {
         <div className="report-container">
           <div className="report-header">
             <h3>
+              {agentType === 'daily_crawl' && '🚀 Daily Crawl Job Results'}
               {agentType === 'comprehensive' && '📊 Comprehensive News Report'}
               {agentType === 'linkedin_short' && '📝 LinkedIn Short Post'}
               {agentType === 'linkedin_long' && '📄 LinkedIn Article'}
