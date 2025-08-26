@@ -168,6 +168,12 @@ export const formatKYCResponse = (result) => {
 
   const compliance = result.compliance_response;
   
+  // If the backend sends a pre-formatted response, use it directly
+  if (compliance.response) {
+    return compliance.response;
+  }
+  
+  // Otherwise, build formatted response from individual fields
   let formatted = `⚖️ **Compliance Guidance**\n\n`;
   
   if (compliance.primary_answer) {

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import MessageBubble from '../shared/MessageBubble';
 import InputField from '../shared/InputField';
 import CustomerRegistrationModal from './CustomerRegistrationModal';
+import { formatKYCResponse } from '../../utils/agentApi';
 
 const ComplianceQueryChat = () => {
   const [messages, setMessages] = useState([]);
@@ -121,84 +122,42 @@ Please try again with a different question or check if the compliance service is
     }
   };
 
-  const formatComplianceResponse = (result) => {
-    console.log('📝 KYC: formatComplianceResponse called with:', JSON.stringify(result, null, 2));
-    
-    if (!result.compliance_response) {
-      console.warn('⚠️ KYC: No compliance_response in result, returning raw result');
-      return result.toString();
-    }
-
-    const compliance = result.compliance_response;
-    console.log('📋 KYC: Compliance data extracted:', JSON.stringify(compliance, null, 2));
-    
-    let formatted = `⚖️ **Compliance Guidance**\n\n`;
-    
-    // Handle the response text directly (our backend returns a single response string)
-    if (compliance.response) {
-      formatted += compliance.response + '\n\n';
-    } else if (compliance.primary_answer) {
-      formatted += `**Answer:**\n${compliance.primary_answer}\n\n`;
-    }
-
-    if (compliance.key_requirements && compliance.key_requirements.length > 0) {
-      formatted += `📋 **Key Requirements:**\n`;
-      compliance.key_requirements.forEach((req, index) => {
-        formatted += `${index + 1}. ${req}\n`;
-      });
-      formatted += `\n`;
-    }
-
-    if (compliance.practical_steps && compliance.practical_steps.length > 0) {
-      formatted += `✅ **Implementation Steps:**\n`;
-      compliance.practical_steps.forEach((step, index) => {
-        formatted += `${index + 1}. ${step}\n`;
-      });
-      formatted += `\n`;
-    }
-
-    if (compliance.applicable_thresholds && Object.keys(compliance.applicable_thresholds).length > 0) {
-      formatted += `💰 **Applicable Thresholds:**\n`;
-      Object.entries(compliance.applicable_thresholds).forEach(([key, value]) => {
-        formatted += `• ${key.replace(/_/g, ' ')}: ${value}\n`;
-      });
-      formatted += `\n`;
-    }
-
-    // Handle references from our backend
-    if (compliance.references && compliance.references.length > 0) {
-      formatted += `📚 **References:** Found ${compliance.references.length} relevant sources\n\n`;
-    } else if (result.search_results && result.search_results.elasticsearch_results) {
-      const searchCount = result.search_results.elasticsearch_results.length;
-      if (searchCount > 0) {
-        formatted += `📚 **Knowledge Base Results:** Found ${searchCount} relevant policy documents\n\n`;
-      }
-    }
-
-    if (compliance.confidence_score) {
-      formatted += `📊 **Confidence Score:** ${Math.round(compliance.confidence_score * 100)}%`;
-    }
-
-    console.log('✨ KYC: Formatted response:', formatted);
-    return formatted;
-  };
 
   const handleCustomerCreated = (customerData) => {
     console.log('✅ Customer created successfully:', customerData);
     
-    // Add success message to chat
+    // Create comprehensive success message with processing details
     const successMessage = {
       id: Date.now(),
       type: 'assistant',
-      content: `✅ **Customer Created Successfully!**
+      content: `🎉 **Customer Successfully Created & Processed!**
 
-**Customer Details:**
+📋 **Customer Profile:**
 • **Name:** ${customerData.name}
 • **Email:** ${customerData.email}
-• **Customer ID:** ${customerData.customer_number || customerData.customer_id}
-• **KYC Workflow:** ${customerData.workflow_triggered ? 'Automatically triggered' : 'Manual trigger required'}
+• **Customer ID:** ${customerData.customer_number || customerData.customer_id || 'Assigned'}
 
-The customer has been added to the database and the KYC onboarding workflow has been initiated. You can now ask questions about this customer or process additional KYC requests.`,
+🔄 **KYC Workflow Status:**
+• **Status:** ${customerData.workflow_status === 'completed' ? '✅ Completed (100%)' : '🔄 In Progress'}
+• **Progress:** ${customerData.progress_percentage || 0}%
+• **Assigned to:** ${customerData.assigned_supervisor || 'KYC Team'}
+
+🎯 **Generated Data Processed:**
+• **Employer:** ${customerData.generated_data?.employer || 'Not specified'}
+• **Income Range:** ${customerData.generated_data?.income_range || 'Not specified'}
+• **PEP Status:** ${customerData.generated_data?.pep_status ? '⚠️ Yes (Enhanced Due Diligence Required)' : '✅ No'}
+• **Trading Experience:** ${customerData.generated_data?.trading_experience || 'Standard'}
+• **Preferred Metals:** ${customerData.generated_data?.preferred_metals ? customerData.generated_data.preferred_metals.join(', ') : 'None specified'}
+• **Monthly Volume:** ${customerData.generated_data?.monthly_volume ? `£${customerData.generated_data.monthly_volume.toLocaleString()}` : 'Not specified'}
+
+📋 **Next Steps:**
+${customerData.next_steps && customerData.next_steps.length > 0 
+  ? customerData.next_steps.map(step => `• ${step}`).join('\n')
+  : '• Customer profile created in database\n• KYC verification workflow initiated\n• Compliance team notified for review'}
+
+**System Integration Complete:** The customer has been added to our database with full KYC data, workflow automation is active, and all compliance processes have been initiated. You can now query this customer's status or process additional onboarding requests.
+
+*Ready for your next compliance question or customer processing request!*`,
       timestamp: new Date()
     };
 

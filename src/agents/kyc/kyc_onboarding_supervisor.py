@@ -93,6 +93,9 @@ class SimpleOnboardingState(TypedDict):
     assessment_result: Optional[Dict[str, Any]]
     sumsub_verification: Optional[Dict[str, Any]]
     risk_evaluation: Optional[Dict[str, Any]]
+    
+    # Correspondence tracking - shared key for all supervisor levels
+    correspondence_log: Annotated[List[Dict[str, Any]], operator.add]
 
 # ==================== TOOLS ====================
 
@@ -500,6 +503,22 @@ Then provide a structured response with the document collection plan."""
     
     logger.info(f"📧 [PLACEHOLDER] Email sent: {email_request['subject']}")
     
+    # Log correspondence to state
+    correspondence_entry = {
+        "timestamp": datetime.now().isoformat(),
+        "direction": "outbound",
+        "type": "email",
+        "from": "system@bullion.com",
+        "to": customer_email,
+        "subject": email_request['subject'],
+        "template": email_request['template'],
+        "content": f"Document request for KYC verification: {', '.join(required_documents)}",
+        "status": "sent",
+        "customer_id": customer_id,
+        "workflow_stage": "document_collection",
+        "agent": "document_assessment_worker"
+    }
+    
     # Simulate document collection process
     collection_result = {
         "customer_id": customer_id,
@@ -520,6 +539,7 @@ Then provide a structured response with the document collection plan."""
     
     return {
         "assessment_result": collection_result,
+        "correspondence_log": [correspondence_entry],
         "messages": [HumanMessage(content=f"Document collection completed: {len(collection_result['received_documents'])} documents received and ready for verification")]
     }
 
@@ -1019,7 +1039,8 @@ def create_simple_onboarding_state(customer_id: str, customer_data: Dict[str, An
         workflow_step=0,
         assessment_result=None,
         sumsub_verification=None,
-        risk_evaluation=None
+        risk_evaluation=None,
+        correspondence_log=[]
     )
 
 # ==================== MAIN CLASS ====================

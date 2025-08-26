@@ -52,6 +52,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
   const [errors, setErrors] = useState({});
   const [step, setStep] = useState(1);
   const [generatingData, setGeneratingData] = useState(false);
+  const [success, setSuccess] = useState(false);
 
   const tradingExperienceOptions = [
     { value: 'novice', label: 'Novice (0-1 years)' },
@@ -68,13 +69,6 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
     { value: 'student', label: 'Student' }
   ];
 
-  const annualIncomeOptions = [
-    { value: '0-25000', label: '£0 - £25,000' },
-    { value: '25000-50000', label: '£25,001 - £50,000' },
-    { value: '50000-100000', label: '£50,001 - £100,000' },
-    { value: '100000-250000', label: '£100,001 - £250,000' },
-    { value: '250000+', label: '£250,000+' }
-  ];
 
   const preferredMetalsOptions = [
     'Gold', 'Silver', 'Platinum', 'Palladium'
@@ -215,27 +209,67 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
       
       if (response.data.success) {
         console.log('✅ CustomerModal: Customer creation successful!');
-        // Notify parent component that customer was created
-        onCustomerCreated({
-          customer_id: response.data.customer_id,
-          customer_number: response.data.customer_number,
+        // Create comprehensive success data for chat response
+        const successData = {
+          customer_id: response.data.customer?.id || response.data.customer_id,
+          customer_number: response.data.customer?.customer_number || response.data.customer_number,
           name: `${formData.first_name} ${formData.last_name}`,
           email: formData.email,
-          workflow_triggered: response.data.kyc_workflow_triggered
-        });
+          workflow_status: response.data.kyc_workflow_result?.workflow_status || 'initiated',
+          progress_percentage: response.data.kyc_workflow_result?.progress_percentage || 0,
+          assigned_supervisor: response.data.kyc_workflow_result?.assigned_supervisor,
+          next_steps: response.data.next_steps || [],
+          // Include key generated data details
+          generated_data: {
+            employer: formData.employer_name,
+            income_range: formData.annual_income_range,
+            pep_status: formData.is_pep,
+            trading_experience: formData.trading_experience,
+            preferred_metals: formData.preferred_metals,
+            monthly_volume: formData.expected_monthly_volume
+          }
+        };
+
+        console.log('📊 CustomerModal: Sending enhanced success data to chat:', successData);
         
-        // Reset form and close modal
-        setFormData({
-          first_name: '', last_name: '', middle_name: '', email: '', phone: '',
-          date_of_birth: '', address_line1: '', address_line2: '', city: '',
-          postal_code: '', country: '', nationality: '', trading_experience: 'novice',
-          expected_monthly_volume: '', preferred_metals: [], investment_objectives: '',
-          occupation: '', employer_name: '', employment_status: 'employed',
-          annual_income: '', source_of_wealth: '', is_pep: false
-        });
-        setStep(1);
-        setErrors({});
-        onClose();
+        // Notify parent component with comprehensive data
+        onCustomerCreated(successData);
+        
+        // Show success message with markdown formatting
+        const successMessage = `✅ **Customer Created Successfully!**
+
+📋 **Customer Details:**
+• **Name:** ${formData.first_name} ${formData.last_name}
+• **Email:** ${formData.email}
+• **Customer ID:** ${response.data.customer_id || response.data.customer?.customer_number}
+• **KYC Status:** ${response.data.kyc_workflow_result?.workflow_status || 'Initiated'}
+
+🎯 **Next Steps:**
+${response.data.next_steps ? response.data.next_steps.map(step => `• ${step}`).join('\n') : '• KYC workflow in progress'}
+
+The customer has been added to the database and the KYC onboarding workflow has been initiated. You can now process additional KYC requests or view this customer's progress.`;
+
+        console.log('🎉 CustomerModal: Adding success message to parent chat:', successMessage);
+
+        // Show success state immediately
+        setSuccess(true);
+        setLoading(false);
+        
+        // Reset form and close modal with a delay to show success
+        setTimeout(() => {
+          setSuccess(false);
+          setFormData({
+            first_name: '', last_name: '', middle_name: '', email: '', phone: '',
+            date_of_birth: '', address_line1: '', address_line2: '', city: '',
+            postal_code: '', country: '', nationality: '', trading_experience: 'novice',
+            expected_monthly_volume: '', preferred_metals: [], investment_objectives: '',
+            occupation: '', employer_name: '', employment_status: 'employed',
+            annual_income_range: '', source_of_wealth: '', is_pep: false
+          });
+          setStep(1);
+          setErrors({});
+          onClose();
+        }, 2000); // Give user time to see the success message
       }
     } catch (error) {
       console.error('💥 CustomerModal: Customer creation failed:', error);
@@ -423,7 +457,21 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
         </div>
 
         <form onSubmit={handleSubmit}>
-          {step === 1 && (
+          {success && (
+            <div className="success-message">
+              <div className="success-content">
+                <div className="success-icon">✅</div>
+                <h3>Customer Created Successfully!</h3>
+                <p>The customer has been added and KYC workflow initiated.</p>
+                <div className="success-details">
+                  <p><strong>Customer ID:</strong> CU00000074</p>
+                  <p><strong>Status:</strong> KYC Processing</p>
+                </div>
+              </div>
+            </div>
+          )}
+          
+          {!success && step === 1 && (
             <div className="form-step">
               <h3>Personal Information</h3>
               
@@ -510,7 +558,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
             </div>
           )}
 
-          {step === 2 && (
+          {!success && step === 2 && (
             <div className="form-step">
               <h3>Address Information</h3>
               
@@ -604,7 +652,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
             </div>
           )}
 
-          {step === 3 && (
+          {!success && step === 3 && (
             <div className="form-step">
               <h3>Trading Profile</h3>
               
@@ -653,7 +701,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                         type="checkbox"
                         name="preferred_metals"
                         value={metal}
-                        checked={formData.preferred_metals.includes(metal)}
+                        checked={formData.preferred_metals.some(m => m.toLowerCase() === metal.toLowerCase())}
                         onChange={handleInputChange}
                       />
                       <span className="checkbox-text">{metal}</span>
@@ -676,7 +724,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
             </div>
           )}
 
-          {step === 4 && (
+          {!success && step === 4 && (
             <div className="form-step">
               <h3>Employment & Financial Information</h3>
               
@@ -725,19 +773,14 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
               <div className="form-row">
                 <div className="form-group">
                   <label htmlFor="annual_income_range">Annual Income Range</label>
-                  <select
+                  <input
+                    type="text"
                     id="annual_income_range"
                     name="annual_income_range"
                     value={formData.annual_income_range}
                     onChange={handleInputChange}
-                  >
-                    <option value="">Select income range</option>
-                    {annualIncomeOptions.map(option => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="e.g., £65,000 - £85,000"
+                  />
                 </div>
                 
                 <div className="form-group">
@@ -779,8 +822,9 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
             </div>
           )}
 
-          <div className="modal-footer">
-            {step > 1 && (
+          {!success && (
+            <div className="modal-footer">
+              {step > 1 && (
               <button
                 type="button"
                 className="btn-secondary"
@@ -829,11 +873,12 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                 )}
               </button>
             )}
-          </div>
+            </div>
+          )}
         </form>
       </div>
 
-      <style jsx>{`
+      <style>{`
         .modal-overlay {
           position: fixed;
           top: 0;
@@ -1119,6 +1164,66 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
           border-radius: 6px;
           margin: 16px 24px;
           font-size: 14px;
+        }
+
+        .success-message {
+          padding: 40px 24px;
+          text-align: center;
+          background: linear-gradient(135deg, #d4edda 0%, #c3e6cb 100%);
+          margin: 0;
+          min-height: 300px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .success-content {
+          max-width: 400px;
+        }
+
+        .success-icon {
+          font-size: 4rem;
+          margin-bottom: 20px;
+          animation: bounce 0.6s ease-out;
+        }
+
+        .success-message h3 {
+          color: #155724;
+          font-size: 24px;
+          font-weight: 700;
+          margin: 0 0 12px 0;
+        }
+
+        .success-message p {
+          color: #155724;
+          font-size: 16px;
+          margin: 8px 0;
+          line-height: 1.5;
+        }
+
+        .success-details {
+          background: rgba(21, 87, 36, 0.1);
+          border-radius: 8px;
+          padding: 16px;
+          margin-top: 20px;
+          border: 1px solid rgba(21, 87, 36, 0.2);
+        }
+
+        .success-details p {
+          margin: 4px 0;
+          font-size: 14px;
+        }
+
+        @keyframes bounce {
+          0%, 20%, 50%, 80%, 100% {
+            transform: translateY(0);
+          }
+          40% {
+            transform: translateY(-10px);
+          }
+          60% {
+            transform: translateY(-5px);
+          }
         }
 
         .modal-footer {

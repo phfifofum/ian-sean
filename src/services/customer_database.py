@@ -187,27 +187,56 @@ class CustomerDatabaseService:
                         logger.warning(f"Invalid date format '{date_of_birth}': {e}")
                         date_of_birth = None
                 
-                # Prepare data for insertion
+                # Prepare data for insertion - COMPLETE FIELD MAPPING
                 insert_data = {
                     'id': customer_id,
                     'customer_number': customer_number,
+                    
+                    # Basic Information
                     'customer_type': customer_data.get('customer_type', 'individual'),
                     'first_name': customer_data.get('first_name'),
                     'middle_name': customer_data.get('middle_name'),
                     'last_name': customer_data.get('last_name'),
+                    'date_of_birth': date_of_birth,
+                    'gender': customer_data.get('gender'),
+                    'nationality': customer_data.get('nationality'),
+                    'place_of_birth': customer_data.get('place_of_birth'),
+                    
+                    # Contact Information
                     'email': customer_data.get('email'),
                     'phone': customer_data.get('phone'),
-                    'date_of_birth': date_of_birth,
-                    'nationality': customer_data.get('nationality'),
+                    'phone_secondary': customer_data.get('phone_secondary'),
                     'address_line1': customer_data.get('address_line1') or customer_data.get('address'),
                     'address_line2': customer_data.get('address_line2'),
                     'city': customer_data.get('city'),
                     'postal_code': customer_data.get('postal_code'),
                     'country': customer_data.get('country') or customer_data.get('country_of_residence'),
+                    
+                    # Employment & Financial Information
                     'occupation': customer_data.get('occupation'),
+                    'employer_name': customer_data.get('employer_name'),
+                    'employment_status': customer_data.get('employment_status'),
+                    'annual_income_range': customer_data.get('annual_income_range'),
+                    'net_worth_range': customer_data.get('net_worth_range'),
+                    'source_of_wealth': customer_data.get('source_of_wealth'),
+                    'source_of_funds': customer_data.get('source_of_funds'),
+                    
+                    # Trading Profile
                     'trading_experience': customer_data.get('trading_experience'),
+                    'investment_objectives': customer_data.get('investment_objectives'),
                     'preferred_metals': json.dumps(customer_data.get('preferred_metals', [])),
+                    'storage_preferences': customer_data.get('storage_preferences'),
+                    'risk_tolerance': customer_data.get('risk_tolerance'),
+                    'expected_trading_frequency': customer_data.get('expected_trading_frequency'),
                     'expected_monthly_volume': customer_data.get('expected_monthly_volume'),
+                    
+                    # PEP Status
+                    'is_pep': customer_data.get('is_pep', False),
+                    'pep_category': customer_data.get('pep_category'),
+                    'pep_position': customer_data.get('pep_position'),
+                    'pep_country': customer_data.get('pep_country'),
+                    
+                    # System Status
                     'account_status': CustomerStatus.PENDING,
                     'kyc_status': KYCStatus.PENDING,
                     'risk_level': RiskLevel.MEDIUM,

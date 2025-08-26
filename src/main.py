@@ -501,28 +501,31 @@ async def run_kyc_agent(request: KYCRequest):
         
         result = await workflow.ainvoke(kyc_request)
         
-        # Extract key information from master supervisor result
-        final_result = result.get('final_result', {})
-        workflow_status = result.get('workflow_status', 'unknown')
-        assigned_supervisor = result.get('assigned_supervisor', 'unknown')
-        query_response = result.get('query_response', 'No response available')
-        
+        # Return ALL graph state keys without filtering - let UI parse what it needs
         response_data = {
             "success": True,
             "request_type": request.request_type,
+            "graph_state": result,  # Complete unfiltered graph state
+            # Backward compatibility - keep existing structure
             "workflow_results": {
                 "request_id": result.get("request_id", "unknown"),
-                "workflow_status": workflow_status,
-                "assigned_supervisor": assigned_supervisor,
-                "final_result": final_result,
-                "progress_percentage": 100.0 if workflow_status == "completed" else 50.0,
-                "completion_status": workflow_status
+                "workflow_status": result.get('workflow_status', 'unknown'),
+                "assigned_supervisor": result.get('assigned_supervisor', 'unknown'),
+                "final_result": result.get('final_result', {}),
+                "progress_percentage": 100.0 if result.get('workflow_status') == "completed" else 50.0,
+                "completion_status": result.get('workflow_status', 'unknown')
             },
             "compliance_response": {
-                "response": query_response,
+                "response": result.get('query_response', 'No response available'),
                 "confidence_score": result.get('confidence_score', 0.0),
                 "references": result.get('search_references', [])
-            }
+            },
+            # Direct access to key new fields
+            "correspondence_log": result.get('correspondence_log', []),
+            "communications_sent": result.get('communications_sent', []),
+            "reasoning_chain": result.get('reasoning_chain', []),
+            "decisions_made": result.get('decisions_made', []),
+            "actions_taken": result.get('actions_taken', [])
         }
         
         return response_data

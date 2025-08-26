@@ -713,6 +713,9 @@ class KYCAgentState(TypedDict):
     user_query: Optional[UserQuery]
     communications_sent: Annotated[List[Dict[str, Any]], operator.add]
     
+    # Correspondence tracking - shared key for all supervisor levels
+    correspondence_log: Annotated[List[Dict[str, Any]], operator.add]
+    
     # Search and Knowledge Management
     search_references: Annotated[List[Dict[str, Any]], operator.add]  # Search results from Elasticsearch/Neo4j
     search_results: Dict[str, Any]  # Unified search results structure for UI display
@@ -782,6 +785,35 @@ def add_reasoning_to_state(state: KYCAgentState, reasoning: str):
     if "reasoning_chain" not in state:
         state["reasoning_chain"] = []
     state["reasoning_chain"].append(formatted_reasoning)
+
+def add_correspondence_to_state(state: KYCAgentState, direction: str, email_type: str, 
+                               from_addr: str, to_addr: str, subject: str, content: str,
+                               customer_id: str, workflow_stage: str, agent_name: str,
+                               template: Optional[str] = None, status: str = "sent"):
+    """Add correspondence entry to the state log"""
+    correspondence_entry = {
+        "timestamp": datetime.now().isoformat(),
+        "direction": direction,  # "inbound", "outbound"
+        "type": email_type,      # "email", "sms", "phone", "letter"
+        "from": from_addr,
+        "to": to_addr,
+        "subject": subject,
+        "content": content,
+        "template": template,
+        "status": status,        # "sent", "delivered", "failed", "pending"
+        "customer_id": customer_id,
+        "workflow_stage": workflow_stage,
+        "agent": agent_name
+    }
+    
+    if "correspondence_log" not in state:
+        state["correspondence_log"] = []
+    state["correspondence_log"].append(correspondence_entry)
+    
+    # Also add to communications_sent for backward compatibility
+    if "communications_sent" not in state:
+        state["communications_sent"] = []
+    state["communications_sent"].append(correspondence_entry)
 
 def add_todo_to_state(state: KYCAgentState, content: str, active_form: str, priority: str = "medium", 
                      assigned_supervisor: Optional[str] = None, dependencies: List[str] = None) -> str:
@@ -989,6 +1021,7 @@ def create_kyc_state(
         # Communication and Queries
         "user_query": user_query,
         "communications_sent": [],
+        "correspondence_log": [],
         
         # Search and Knowledge Management
         "search_references": [],
