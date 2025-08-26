@@ -597,33 +597,14 @@ async def create_customer(request: CustomerData):
                 kyc_result = await workflow.ainvoke(kyc_request)
                 
                 logger.info(f"✅ KYC workflow completed for customer {created_customer.get('customer_number')}")
+                print(f"🔍 DEBUG: kyc_result = {kyc_result}")  # Force print to stdout
                 
-                # Handle case where kyc_result might be a string or other type
-                if isinstance(kyc_result, dict):
-                    kyc_workflow_data = {
-                        "request_id": kyc_result.get("request_id", "unknown"),
-                        "workflow_status": kyc_result.get('workflow_status', 'completed'),
-                        "assigned_supervisor": kyc_result.get('assigned_supervisor', 'onboarding_supervisor'),
-                        "final_results": kyc_result.get('final_result', {}),
-                        "progress_percentage": 100.0,
-                        "completion_status": kyc_result.get('workflow_status', 'completed')
-                    }
-                else:
-                    # If kyc_result is not a dict, create basic workflow data
-                    kyc_workflow_data = {
-                        "request_id": "auto-generated",
-                        "workflow_status": "completed",
-                        "assigned_supervisor": "onboarding_supervisor",
-                        "final_results": {"result": str(kyc_result)},
-                        "progress_percentage": 100.0,
-                        "completion_status": "completed"
-                    }
-                
+                # Return the complete graph state as kyc_workflow_result
                 return {
                     "success": True,
                     "message": "Customer created successfully and KYC workflow completed",
                     "customer": created_customer,
-                    "kyc_workflow_result": kyc_workflow_data,
+                    "kyc_workflow_result": kyc_result,  # Complete unfiltered graph state with all keys
                     "next_steps": ["KYC assessment completed", "Review results in the workflow panel", "Customer onboarding complete"]
                 }
                 

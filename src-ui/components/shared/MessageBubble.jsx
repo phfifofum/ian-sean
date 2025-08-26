@@ -39,9 +39,11 @@ const MessageBubble = ({ type, content, timestamp, isLoading }) => {
       </div>
       <div className="message-content">
         {typeof content === 'string' ? (
-          <ReactMarkdown className="markdown-content">
-            {content}
-          </ReactMarkdown>
+          <div className="markdown-content">
+            <ReactMarkdown>
+              {content.replace(/• /g, '\n- ')}
+            </ReactMarkdown>
+          </div>
         ) : (
           content
         )}
