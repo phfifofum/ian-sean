@@ -18,7 +18,7 @@ const AgentWindow = () => {
   const [kycTriggerType, setKycTriggerType] = useState('query');
   
   // News and Content-specific state
-  const [contentType, setContentType] = useState('comprehensive');
+  const [contentType, setContentType] = useState('daily_crawl');
   
   // Customer registration modal state
   const [showCustomerModal, setShowCustomerModal] = useState(false);
@@ -106,7 +106,7 @@ const AgentWindow = () => {
     { value: 'annual_review', label: '📅 Annual Reviews', description: 'Yearly compliance check' }
   ];
   
-  // Content Type Options
+  // Content Type Options  
   const contentTypeOptions = [
     { value: 'daily_crawl', label: '🚀 Run Daily Crawl', description: 'Execute daily news data acquisition job' },
     { value: 'comprehensive', label: '📊 Comprehensive Report', description: 'Detailed market analysis report' },

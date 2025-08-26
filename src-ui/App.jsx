@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import HomePage from './views/HomePage';
+import DailyCrawlChat from './components/news/DailyCrawlChat';
 import ComprehensiveNewsChat from './components/news/ComprehensiveNewsChat';
 import LinkedInShortChat from './components/news/LinkedInShortChat';
 import LinkedInLongChat from './components/news/LinkedInLongChat';
@@ -14,6 +15,13 @@ const App = () => {
 
   // All available agents in a flat list
   const agents = [
+    {
+      id: 'daily_crawl',
+      name: '🚀 Run Daily Crawl',
+      category: 'News & Content',
+      description: 'Execute daily news data acquisition job',
+      component: DailyCrawlChat
+    },
     {
       id: 'comprehensive_news',
       name: '📊 Comprehensive News Analysis',

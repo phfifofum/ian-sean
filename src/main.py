@@ -250,33 +250,8 @@ async def handle_kyc_notification(connection, pid, channel, payload):
         logger.error(f"❌ Failed to handle KYC notification: {e}")
 
 # ===========================================================================================
-# FASTAPI APPLICATION SETUP
+# LIFESPAN MANAGEMENT
 # ===========================================================================================
-
-app = FastAPI(
-    title="Bullion Agents MVP",
-    description="LLM-first news intelligence system with KYC workflows",
-    version="1.0.0",
-    lifespan=lifespan
-)
-
-# CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# ===========================================================================================
-# SERVICE INITIALIZATION AND STARTUP
-# ===========================================================================================
-
-# Global service instances (initialized on startup)
-content_storage = None
-intelligence_service = None
-graph_service = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -313,6 +288,35 @@ async def lifespan(app: FastAPI):
         pg_listener_task.cancel()
         logger.info("✅ PostgreSQL listener task cancelled")
     logger.info("👋 Bullion Agents MVP shutdown complete")
+
+# ===========================================================================================
+# FASTAPI APPLICATION SETUP
+# ===========================================================================================
+
+app = FastAPI(
+    title="Bullion Agents MVP",
+    description="LLM-first news intelligence system with KYC workflows",
+    version="1.0.0",
+    lifespan=lifespan
+)
+
+# CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ===========================================================================================
+# SERVICE INITIALIZATION AND STARTUP
+# ===========================================================================================
+
+# Global service instances (initialized on startup)
+content_storage = None
+intelligence_service = None
+graph_service = None
 
 async def _perform_startup_initialization():
     """Perform the actual startup initialization with detailed logging"""
@@ -1051,14 +1055,13 @@ async def run_daily_crawl_job(direct_urls: Optional[List[str]] = None):
         # Import and run the daily crawl
         from services.news.data_acquisition.master import DataAcquisitionMaster
         
-        acquisition_master = DataAcquisitionMaster(
-            content_storage=content_storage,
+        # Use DataAcquisitionMaster as async context manager to properly initialize sessions
+        async with DataAcquisitionMaster(
             intelligence_service=intelligence_service,
-            graph_service=graph_service
-        )
-        
-        # Run the full acquisition pipeline
-        results = await acquisition_master.run_full_acquisition_pipeline()
+            content_storage=content_storage
+        ) as acquisition_master:
+            # Run the full acquisition pipeline
+            results = await acquisition_master.process_all_sources()
         
         logger.info(f"✅ Daily crawl completed: {results}")
         return results

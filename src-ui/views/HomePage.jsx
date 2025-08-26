@@ -364,7 +364,7 @@ const HomePage = ({ onNavigate }) => {
         <div className="tier-content">
           <div className="tier-header">
             <h2>The Smart Ecosystem</h2>
-            <p>Interconnected partners | Automated compliance | Shared intelligence | Exponential value</p>
+            <p>Our vision is an ecosystem of interconnected partners, automated compliance, shared intelligence, and exponential value</p>
             <div style={{
               marginTop: '15px',
               display: 'inline-flex',
