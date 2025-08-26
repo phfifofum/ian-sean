@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import ComprehensiveNewsChat from '../components/news/ComprehensiveNewsChat';
 import LinkedInShortChat from '../components/news/LinkedInShortChat';
 import LinkedInLongChat from '../components/news/LinkedInLongChat';
+import bullionLogo from '../assets/bullionagentslogo.png';
 
-const NewsAgentsDashboard = () => {
+const NewsAgentsDashboard = ({ onNavigate }) => {
   const [activeAgent, setActiveAgent] = useState(null);
 
   const newsAgents = [

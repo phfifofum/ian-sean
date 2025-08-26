@@ -116,37 +116,53 @@ const HomePage = ({ onNavigate }) => {
 
       {/* Progress Timeline with Integrated Navigation */}
       <div className="timeline-progress">
-        
-        <div className="timeline-line">
-          <div 
-            className="progress-fill" 
-            style={{ height: `${(activeSection / 3) * 100}%` }}
-          />
+        <div className="timeline-container">
+          <div className="timeline-line">
+            <div 
+              className="progress-fill" 
+              style={{ height: `${(activeSection / 3) * 100}%` }}
+            />
+            <div className="progress-glow" 
+              style={{ height: `${(activeSection / 3) * 100}%` }}
+            />
+          </div>
+          <div className="timeline-dots">
+            {[0, 1, 2, 3].map((index) => (
+              <div 
+                key={index}
+                className={`timeline-dot ${activeSection >= index ? 'active' : ''}`}
+                onClick={() => scrollToSection(index)}
+              >
+                <div className="dot-pulse"></div>
+                <div className="dot-core"></div>
+              </div>
+            ))}
+          </div>
         </div>
         <div className="timeline-labels">
           <span 
             className={activeSection >= 0 ? 'active' : ''}
             onClick={() => scrollToSection(0)}
           >
-            Concept
+            <div className="label-text">Concept</div>
           </span>
           <span 
             className={activeSection >= 1 ? 'active' : ''}
             onClick={() => scrollToSection(1)}
           >
-            Services
+            <div className="label-text">Services</div>
           </span>
           <span 
             className={activeSection >= 2 ? 'active' : ''}
             onClick={() => scrollToSection(2)}
           >
-            Platform
+            <div className="label-text">Platform</div>
           </span>
           <span 
             className={activeSection >= 3 ? 'active' : ''}
             onClick={() => scrollToSection(3)}
           >
-            Ecosystem
+            <div className="label-text">Ecosystem</div>
           </span>
         </div>
       </div>
@@ -599,22 +615,108 @@ const HomePage = ({ onNavigate }) => {
           z-index: 1000;
           display: flex;
           align-items: stretch;
+          gap: 20px;
+        }
+
+        .timeline-container {
+          position: relative;
+          display: flex;
+          align-items: stretch;
+          gap: 15px;
         }
 
         .timeline-line {
-          width: 3px;
-          background: rgba(255, 255, 255, 0.2);
-          border-radius: 3px;
+          width: 4px;
+          background: rgba(255, 255, 255, 0.15);
+          border-radius: 4px;
           position: relative;
-          margin-right: 15px;
+          overflow: hidden;
         }
 
         .progress-fill {
           width: 100%;
           background: linear-gradient(to bottom, #FFD700, #FFA500, #FF8C00);
-          border-radius: 3px;
-          transition: height 0.5s ease;
-          box-shadow: 0 0 25px rgba(255, 215, 0, 0.8);
+          border-radius: 4px;
+          transition: height 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+          position: relative;
+          box-shadow: 0 0 15px rgba(255, 215, 0, 0.6);
+        }
+
+        .progress-glow {
+          position: absolute;
+          top: 0;
+          left: -2px;
+          width: 8px;
+          background: linear-gradient(to bottom, rgba(255, 215, 0, 0.8), rgba(255, 165, 0, 0.8));
+          border-radius: 6px;
+          filter: blur(4px);
+          transition: height 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .timeline-dots {
+          position: absolute;
+          left: -6px;
+          top: 0;
+          height: 100%;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          align-items: center;
+        }
+
+        .timeline-dot {
+          width: 16px;
+          height: 16px;
+          position: relative;
+          cursor: pointer;
+          transition: all 0.3s ease;
+        }
+
+        .timeline-dot:hover {
+          transform: scale(1.2);
+        }
+
+        .dot-core {
+          width: 100%;
+          height: 100%;
+          background: rgba(255, 255, 255, 0.3);
+          border: 2px solid rgba(255, 255, 255, 0.5);
+          border-radius: 50%;
+          transition: all 0.3s ease;
+        }
+
+        .timeline-dot.active .dot-core {
+          background: #FFD700;
+          border-color: #FFD700;
+          box-shadow: 0 0 15px rgba(255, 215, 0, 0.8);
+        }
+
+        .dot-pulse {
+          position: absolute;
+          top: 50%;
+          left: 50%;
+          transform: translate(-50%, -50%);
+          width: 100%;
+          height: 100%;
+          background: rgba(255, 215, 0, 0.4);
+          border-radius: 50%;
+          opacity: 0;
+          transition: all 0.3s ease;
+        }
+
+        .timeline-dot.active .dot-pulse {
+          animation: dotPulseGlow 2s infinite;
+        }
+
+        @keyframes dotPulseGlow {
+          0% {
+            transform: translate(-50%, -50%) scale(1);
+            opacity: 0.8;
+          }
+          100% {
+            transform: translate(-50%, -50%) scale(2);
+            opacity: 0;
+          }
         }
 
         .timeline-labels {
@@ -626,40 +728,44 @@ const HomePage = ({ onNavigate }) => {
         }
 
         .timeline-labels span {
-          font-size: 0.9rem;
-          color: white;
-          transition: all 0.3s ease;
-          font-weight: 500;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
           cursor: pointer;
-          background: #54463B;
-          padding: 8px 16px;
-          border-radius: 20px;
+          background: rgba(84, 70, 59, 0.9);
+          backdrop-filter: blur(10px);
+          padding: 12px 16px;
+          border-radius: 25px;
           margin: 4px 0;
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-          display: block;
-          text-align: center;
-          padding: 8px 12px;
-          position: relative;
-          min-width: 80px;
-        }
-
-        .timeline-labels span.active {
-          color: white;
-          font-weight: 600;
-          background: #990F3D;
-          transform: scale(1.05);
+          box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          min-width: 100px;
         }
 
         .timeline-labels span:hover {
+          transform: translateX(8px) scale(1.03);
+          background: rgba(153, 15, 61, 0.9);
+          box-shadow: 0 6px 25px rgba(153, 15, 61, 0.3);
+        }
+
+        .timeline-labels span.active {
+          background: rgba(153, 15, 61, 0.95);
+          transform: translateX(5px) scale(1.05);
+          box-shadow: 0 6px 25px rgba(153, 15, 61, 0.4);
+        }
+
+        .label-text {
+          font-size: 0.9rem;
+          font-weight: 600;
           color: white;
-          transform: translateX(5px) scale(1.02);
-          background: #990F3D;
+          text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
         }
 
         /* Background Logo */
         .background-logo {
           position: fixed;
-          top: 5vh;
+          top: 7.5vh;
           left: 0;
           width: 100vw;
           height: 100vh;
@@ -780,28 +886,139 @@ const HomePage = ({ onNavigate }) => {
           display: flex;
           flex-direction: column;
           align-items: center;
-          animation: bounce 2s infinite;
           cursor: pointer;
           transition: all 0.3s ease;
+          position: relative;
+          margin-top: 40px;
         }
 
         .scroll-indicator:hover {
-          transform: translateY(-5px);
+          transform: translateY(-8px);
         }
 
-        .scroll-indicator:hover .scroll-arrow .icon-svg {
-          transform: scale(1.1);
+        .scroll-pulse-ring {
+          position: absolute;
+          top: 50%;
+          left: 50%;
+          transform: translate(-50%, -50%);
+          width: 80px;
+          height: 80px;
+          border: 3px solid rgba(153, 15, 61, 0.3);
+          border-radius: 50%;
+          animation: scrollPulse 2s infinite;
+        }
+
+        .scroll-pulse-ring.pulse-delay-1 {
+          animation-delay: 0.3s;
+          border-color: rgba(153, 15, 61, 0.2);
+        }
+
+        .scroll-pulse-ring.pulse-delay-2 {
+          animation-delay: 0.6s;
+          border-color: rgba(153, 15, 61, 0.1);
+        }
+
+        @keyframes scrollPulse {
+          0% {
+            transform: translate(-50%, -50%) scale(0.8);
+            opacity: 1;
+          }
+          100% {
+            transform: translate(-50%, -50%) scale(1.5);
+            opacity: 0;
+          }
         }
 
         .scroll-arrow {
-          font-size: 2rem;
-          color: #000000;
-          margin-bottom: 10px;
+          position: relative;
+          z-index: 5;
+          background: linear-gradient(135deg, #990F3D, #7a0c31);
+          border-radius: 50%;
+          width: 60px;
+          height: 60px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 8px 25px rgba(153, 15, 61, 0.3);
+          animation: float 3s ease-in-out infinite;
+          margin-bottom: 15px;
+          transition: all 0.3s ease;
         }
 
-        .scroll-indicator span {
+        .scroll-indicator:hover .scroll-arrow {
+          transform: scale(1.1);
+          box-shadow: 0 12px 35px rgba(153, 15, 61, 0.5);
+        }
+
+        .scroll-arrow .icon-svg {
+          width: 24px;
+          height: 24px;
+          color: white;
+        }
+
+        @keyframes float {
+          0%, 100% { 
+            transform: translateY(0px) rotate(0deg); 
+          }
+          33% { 
+            transform: translateY(-10px) rotate(3deg); 
+          }
+          66% { 
+            transform: translateY(-5px) rotate(-3deg); 
+          }
+        }
+
+        .scroll-text {
+          text-align: center;
+          z-index: 5;
+        }
+
+        .scroll-text span {
           color: #000000;
-          font-size: 0.9rem;
+          font-size: 1rem;
+          font-weight: 600;
+          display: block;
+          margin-bottom: 8px;
+          transition: all 0.3s ease;
+        }
+
+        .scroll-indicator:hover .scroll-text span {
+          color: #990F3D;
+          transform: scale(1.05);
+        }
+
+        .scroll-dots {
+          display: flex;
+          justify-content: center;
+          gap: 6px;
+        }
+
+        .scroll-dots .dot {
+          width: 8px;
+          height: 8px;
+          background: #990F3D;
+          border-radius: 50%;
+          animation: dotPulse 1.5s infinite;
+          opacity: 0.6;
+        }
+
+        .scroll-dots .dot:nth-child(2) {
+          animation-delay: 0.2s;
+        }
+
+        .scroll-dots .dot:nth-child(3) {
+          animation-delay: 0.4s;
+        }
+
+        @keyframes dotPulse {
+          0%, 60%, 100% {
+            transform: scale(1);
+            opacity: 0.6;
+          }
+          30% {
+            transform: scale(1.4);
+            opacity: 1;
+          }
         }
 
         @keyframes bounce {
