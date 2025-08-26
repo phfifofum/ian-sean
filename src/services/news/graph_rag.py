@@ -77,6 +77,41 @@ class EnhancedGraphRAGService:
         
         self.community_threshold = 0.7  # Similarity threshold for community detection
     
+    async def initialize(self):
+        """Initialize Neo4j connection and ensure graph constraints are created"""
+        try:
+            if not self.driver:
+                self.driver = neo4j.AsyncGraphDatabase.driver(self.neo4j_uri, auth=self.neo4j_auth)
+                logger.info(f"Neo4j driver initialized: {self.neo4j_uri}")
+            
+            # Test connection and create constraints if needed
+            async with self.driver.session() as session:
+                # Test basic connectivity
+                result = await session.run("RETURN 1 as test")
+                await result.consume()
+                logger.info("✅ Neo4j connection successful")
+                
+                # Create basic constraints for better performance
+                constraints = [
+                    "CREATE CONSTRAINT IF NOT EXISTS FOR (a:Article) REQUIRE a.uuid IS UNIQUE",
+                    "CREATE CONSTRAINT IF NOT EXISTS FOR (s:Source) REQUIRE s.domain IS UNIQUE", 
+                    "CREATE CONSTRAINT IF NOT EXISTS FOR (t:Topic) REQUIRE t.name IS UNIQUE",
+                    "CREATE CONSTRAINT IF NOT EXISTS FOR (e:Entity) REQUIRE e.name IS UNIQUE"
+                ]
+                
+                for constraint in constraints:
+                    try:
+                        await session.run(constraint)
+                    except Exception as e:
+                        # Constraints may already exist, that's fine
+                        logger.debug(f"Constraint creation result: {e}")
+                
+                logger.info("✅ Neo4j graph constraints ensured")
+                
+        except Exception as e:
+            logger.error(f"❌ Neo4j initialization failed: {e}")
+            raise
+    
     async def connect(self):
         """Initialize Neo4j connection with enhanced schema"""
         try:

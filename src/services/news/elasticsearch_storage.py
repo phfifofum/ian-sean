@@ -42,6 +42,10 @@ class ElasticsearchContentStorage(ContentStorageService):
         
         logger.info(f"ElasticsearchContentStorage initialized with hosts: {self.hosts}")
     
+    async def initialize(self):
+        """Public initialization method - ensures index is created"""
+        await self._ensure_index()
+    
     async def _ensure_index(self):
         """Create index with optimal mapping for our article structure"""
         if self.initialized:
@@ -838,6 +842,15 @@ class ElasticsearchContentStorage(ContentStorageService):
         except Exception as e:
             logger.error(f"Failed to get analytics: {e}")
             return {}
+    
+    async def get_article_count(self) -> int:
+        """Get total count of articles in the index"""
+        try:
+            response = await self.es.count(index=self.index_name)
+            return response.get('count', 0)
+        except Exception as e:
+            logger.error(f"Failed to get article count: {e}")
+            return 0
     
     async def close(self):
         """Close Elasticsearch connection"""
