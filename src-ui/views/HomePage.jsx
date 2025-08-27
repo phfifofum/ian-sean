@@ -231,7 +231,7 @@ const HomePage = ({ onNavigate }) => {
               { IconComponent: CpuChipIcon, title: 'AI and Machine Learning', desc: 'AI agents, workflow automation and data solutions', iconColor: '#990F3D' },
               { IconComponent: ChartBarIcon, title: 'Analytics & Dashboard Design', desc: 'Business intelligence with Power BI and data warehousing solutions', iconColor: '#889CE7' },
               { IconComponent: ShoppingCartIcon, title: 'E-commerce Systems', desc: 'Bullion specific e-commerce solutions', iconColor: '#54463B' },
-              { IconComponent: CogIcon, title: 'Business Management Systems', desc: 'Dealers, mints and refinery operations', iconColor: '#990F3D' },
+              { IconComponent: CogIcon, title: 'Business MGMT Software', desc: 'Operational systems for dealers, mints and refineries', iconColor: '#990F3D' },
               { IconComponent: ArrowPathIcon, title: 'Digital Transformation', desc: 'Deep expertise in bullion operations and software for complicated technical transformation work', iconColor: '#889CE7' },
               { IconComponent: DocumentTextIcon, title: 'Management & Change Consultancy', desc: 'Strategic guidance & implementation', iconColor: '#54463B' }
             ].map((service, index) => (
