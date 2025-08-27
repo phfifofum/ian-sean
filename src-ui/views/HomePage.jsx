@@ -269,7 +269,7 @@ const HomePage = ({ onNavigate }) => {
       >
         <div className="tier-content">
           <div className="tier-header">
-            <h2>AI Platform for Bullion</h2>
+            <h2>AI Agent Platform for Bullion</h2>
             <p>Ready-to-run agent platform, infinitely extendable with our software and data engineering expertise</p>
             <div style={{
               marginTop: '15px',
