@@ -30,6 +30,8 @@ I can help with:
 • AML/CTF compliance and regulatory reporting
 • Document collection, validation, and audit trails
 
+I also assist staff with compliance questions about law, policy, or SOPs.
+
 Just ask me about any compliance matter or provide customer details for processing!`,
       timestamp: new Date()
     }]);

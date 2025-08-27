@@ -25,7 +25,7 @@ import emmaImage from './assets/female_2.png'; // Creative Director
 const agentPersonas = {
   news: {
     name: "Rachel",
-    role: "Content and Comms Manager",
+    role: "Communications Manager",
     description: "Delivers real-time precious metals market intelligence, creates engaging LinkedIn content, and generates comprehensive reports tailored to your business needs. Transforms raw market data into actionable insights.",
     features: ['Market news', 'LinkedIn posts', 'Client and user specific reports']
   },
@@ -43,7 +43,7 @@ const agentPersonas = {
   },
   finance: {
     name: "Daniel",
-    role: "Financial Controller",
+    role: "Trading Manager",
     description: "Provides comprehensive financial oversight with automated trade verification, real-time market reporting with contextual analysis, and intelligent alerts for executive decision-making.",
     features: ['Background trade and hedge verification', 'Real-time reports with market context', 'Automated alerts for teams and executives']
   }
@@ -133,6 +133,7 @@ const App = () => {
       setCurrentTab('agents');
     } else if (category === 'kyc') {
       // Go directly to compliance assistant
+      setAgentFilter('kyc');
       setSelectedAgent('compliance_query');
       setCurrentTab('agents');
     } else if (category === 'operations' || category === 'finance') {
@@ -223,7 +224,7 @@ const App = () => {
                     <img src={rachelImage} alt="Rachel" className="large-pfp-img" />
                   </div>
                   <h3>Rachel</h3>
-                  <p className="large-role">Content and Comms Manager</p>
+                  <p className="large-role">Communications Manager</p>
                   <div className="large-task">
                     <div className="task-tag">News Curation</div>
                     <div className="task-tag">Custom Reports</div>
@@ -249,7 +250,7 @@ const App = () => {
                     <img src={danielImage} alt="Daniel" className="large-pfp-img" />
                   </div>
                   <h3>Daniel</h3>
-                  <p className="large-role">Financial Controller</p>
+                  <p className="large-role">Trading Manager</p>
                   <div className="large-task">
                     <div className="task-tag">Trade Verification</div>
                     <div className="task-tag">Position Management</div>

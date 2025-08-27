@@ -20,9 +20,9 @@ import danielImage from '../assets/male_4.png';
 // Agent personas data
 const agentProfiles = {
   kyc: { name: "Monica", role: "Compliance Manager", image: monicaImage },
-  content: { name: "Rachel", role: "Content and Comms Manager", image: rachelImage },
+  content: { name: "Rachel", role: "Communications Manager", image: rachelImage },
   operations: { name: "David", role: "Operations Manager", image: davidImage },
-  financial: { name: "Daniel", role: "Financial Controller", image: danielImage }
+  financial: { name: "Daniel", role: "Trading Manager", image: danielImage }
 };
 
 const HomePage = ({ onNavigate }) => {
@@ -295,7 +295,7 @@ const HomePage = ({ onNavigate }) => {
                 { 
                   id: 'kyc', 
                   title: 'Compliance co-pilot', 
-                  desc: 'KYC and Transaction Monitoring',
+                  desc: 'KYC and transaction monitoring',
                   color: '#990F3D',
                   features: ['Suspicious activity detection and regulatory filing']
                 },
