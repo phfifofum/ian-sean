@@ -136,7 +136,7 @@ const HomePage = ({ onNavigate }) => {
             className={activeSection >= 0 ? 'active' : ''}
             onClick={() => scrollToSection(0)}
           >
-            <div className="label-text">Concept</div>
+            <div className="label-text">Partner</div>
           </span>
           <span 
             className={activeSection >= 1 ? 'active' : ''}
