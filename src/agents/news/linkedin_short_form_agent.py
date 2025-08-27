@@ -120,12 +120,14 @@ STYLE: {style}
 
 Requirements:
 - Follow the EXACT format: Strong hook → Main point → 3 bullet points → "Read more here: [URL]" → Closing line
+- Complete format is more important than character count - NEVER truncate mid-sentence or mid-URL
 - Use "The only real [topic] advice/signal/truth you need:" or "MARKET UPDATE:" or "BULLION MARKET UPDATE:" as hooks
-- 3 bullet points with key facts/data
-- Replace [article_url] with the actual article URL
+- 3 concise bullet points with key facts/data
+- Replace [article_url] with the actual article URL (MUST include complete working URL)
 - Include relevant hashtags using "hashtag#[topic]" format
 - Strong closing line that ties to precious metals/finance theme
 - Professional tone for financial audience
+- Prioritize complete, readable content over strict character limits
 
 Generate the LinkedIn post following this EXACT structure:
 """
@@ -134,6 +136,16 @@ Generate the LinkedIn post following this EXACT structure:
             response = await self.intelligence_service.llm.ainvoke(prompt)
             
             post_content = response.content.strip()
+            
+            # Remove quotes if Claude wrapped the response in them
+            if post_content.startswith('"') and post_content.endswith('"'):
+                post_content = post_content[1:-1]
+            
+            # Debug logging to trace truncation
+            logger.info(f"🔍 RAW LLM RESPONSE LENGTH: {len(post_content)}")
+            logger.info(f"🔍 RAW LLM RESPONSE (first 200 chars): {post_content[:200]}")
+            logger.info(f"🔍 RAW LLM RESPONSE (last 100 chars): {post_content[-100:] if len(post_content) > 100 else post_content}")
+            logger.info(f"🔍 RAW LLM CONTAINS FULL URL: {'https://' in post_content and not post_content.endswith('...')}")
             
             # Extract hashtags and clean content
             hashtags = self._extract_hashtags(post_content)
@@ -305,13 +317,16 @@ Follow the smart money."
     
     def _clean_post_content(self, content: str) -> str:
         """Clean and format post content"""
+        logger.info(f"🔍 _clean_post_content INPUT LENGTH: {len(content)}")
+        logger.info(f"🔍 _clean_post_content INPUT ENDS WITH: {content[-50:] if len(content) > 50 else content}")
+        
         # Remove extra whitespace and ensure proper formatting
         cleaned = ' '.join(content.split())
         
-        # Ensure it's under 280 characters
-        if len(cleaned) > 280:
-            cleaned = cleaned[:277] + "..."
-            
+        logger.info(f"🔍 _clean_post_content OUTPUT LENGTH: {len(cleaned)}")
+        logger.info(f"🔍 _clean_post_content OUTPUT ENDS WITH: {cleaned[-50:] if len(cleaned) > 50 else cleaned}")
+        
+        # No forced truncation - let the LLM handle length naturally
         return cleaned
     
     def _calculate_engagement_score(self, content: str, topics: List[str], sentiment: float) -> int:

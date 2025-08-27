@@ -13,24 +13,17 @@ const LinkedInLongChat = () => {
     setMessages([{
       id: 1,
       type: 'assistant',
-      content: `Hello! I'm your LinkedIn Long-Form Post agent. 📄
+      content: `I create long-form LinkedIn posts that challenge conventional thinking in financial services.
 
-I create comprehensive LinkedIn posts (400-800 words) that establish thought leadership in financial services.
+I can write posts about:
+• Market analysis and economic trends
+• Investment strategies and portfolio insights  
+• Industry commentary and predictions
+• Financial policy and regulatory changes
 
-I can help you write long-form posts about:
-• Market analysis and predictions
-• Investment strategies
-• Economic trends and insights
-• Industry expertise pieces
+Posts are written in a direct, conversational style with data-driven insights and complete source citations.
 
-Each post includes:
-📝 Direct, conversational tone
-💡 Expert insights and analysis
-📊 Data-driven conclusions
-🔗 Source citations and references
-🎯 Engaging format for LinkedIn
-
-What topic would you like me to write a comprehensive post about?`,
+What financial topic would you like me to analyze?`,
       timestamp: new Date()
     }]);
   }, []);
@@ -153,7 +146,14 @@ Please try again with a different topic or check if the service is available.`,
     formatted += `• Word Count: ${result.word_count || 'N/A'} words\n`;
     formatted += `• Reading Time: ${result.reading_time || 'N/A'} minutes\n`;
     formatted += `• Style: ${result.style || style}\n`;
-    formatted += `• SEO Score: ${result.seo_score || 'N/A'}/100\n\n`;
+    formatted += `• Articles Analyzed: ${result.articles_analyzed || result.source_articles || 'N/A'}\n`;
+    
+    // Add source URLs if available
+    if (result.sources && result.sources.length > 0) {
+      formatted += `• Source URLs: ${result.sources.length} articles\n`;
+    }
+    
+    formatted += `\n`;
 
     if (result.key_topics && result.key_topics.length > 0) {
       formatted += `🎯 **Key Topics:** ${result.key_topics.join(', ')}\n\n`;
@@ -163,30 +163,28 @@ Please try again with a different topic or check if the service is available.`,
       formatted += `🔍 **SEO Keywords:** ${result.target_keywords.join(', ')}\n\n`;
     }
 
-    if (result.sections && result.sections.length > 0) {
-      console.log('📋 LinkedIn Long: Processing sections array:', result.sections);
-      formatted += `📋 **Article Structure:**\n`;
-      result.sections.forEach((section, index) => {
-        console.log(`📋 LinkedIn Long: Section ${index + 1}:`, section);
-        if (typeof section === 'object' && section.title) {
-          formatted += `${index + 1}. **${section.title}**\n`;
-          if (section.content && section.content.trim()) {
-            const preview = section.content.trim().substring(0, 100);
-            formatted += `   ${preview}${section.content.length > 100 ? '...' : ''}\n`;
-          }
-        } else {
-          formatted += `${index + 1}. ${section}\n`;
-        }
+    // Add source URLs section
+    if (result.source_articles && result.source_articles.length > 0) {
+      formatted += `📚 **Source Articles:**\n`;
+      result.source_articles.forEach((article, index) => {
+        const title = article.title || `Article ${index + 1}`;
+        const url = article.url || '#';
+        formatted += `${index + 1}. [${title}](${url})\n`;
       });
       formatted += `\n`;
     }
 
-    if (result.source_articles && result.source_articles.length > 0) {
-      formatted += `📚 **Sources Referenced:**\n`;
-      result.source_articles.slice(0, 5).forEach((article, index) => {
-        formatted += `${index + 1}. [${article.title}](${article.url})\n`;
+    // Replace Article Structure with Source URLs
+    if (result.sources && result.sources.length > 0) {
+      formatted += `📚 **Source URLs:**\n`;
+      result.sources.forEach((source, index) => {
+        // Create clickable URLs from domain names
+        const url = source.startsWith('http') ? source : `https://${source}`;
+        formatted += `${index + 1}. [${source}](${url})\n`;
       });
+      formatted += `\n`;
     }
+
 
     console.log('✨ LinkedIn Long: Formatted article response:', formatted.substring(0, 200) + '...');
     return formatted;

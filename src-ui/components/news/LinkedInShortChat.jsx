@@ -71,6 +71,22 @@ What topic would you like me to create a LinkedIn post about?`,
       const data = await response.json();
 
       if (data.success && data.result) {
+        console.log('✅ LinkedIn Short: Full response received:', data.result);
+        console.log('✅ LinkedIn Short: Post content length:', data.result.post_content?.length);
+        console.log('✅ LinkedIn Short: Character count from backend:', data.result.character_count);
+        console.log('✅ LinkedIn Short: Full post content (start):', data.result.post_content?.substring(0, 100));
+        console.log('✅ LinkedIn Short: Full post content (end):', data.result.post_content?.substring(-100));
+        console.log('✅ LinkedIn Short: Contains "Read more here"?', data.result.post_content?.includes('Read more here'));
+        console.log('✅ LinkedIn Short: Contains full URL?', data.result.post_content?.includes('https://'));
+        
+        // Log full content in chunks to avoid console truncation
+        if (data.result.post_content) {
+          const content = data.result.post_content;
+          console.log('=== FULL POST CONTENT (Part 1) ===', content.substring(0, 200));
+          console.log('=== FULL POST CONTENT (Part 2) ===', content.substring(200, 400));
+          console.log('=== FULL POST CONTENT (Part 3) ===', content.substring(400));
+        }
+        
         const assistantMessage = {
           id: Date.now() + 1,
           type: 'assistant',
@@ -102,7 +118,17 @@ Please try again with a different topic or check if the service is available.`,
 
     let formatted = `📱 **Your LinkedIn Post is Ready!**\n\n`;
     formatted += `---\n\n`;
-    formatted += `"${result.post_content}"\n\n`;
+    
+    // Clean up the post content for display
+    let postContent = result.post_content;
+    // Remove quotes if present
+    if (postContent.startsWith('"') && postContent.endsWith('"')) {
+      postContent = postContent.slice(1, -1);
+    }
+    // Convert hashtag# format to proper hashtags
+    postContent = postContent.replace(/hashtag#/g, '#');
+    
+    formatted += `${postContent}\n\n`;
     formatted += `---\n\n`;
     
     formatted += `📊 **Post Analytics:**\n`;

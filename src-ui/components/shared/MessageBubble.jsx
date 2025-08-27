@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 const MessageBubble = ({ type, content, timestamp, isLoading }) => {
   const formatTimestamp = (timestamp) => {
@@ -8,6 +9,12 @@ const MessageBubble = ({ type, content, timestamp, isLoading }) => {
       hour: '2-digit', 
       minute: '2-digit' 
     });
+  };
+
+  const makeUrlsClickable = (text) => {
+    // Convert plain URLs to markdown links
+    const urlRegex = /(https?:\/\/[^\s]+)/g;
+    return text.replace(urlRegex, '[$1]($1)');
   };
 
   if (isLoading && type === 'assistant') {
@@ -40,8 +47,13 @@ const MessageBubble = ({ type, content, timestamp, isLoading }) => {
       <div className="message-content">
         {typeof content === 'string' ? (
           <div className="markdown-content">
-            <ReactMarkdown>
-              {content.replace(/• /g, '\n- ')}
+            <ReactMarkdown 
+              remarkPlugins={[remarkGfm]}
+              components={{
+                a: ({node, ...props}) => <a {...props} target="_blank" rel="noopener noreferrer" />
+              }}
+            >
+              {makeUrlsClickable(content.replace(/• /g, '\n- '))}
             </ReactMarkdown>
           </div>
         ) : (
