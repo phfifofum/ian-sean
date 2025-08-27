@@ -106,6 +106,10 @@ const App = () => {
     setCurrentTab(tab);
     if (tab === 'home') {
       setSelectedAgent(null);
+    } else if (tab === 'agents' && !selectedAgent) {
+      // Default to KYC compliance chat when agents tab is clicked
+      setSelectedAgent('compliance_query');
+      setAgentFilter('kyc');
     }
   };
 
