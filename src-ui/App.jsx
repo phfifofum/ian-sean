@@ -81,9 +81,9 @@ const App = () => {
     },
     {
       id: 'linkedin_long',
-      name: 'LinkedIn Long Articles',
+      name: 'LinkedIn Long Form Posts',
       category: 'News & Content',
-      description: 'Comprehensive thought leadership articles',
+      description: 'Comprehensive thought leadership posts',
       component: LinkedInLongChat
     },
     {

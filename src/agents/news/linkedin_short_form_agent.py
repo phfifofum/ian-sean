@@ -104,7 +104,7 @@ class LinkedInShortFormAgent:
             examples = self._get_style_examples(style)
             
             prompt = f"""
-Create a compelling LinkedIn short-form post (under 280 characters) from this financial news article.
+Create a compelling LinkedIn post following the EXACT format from the examples below.
 
 ARTICLE DATA:
 - Title: {title}
@@ -112,20 +112,22 @@ ARTICLE DATA:
 - Source: {source}
 - Topics: {', '.join(topics[:3])}
 - Sentiment: {sentiment}
+- URL: {article_data.get('url', '')}
 
 STYLE: {style}
 
 {examples}
 
 Requirements:
-- Under 280 characters total
-- Professional tone appropriate for LinkedIn
-- Include 1-2 relevant financial hashtags
-- Focus on key insight or market implication
-- End with engaging question or call-to-action
-- No clickbait language
+- Follow the EXACT format: Strong hook → Main point → 3 bullet points → "Read more here: [URL]" → Closing line
+- Use "The only real [topic] advice/signal/truth you need:" or "MARKET UPDATE:" or "BULLION MARKET UPDATE:" as hooks
+- 3 bullet points with key facts/data
+- Replace [article_url] with the actual article URL
+- Include relevant hashtags using "hashtag#[topic]" format
+- Strong closing line that ties to precious metals/finance theme
+- Professional tone for financial audience
 
-Generate the LinkedIn post:
+Generate the LinkedIn post following this EXACT structure:
 """
             
             # Use the intelligence service's LLM directly (temporary fix)
@@ -165,35 +167,131 @@ Generate the LinkedIn post:
         """Get one-shot examples for different LinkedIn styles"""
         examples = {
             "professional": """
-EXAMPLE INPUT: Gold prices surge 3% as inflation fears mount, reaching $2,150/oz
-EXAMPLE OUTPUT: "Gold hits $2,150/oz as inflation concerns drive safe-haven demand 📈 Central bank policies remain under scrutiny. How are you positioning your portfolio? #Gold #Inflation"
+EXAMPLE INPUT: Gold prices surge 3% as inflation fears mount, reaching $2,150/oz amid Fed uncertainty
+EXAMPLE OUTPUT: "The only real market signal you need:
 
-EXAMPLE INPUT: Federal Reserve signals potential rate cuts in Q4 2024
-EXAMPLE OUTPUT: "Fed hints at Q4 rate cuts - markets rally on dovish signals 🏦 Economic data will be crucial in coming months. What's your rate outlook? #FederalReserve #InterestRates"
+Watch the gold price.
+
+3 key moves happening right now:
+
+• Gold hits $2,150/oz (+3% today)
+• Inflation fears driving safe-haven demand  
+• Fed uncertainty creating volatility
+
+Read more here: [article_url]
+
+Physical assets in uncertain times."
+
+EXAMPLE INPUT: Federal Reserve signals potential rate cuts, markets rally on dovish tone
+EXAMPLE OUTPUT: "The only real Fed guidance that matters:
+
+Actions, not words.
+
+Rate cut signals creating market moves:
+
+• Markets rally on dovish Fed tone
+• Bond yields dropping across the curve
+• Dollar weakening against major currencies
+
+Read more here: [article_url]
+
+Policy shifts drive precious metals demand."
 """,
             
             "thought_leader": """
-EXAMPLE INPUT: Cryptocurrency adoption increases among institutional investors
-EXAMPLE OUTPUT: "Institutional crypto adoption isn't just a trend—it's a paradigm shift 🌐 Traditional finance is embracing digital assets faster than ever. The question isn't if, but when will your organization adapt? #Crypto #DigitalAssets"
+EXAMPLE INPUT: Cryptocurrency adoption increases among institutional investors, BlackRock leads with new crypto ETFs
+EXAMPLE OUTPUT: "The only real crypto advice you need:
 
-EXAMPLE INPUT: ESG investing shows mixed performance results in 2024
-EXAMPLE OUTPUT: "ESG performance data reveals a critical truth: purpose and profit aren't always aligned 📊 Smart investors are looking beyond the hype. How do you balance values with returns? #ESG #SustainableInvesting"
+Follow the institutional money.
+
+3 moves that prove crypto is mainstream:
+
+• BlackRock launches new crypto ETFs
+• Pension funds allocating 5% to digital assets
+• Major banks offering crypto custody services
+
+Read more here: [article_url]
+
+When institutions move, markets follow."
+
+EXAMPLE INPUT: ESG investing shows mixed performance results, sustainability metrics under scrutiny
+EXAMPLE OUTPUT: "The only real ESG truth:
+
+Measure what matters.
+
+Performance reality check:
+
+• Mixed results challenge ESG assumptions
+• Sustainability metrics need standardization
+• Investors demanding better transparency
+
+Read more here: [article_url]
+
+Purpose and profit don't always align."
 """,
             
             "data_driven": """
-EXAMPLE INPUT: S&P 500 reaches new all-time high of 4,850 points
-EXAMPLE OUTPUT: "📊 S&P 500: New ATH at 4,850 (+2.3% vs last month) • Tech sector leading with 15% gains • P/E ratio now at 24.5x Data suggests momentum, but valuations stretched. Thoughts? #SP500 #Markets"
+EXAMPLE INPUT: S&P 500 reaches new all-time high of 4,850 points, tech sector leads gains
+EXAMPLE OUTPUT: "MARKET UPDATE:
 
-EXAMPLE INPUT: Oil prices drop 5% following OPEC production increase
-EXAMPLE OUTPUT: "📉 Oil prices: -5% today following OPEC+ decision • Production up 500k barrels/day • Current: $78.50/barrel vs $82.75 last week Supply dynamics shifting. Impact on energy stocks? #Oil #Energy"
+S&P 500 breaks records again.
+
+Key numbers driving the rally:
+
+📊 New ATH: 4,850 (+2.3% vs last month)
+📊 Tech sector: +15% gains leading charge  
+📊 P/E ratio: 24.5x (stretched valuations)
+
+Read more here: [article_url]
+
+Data suggests momentum, but watch valuations."
+
+EXAMPLE INPUT: Oil prices drop 5% following OPEC production increase, supply dynamics shift
+EXAMPLE OUTPUT: "ENERGY UPDATE:
+
+Oil prices take a hit.
+
+OPEC+ moves changing the game:
+
+📉 Oil down 5% today ($78.50/barrel)
+📉 Production up 500k barrels/day
+📉 Supply dynamics shifting globally
+
+Read more here: [article_url]
+
+hashtag#Oil hashtag#Energy supply chain impacts ahead."
 """,
             
-            "conversational": """
-EXAMPLE INPUT: Real estate market shows signs of cooling in major cities
-EXAMPLE OUTPUT: "Just saw the latest housing data - things are definitely cooling off in major cities 🏠 Inventory up 20%, prices stabilizing. Anyone else seeing this in your market? #RealEstate #Housing"
+            "bullion_market": """
+EXAMPLE INPUT: Gold prices surge amid Fed rate uncertainty, silver and platinum follow
+EXAMPLE OUTPUT: "BULLION MARKET UPDATE:
 
-EXAMPLE INPUT: Small business confidence index drops to lowest level this year
-EXAMPLE OUTPUT: "Small business owners are feeling the pressure right now 😟 Confidence index at year-low. As someone who works with SMBs daily, I'm seeing it firsthand. How's your business holding up? #SmallBusiness"
+Jackson Hole signals rate uncertainty.
+
+Global scramble for resources accelerating:
+
+— hashtag#Gold: $2,150/oz (+3% today)
+— hashtag#Silver: Following gold higher  
+— hashtag#Platinum: Supply concerns mounting
+
+Read more here: [article_url]
+
+Physical assets in uncertain times."
+
+EXAMPLE INPUT: Central banks increase gold reserves, de-dollarization trend continues
+EXAMPLE OUTPUT: "The only real monetary truth:
+
+Central banks are buying gold.
+
+De-dollarization moves gaining momentum:
+
+— CB gold reserves up 15% this year
+— BRICS nations leading the charge
+— Dollar dominance being questioned
+
+Read more here: [article_url]
+
+Follow the smart money."
 """
         }
         

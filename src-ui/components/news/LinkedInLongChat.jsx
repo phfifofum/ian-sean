@@ -13,24 +13,24 @@ const LinkedInLongChat = () => {
     setMessages([{
       id: 1,
       type: 'assistant',
-      content: `Hello! I'm your LinkedIn Long-Form Article agent. 📄
+      content: `Hello! I'm your LinkedIn Long-Form Post agent. 📄
 
-I create comprehensive LinkedIn articles (1000-3000 words) that establish thought leadership in financial services.
+I create comprehensive LinkedIn posts (400-800 words) that establish thought leadership in financial services.
 
-I can help you write articles about:
+I can help you write long-form posts about:
 • Market analysis and predictions
 • Investment strategies
 • Economic trends and insights
 • Industry expertise pieces
 
-Each article includes:
-📝 Professional structure with sections
+Each post includes:
+📝 Direct, conversational tone
 💡 Expert insights and analysis
 📊 Data-driven conclusions
 🔗 Source citations and references
-🎯 SEO optimization for LinkedIn
+🎯 Engaging format for LinkedIn
 
-What topic would you like me to write a comprehensive article about?`,
+What topic would you like me to write a comprehensive post about?`,
       timestamp: new Date()
     }]);
   }, []);
@@ -139,7 +139,7 @@ Please try again with a different topic or check if the service is available.`,
 
     console.log('✨ LinkedIn Long: Found article content, formatting response');
     
-    let formatted = `📄 **Your LinkedIn Article is Ready!**\n\n`;
+    let formatted = `📄 **Your LinkedIn Long Form Post is Ready!**\n\n`;
     
     if (result.title) {
       formatted += `**Title:** "${result.title}"\n\n`;
@@ -195,7 +195,7 @@ Please try again with a different topic or check if the service is available.`,
   return (
     <div className="agent-chat-container">
       <div className="chat-header">
-        <h2>📄 LinkedIn Long-Form Articles</h2>
+        <h2>📄 LinkedIn Long Form Posts</h2>
         <div className="chat-options">
           <label>
             Research Period: 

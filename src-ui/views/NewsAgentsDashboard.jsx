@@ -24,9 +24,9 @@ const NewsAgentsDashboard = ({ onNavigate }) => {
     },
     {
       id: 'linkedin_long',
-      title: '📄 LinkedIn Long Articles',
-      description: 'Comprehensive thought leadership articles',
-      features: ['1000-3000 words', 'SEO optimization', 'Professional structure', 'Source citations'],
+      title: '📄 LinkedIn Long Form Posts',
+      description: 'Comprehensive thought leadership posts',
+      features: ['400-800 words', 'Conversational tone', 'Professional insights', 'Source citations'],
       component: LinkedInLongChat
     }
   ];

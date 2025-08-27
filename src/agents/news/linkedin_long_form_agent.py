@@ -119,7 +119,7 @@ class LinkedInLongFormAgent:
             examples = self._get_article_examples(style)
             
             prompt = f"""
-Create a comprehensive LinkedIn article on the theme: "{theme}"
+Create a compelling LinkedIn post that challenges conventional thinking on the theme: "{theme}"
 
 ARTICLE SOURCES:
 {self._format_article_sources(article_summaries)}
@@ -129,16 +129,20 @@ STYLE: {style}
 {examples}
 
 Requirements:
-- 800-1200 words
-- Professional, engaging tone
-- Clear structure with headers
-- Data-driven insights where possible  
-- Actionable takeaways for professionals
-- Proper LinkedIn formatting
-- Include relevant hashtags (5-8)
-- End with thought-provoking questions for engagement
+- 400-800 words (LinkedIn post, not article)
+- Direct, conversational tone without hyperbole
+- Start with a clear, factual statement
+- Support arguments with data and specific examples
+- Include personal insights or industry experience
+- Use short paragraphs for readability
+- Avoid clichés and dramatic emphasis
+- Avoid "it's not X, it's Y" constructions
+- Avoid repetitive sentence structures
+- End with a direct, actionable statement
+- Include relevant hashtags
+- Written like you're speaking directly to finance professionals
 
-Generate the complete LinkedIn article:
+Generate a straightforward, long-form LinkedIn POST that informs and engages:
 """
             
             # Use the intelligence service's LLM directly (temporary fix)
@@ -248,94 +252,93 @@ Generate the thought leadership post:
         """Get structure examples for different article styles"""
         examples = {
             "thought_leadership": """
-EXAMPLE STRUCTURE:
-Title: "The Hidden Cost of Market Volatility: What Every Investor Needs to Know"
+INPUT: Federal deficit spending reaches record levels, government debt increases dramatically
+OUTPUT: The U.S. government has borrowed $1 Trillion in 48 days.
 
-Opening Hook: "Last week's market turbulence revealed something troubling: most investors are playing a game they don't understand."
+This is just an absurd amount and the problem most people don't comprehend the magnitude of that number.
 
-Section 1: The Current Landscape
-- Data point: Market volatility increased 40% YoY
-- Personal observation from 15 years in finance
+Allegedly this economy is rocking but they spend like it's WW II. What will they do if there is actually a recession?
 
-Section 2: The Deeper Issue
-- Why traditional advice fails in current environment
-- 3 specific examples from recent client experiences
+Government spending is up 10% year over year. Did the population grow by 10%? Did the roads get 10% better? Did income increase by 10%?
 
-Section 3: A Better Framework
-- Alternative approach with actionable steps
-- Expected outcomes and timeline
+You would think with all these amazing news about the money from the tariffs coming in, all these immigrants deported who allegedly lived off the government and all the cuts of government waste we would see the opposite.
 
-Conclusion: "The question isn't whether markets will remain volatile—it's whether you'll be prepared."
+These are all peanuts compared to the spending on interest, military and entitlements but somehow people get all fired up about the peanuts.
 
-Questions: "How are you adapting your investment strategy? What's worked for you in volatile markets?"
+If you think any of these peanuts tilts the needle you are being played. Look over there and don't look here. Good old divide and conquer strategy.
 
-#InvestmentStrategy #MarketVolatility #WealthManagement #FinancialPlanning #RiskManagement
+Nothing will stop this train.
+
+You better brace for impact.
+
+Onward and Upward.
 """,
             
             "market_analysis": """
-EXAMPLE STRUCTURE:
-Title: "Fed Policy Shift: Three Scenarios Every Professional Should Consider"
+INPUT: Business strategy mistakes, confusing goals with strategy, leadership challenges
+OUTPUT: Please tell me you aren't making this mistake.
 
-Executive Summary: "The Federal Reserve's recent signals suggest a major policy shift. Here's what the data tells us—and what it doesn't."
+It's the oldest error in the strategy book.
+But it's also the most common.
 
-Section 1: What Just Happened
-- Timeline of key Fed communications
-- Market reactions by sector
-- Historical context (similar situations in 1995, 2007, 2019)
+(And the most damaging)
 
-Section 2: Three Possible Scenarios
-Scenario A: Soft Landing (40% probability)
-- Key indicators to watch
-- Investment implications
+—> Confusing "strategy" with "goals"
 
-Scenario B: Delayed Recession (35% probability)
-- Warning signs
-- Defensive positioning
+I can't count the number of times I've heard things like this:
 
-Scenario C: Policy Error (25% probability)
-- Historical precedents
-- Crisis preparation
+"Our strategy is to double our turnover"
+"Our strategy is to become number one"
+"Our strategy is to dominate new markets"
+"Our strategy is to deliver excellence"
 
-Action Items:
-1. Rebalance portfolios by month-end
-2. Increase cash positions
-3. Review risk tolerance with clients
+What do all of these "strategies" have in common?
 
-#FederalReserve #MonetaryPolicy #EconomicForecast #PortfolioManagement #MarketAnalysis
+You got it - they're not strategies at all. They're goals. They're wishes. They're things you'd LIKE to happen, but which offer no indication as to HOW they'll happen.
+
+When you have a "strategy" like this, you know what you're doing?
+
+You're abdicating responsibility.
+
+You're saying to your team "hey, this is what I want you to do, but I'm not going to tell you how, you've just gotta figure that out".
+
+This is not leadership.
+This is cowardice.
+
+A true strategy involves giving your team the solution. Telling them exactly what play is going to make this goal a reality, so they can go off and execute.
+
+There's an easy trick to tell if you've done this well:
+
+—> Nobody asks "how?"
+
+The second someone asks how they're going to do something, you know you haven't done your job.
+
+This is your job.
+They're counting on you.
+Don't let them down.
 """,
             
             "educational": """
-EXAMPLE STRUCTURE:
-Title: "Understanding Inflation: A Finance Professional's Guide to the Real Impact"
+INPUT: Employee management, team motivation, business leadership, AI impact on workforce
+OUTPUT: Your business is nothing without its people. Make sure you treat them right.
 
-Why This Matters: "Inflation isn't just a number—it's reshaping how we think about money, savings, and investment strategies."
+Right now, lots of founders are getting excited about AI and treating their people as secondary. Or worse, disposable.
 
-The Basics (for context):
-- CPI vs Core CPI vs PCE
-- How inflation is measured
-- Historical perspective (1970s vs today)
+But tech trends come and go. A loyal and happy team is a more important driver of your company's success.
 
-The Professional Impact:
-- Client portfolio implications
-- Asset allocation adjustments
-- Communication strategies for different client types
+Here are some ways to motivate your team & empower every individual to do their best work.
 
-Real-World Application:
-- Case study: Retiree portfolio adjustment
-- Case study: Young professional savings strategy
-- Case study: Business owner cash management
+🤝 Hand people responsibilities rather than tasks. Let them prove themselves without micromanagement.
 
-Advanced Considerations:
-- Currency hedging
-- Real asset allocation
-- International diversification
+🤝 Focus on constructive feedback & solutions rather than the cause of problems. That way your people will feel safe to admit when mistakes happen.
 
-Key Takeaways:
-1. Monitor multiple inflation measures
-2. Adjust client communications
-3. Rebalance with inflation in mind
+🤝 Avoid hierarchies and encourage ideas and contributions from all team members.
 
-#InflationHedging #FinancialEducation #PortfolioManagement #WealthManagement #EconomicEducation
+🤝 Be honest and transparent. Building trust takes time but is worth the time and effort you invest in building it.
+
+🤝 Recognise people's efforts. People perform better when they feel their work is appreciated.
+
+Putting your people first benefits everyone. Don't let exciting new tech distract you from how important that is.
 """,
             
             "industry_insight": """
