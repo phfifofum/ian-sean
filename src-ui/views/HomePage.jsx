@@ -395,7 +395,7 @@ const HomePage = ({ onNavigate }) => {
         <div className="tier-content">
           <div className="tier-header">
             <h2>Bullion Agents Ecosystem</h2>
-            <p>Our vision is an ecosystem of interconnected partners, automated compliance, shared intelligence, and exponential value</p>
+            <p>Our vision is a smart ecosystem of interconnected partners, automated compliance, shared intelligence, and exponential value</p>
             <div style={{
               marginTop: '15px',
               display: 'inline-flex',
