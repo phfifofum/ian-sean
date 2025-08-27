@@ -8,6 +8,7 @@ const ComplianceQueryChat = () => {
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [showCustomerModal, setShowCustomerModal] = useState(false);
+  const [showTriggersDropdown, setShowTriggersDropdown] = useState(false);
 
   useEffect(() => {
     // Welcome message
@@ -121,6 +122,30 @@ Please try again with a different question or check if the compliance service is
   };
 
 
+  const handleTriggerSelect = (triggerType) => {
+    setShowTriggersDropdown(false);
+    
+    switch (triggerType) {
+      case 'new-customer':
+        setShowCustomerModal(true);
+        break;
+      case 'transaction':
+        // Add transaction trigger logic here
+        console.log('Transaction trigger selected');
+        break;
+      case 'investigation':
+        // Add investigation trigger logic here
+        console.log('Investigation trigger selected');
+        break;
+      case 'annual-review':
+        // Add annual review trigger logic here
+        console.log('Annual review trigger selected');
+        break;
+      default:
+        break;
+    }
+  };
+
   const handleCustomerCreated = (customerData) => {
     console.log('✅ Customer created successfully:', customerData);
     
@@ -180,25 +205,103 @@ ${customerData.next_steps && customerData.next_steps.length > 0
           <div>
             <h2>⚖️ KYC & Compliance</h2>
           </div>
-          <button 
-            className="add-customer-btn"
-            onClick={() => setShowCustomerModal(true)}
-            style={{
-              backgroundColor: '#990F3D',
-              color: 'white',
-              border: 'none',
-              padding: '12px 20px',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              fontSize: '0.9rem',
-              fontWeight: '600',
-              transition: 'all 0.3s ease'
-            }}
-            onMouseOver={(e) => e.target.style.backgroundColor = '#7a0c31'}
-            onMouseOut={(e) => e.target.style.backgroundColor = '#990F3D'}
-          >
-            + Add New Customer
-          </button>
+          <div style={{ position: 'relative', display: 'inline-block' }}>
+            <button 
+              className="triggers-dropdown-btn"
+              onClick={() => setShowTriggersDropdown(!showTriggersDropdown)}
+              style={{
+                backgroundColor: '#990F3D',
+                color: 'white',
+                border: 'none',
+                padding: '12px 20px',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                fontSize: '0.9rem',
+                fontWeight: '600',
+                transition: 'all 0.3s ease',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+              }}
+              onMouseOver={(e) => e.target.style.backgroundColor = '#7a0c31'}
+              onMouseOut={(e) => e.target.style.backgroundColor = '#990F3D'}
+            >
+              Triggers ▼
+            </button>
+            
+            {showTriggersDropdown && (
+              <div 
+                style={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: '0',
+                  backgroundColor: 'white',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '8px',
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
+                  zIndex: 1000,
+                  minWidth: '200px',
+                  marginTop: '4px'
+                }}
+              >
+                <div 
+                  onClick={() => handleTriggerSelect('new-customer')}
+                  style={{
+                    padding: '12px 16px',
+                    cursor: 'pointer',
+                    borderBottom: '1px solid #f1f5f9',
+                    fontSize: '0.9rem',
+                    transition: 'background-color 0.2s'
+                  }}
+                  onMouseOver={(e) => e.target.style.backgroundColor = '#f8f9fa'}
+                  onMouseOut={(e) => e.target.style.backgroundColor = 'white'}
+                >
+                  + New Customer
+                </div>
+                <div 
+                  onClick={() => handleTriggerSelect('transaction')}
+                  style={{
+                    padding: '12px 16px',
+                    cursor: 'pointer',
+                    borderBottom: '1px solid #f1f5f9',
+                    fontSize: '0.9rem',
+                    transition: 'background-color 0.2s'
+                  }}
+                  onMouseOver={(e) => e.target.style.backgroundColor = '#f8f9fa'}
+                  onMouseOut={(e) => e.target.style.backgroundColor = 'white'}
+                >
+                  + Transaction
+                </div>
+                <div 
+                  onClick={() => handleTriggerSelect('investigation')}
+                  style={{
+                    padding: '12px 16px',
+                    cursor: 'pointer',
+                    borderBottom: '1px solid #f1f5f9',
+                    fontSize: '0.9rem',
+                    transition: 'background-color 0.2s'
+                  }}
+                  onMouseOver={(e) => e.target.style.backgroundColor = '#f8f9fa'}
+                  onMouseOut={(e) => e.target.style.backgroundColor = 'white'}
+                >
+                  + Investigation
+                </div>
+                <div 
+                  onClick={() => handleTriggerSelect('annual-review')}
+                  style={{
+                    padding: '12px 16px',
+                    cursor: 'pointer',
+                    fontSize: '0.9rem',
+                    transition: 'background-color 0.2s'
+                  }}
+                  onMouseOver={(e) => e.target.style.backgroundColor = '#f8f9fa'}
+                  onMouseOut={(e) => e.target.style.backgroundColor = 'white'}
+                >
+                  + Annual Review
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
       
