@@ -287,24 +287,57 @@ Which specialized supervisor should handle this request? Use the handoff_to_subg
             "messages": [HumanMessage(content=f"Fallback routing to {fallback_subgraph} due to routing error")]
         }
 
-# Simple placeholder subgraphs (monitoring and investigation)
-async def monitoring_supervisor_placeholder(state: KYCMasterState) -> Dict[str, Any]:
-    """Placeholder monitoring supervisor"""
-    logger.info("🔍 Monitoring supervisor processing request...")
+# Monitoring supervisor node that uses the official swarm
+async def monitoring_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
+    """Monitoring supervisor that uses the official KYC monitoring swarm"""
+    logger.info("🔍 Monitoring supervisor processing transaction...")
     
-    result = {
-        "supervisor": "monitoring_supervisor",
-        "status": "completed",
-        "summary": "Transaction monitoring completed - no suspicious activity detected",
-        "recommendations": ["Continue standard monitoring", "No immediate action required"],
-        "confidence_score": 0.85
-    }
-    
-    return {
-        "final_result": result,
-        "workflow_status": "completed",
-        "messages": [HumanMessage(content=f"Monitoring analysis completed: {result['summary']}")]
-    }
+    try:
+        from .kyc_monitoring_official_swarm import create_kyc_monitoring_official_swarm
+        
+        # Get transaction ID from the request (you may need to adapt this based on your data flow)
+        customer_id = state.get("customer_id")
+        transaction_id = state.get("user_query", "unknown_transaction")  # Adapt as needed
+        
+        # Create and use the monitoring swarm
+        swarm = create_kyc_monitoring_official_swarm()
+        result = await swarm.monitor_transaction(transaction_id)
+        
+        # Format result for master supervisor
+        monitoring_result = {
+            "supervisor": "monitoring_supervisor",
+            "status": "completed",
+            "summary": f"Transaction monitoring completed - Decision: {result.get('decision', 'unknown')}",
+            "decision": result.get("decision"),
+            "risk_score": result.get("overall_risk_score", 0.0),
+            "reasoning": result.get("reasoning", []),
+            "swarm_result": result,
+            "confidence_score": 0.95
+        }
+        
+        return {
+            "final_result": monitoring_result,
+            "workflow_status": "completed",
+            "messages": [HumanMessage(content=f"MONITORING_SUPERVISOR TASK COMPLETE: {monitoring_result['summary']}")]
+        }
+        
+    except Exception as e:
+        logger.error(f"❌ Monitoring supervisor failed: {e}")
+        
+        fallback_result = {
+            "supervisor": "monitoring_supervisor",
+            "status": "error", 
+            "summary": f"Monitoring failed: {str(e)}",
+            "error": str(e)
+        }
+        
+        return {
+            "final_result": fallback_result,
+            "workflow_status": "completed",
+            "messages": [HumanMessage(content=f"MONITORING_SUPERVISOR TASK COMPLETE: Monitoring failed due to error")]
+        }
+
+# Simple placeholder subgraphs (investigation only - monitoring now uses official swarm)
 
 async def investigation_supervisor_placeholder(state: KYCMasterState) -> Dict[str, Any]:
     """Placeholder investigation supervisor"""  
@@ -348,7 +381,7 @@ def create_kyc_master_workflow():
     
     workflow.add_node("onboarding_supervisor", onboarding_subgraph)
     workflow.add_node("communication_supervisor", communication_subgraph)
-    workflow.add_node("monitoring_supervisor", monitoring_supervisor_placeholder)
+    workflow.add_node("monitoring_supervisor", monitoring_supervisor_node)
     workflow.add_node("investigation_supervisor", investigation_supervisor_placeholder)
     
     # Set entry point
