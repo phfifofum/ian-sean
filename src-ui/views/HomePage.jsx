@@ -11,6 +11,20 @@ import {
   SparklesIcon
 } from '@heroicons/react/24/outline';
 
+// Agent profile pictures
+import rachelImage from '../assets/female_3.png';
+import monicaImage from '../assets/female_1.png';
+import davidImage from '../assets/male_2.png';
+import danielImage from '../assets/male_4.png';
+
+// Agent personas data
+const agentProfiles = {
+  kyc: { name: "Monica", role: "Compliance Manager", image: monicaImage },
+  content: { name: "Rachel", role: "Content and Comms Manager", image: rachelImage },
+  operations: { name: "David", role: "Operations Manager", image: davidImage },
+  financial: { name: "Daniel", role: "Financial Controller", image: danielImage }
+};
+
 const HomePage = ({ onNavigate }) => {
   const [activeSection, setActiveSection] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -280,31 +294,31 @@ const HomePage = ({ onNavigate }) => {
               {[
                 { 
                   id: 'kyc', 
-                  title: 'KYC & Compliance', 
-                  desc: 'Onboarding & compliance automation',
+                  title: 'Compliance co-pilot', 
+                  desc: 'KYC and Transaction Monitoring',
                   color: '#990F3D',
-                  features: ['Customer onboarding', 'Compliance screening', 'Compliance co-pilot']
+                  features: ['Suspicious activity detection and regulatory filing']
                 },
                 { 
                   id: 'content', 
-                  title: 'Market News and Content', 
-                  desc: 'Real-time insights and content automation',
+                  title: 'Curating internal and external news sources', 
+                  desc: 'Client-specific and user-specific market reports',
                   color: '#889CE7',
-                  features: ['Market news', 'LinkedIn posts', 'Client and user specific reports']
+                  features: ['On-brand LinkedIn content and thought leadership']
                 },
                 { 
                   id: 'operations', 
-                  title: 'Operations & Logistics', 
-                  desc: 'Specialized agents for the day to day operations',
+                  title: 'End-to-end agent support for daily operations', 
+                  desc: 'Customer service augmentation and inventory management',
                   color: '#54463B',
-                  features: ['Customer service agents', 'Inventory and despatch management', 'Marketing and purchasing']
+                  features: ['Operational reporting and dispatch planning coordination']
                 },
                 { 
                   id: 'financial', 
-                  title: 'Finance & Reporting', 
-                  desc: 'Agents support human activities with background monitoring and contextual reporting',
+                  title: 'Verifying and validating human trading activity', 
+                  desc: 'Managing hedge and lease positions across portfolios',
                   color: '#990F3D',
-                  features: ['Background trade and hedge verification', 'Real-time reports with market context', 'Automated alerts for teams and executives']
+                  features: ['Financial reporting and analysis for teams and executives']
                 }
               ].map((platform, index) => (
                 <div 
@@ -317,10 +331,27 @@ const HomePage = ({ onNavigate }) => {
                   }}
                 >
                   <div className="platform-header">
-                    <h3>{platform.title}</h3>
-                    <p>{platform.desc}</p>
+                    <div className="agent-profile">
+                      <img 
+                        src={agentProfiles[platform.id].image} 
+                        alt={agentProfiles[platform.id].name}
+                        className="agent-avatar"
+                      />
+                      <div className="agent-info">
+                        <h4 className="agent-name">{agentProfiles[platform.id].name}</h4>
+                        <p className="agent-role">{agentProfiles[platform.id].role}</p>
+                      </div>
+                    </div>
                   </div>
                   <div className="platform-features">
+                    <div className="feature-item">
+                      <div className="feature-dot" style={{ backgroundColor: platform.color }} />
+                      {platform.title}
+                    </div>
+                    <div className="feature-item">
+                      <div className="feature-dot" style={{ backgroundColor: platform.color }} />
+                      {platform.desc}
+                    </div>
                     {platform.features.map((feature, idx) => (
                       <div key={idx} className="feature-item">
                         <div className="feature-dot" style={{ backgroundColor: platform.color }} />
@@ -333,7 +364,7 @@ const HomePage = ({ onNavigate }) => {
                     onClick={() => onNavigate(platform.id)}
                     style={{ backgroundColor: platform.color }}
                   >
-                    Launch Agent
+                    Talk with {agentProfiles[platform.id].name}
                   </button>
                 </div>
               ))}
@@ -1193,6 +1224,44 @@ const HomePage = ({ onNavigate }) => {
           transform: translateY(-5px) scale(1.02);
         }
 
+        .agent-profile {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          text-align: center;
+          gap: 15px;
+          margin-bottom: 8px;
+          padding-bottom: 10px;
+        }
+
+        .agent-avatar {
+          width: 80px;
+          height: 80px;
+          border-radius: 50%;
+          object-fit: cover;
+          border: 3px solid #e2e8f0;
+        }
+
+        .agent-info {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+        }
+
+        .agent-name {
+          font-size: 1.4rem;
+          font-weight: 600;
+          color: #000000;
+          margin: 0;
+        }
+
+        .agent-role {
+          font-size: 1rem;
+          color: #4a5568;
+          margin: 0;
+          font-weight: 500;
+        }
+
         .platform-header h3 {
           font-size: 1.6rem;
           font-weight: 600;
@@ -1207,6 +1276,7 @@ const HomePage = ({ onNavigate }) => {
 
         .platform-features {
           margin-bottom: 25px;
+          text-align: left;
         }
 
         .feature-item {

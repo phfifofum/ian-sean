@@ -14,27 +14,32 @@ const ComplianceQueryChat = () => {
     setMessages([{
       id: 1,
       type: 'assistant',
-      content: `Hello! I'm your KYC & Compliance Assistant. ⚖️
+      content: `Hello! I'm Monica, your Compliance Manager. ⚖️
 
-I can help with both **compliance questions** and **customer onboarding**:
+I specialize in three core areas of compliance management:
 
-**📋 Compliance Guidance:**
-• **Customer Due Diligence (CDD)** procedures
-• **Enhanced Due Diligence (EDD)** requirements  
-• **AML/CTF** regulations and compliance
-• **PEP screening** and sanctions checks
-• **Risk assessment** methodologies
-• **Regulatory reporting** requirements
-• **Record keeping** obligations
-• **Policy interpretation** and implementation
+**🔍 KYC & Due Diligence:**
+• Customer identity verification and risk assessment
+• Enhanced Due Diligence (EDD) for high-risk customers
+• PEP screening and sanctions checks
+• Document collection and validation
+• Risk categorization and profiling
 
-**👤 Customer Onboarding:**
-• Process new customer applications
-• Document collection and verification
-• KYC verification and risk assessment
-• Compliance approval workflows
+**📊 Transaction Monitoring:**
+• Real-time transaction surveillance
+• Suspicious activity pattern detection
+• AML/CTF compliance monitoring
+• Trade verification and validation
+• Automated alert generation
 
-Just type your question or provide customer details, and I'll route it appropriately!`,
+**📋 Regulatory Filing:**
+• Suspicious Activity Report (SAR) preparation
+• Regulatory compliance reporting
+• Record keeping and documentation
+• Policy interpretation and implementation
+• Audit trail maintenance
+
+Just ask me about any compliance matter or provide customer details for processing!`,
       timestamp: new Date()
     }]);
   }, []);
