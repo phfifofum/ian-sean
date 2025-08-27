@@ -337,7 +337,7 @@ ${customerData.next_steps && customerData.next_steps.length > 0
         </div>
         
         <InputField 
-          placeholder="Ask me any compliance question or provide customer details for processing (e.g., 'What are the CDD requirements for high-risk customers?' or 'Process customer John Smith onboarding')"
+          placeholder="Enter prompt here......"
           onSubmit={handleSubmit}
           loading={isLoading}
           multiline={true}

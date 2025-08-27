@@ -80,7 +80,7 @@ const InputField = ({
             {loading ? (
               <div className="loading-spinner">⟳</div>
             ) : (
-              '📤'
+              'Send'
             )}
           </button>
         </div>
