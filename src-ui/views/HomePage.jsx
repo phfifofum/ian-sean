@@ -113,10 +113,7 @@ const HomePage = ({ onNavigate }) => {
                 key={index}
                 className={`timeline-dot ${activeSection >= index ? 'active' : ''}`}
                 onClick={() => scrollToSection(index)}
-              >
-                <div className="dot-pulse"></div>
-                <div className="dot-core"></div>
-              </div>
+              />
             ))}
           </div>
         </div>
@@ -211,7 +208,7 @@ const HomePage = ({ onNavigate }) => {
               border: '1px solid rgba(153, 15, 61, 0.2)'
             }}>
               <span style={{color: '#22c55e', fontSize: '0.9rem'}}>●</span>
-              Currently Operational
+              Operational
             </div>
           </div>
 
@@ -274,7 +271,7 @@ const HomePage = ({ onNavigate }) => {
               border: '1px solid rgba(153, 15, 61, 0.2)'
             }}>
               <span style={{color: '#fbbf24', fontSize: '0.9rem'}}>●</span>
-              Currently in early testing
+              In Development
             </div>
           </div>
 
@@ -293,21 +290,21 @@ const HomePage = ({ onNavigate }) => {
                   title: 'Market News and Content', 
                   desc: 'Real-time insights and content automation',
                   color: '#889CE7',
-                  features: ['Market news', 'LinkedIn posts', 'Teams channel integration']
+                  features: ['Market news', 'LinkedIn posts', 'Client and user specific reports']
                 },
                 { 
                   id: 'operations', 
                   title: 'Operations & Logistics', 
-                  desc: 'Tooling for precious metals operations',
+                  desc: 'Specialized agents for the day to day operations',
                   color: '#54463B',
-                  features: ['Customer service agents', 'Inventory management', 'Purchasing']
+                  features: ['Customer service agents', 'Inventory and despatch management', 'Marketing and purchasing']
                 },
                 { 
                   id: 'financial', 
                   title: 'Finance & Reporting', 
-                  desc: 'Agent-generated trading, hedging & monthly reports',
+                  desc: 'Agents support human activities with background monitoring and contextual reporting',
                   color: '#990F3D',
-                  features: ['Trading performance reports', 'Hedging strategy analysis', 'Multi-format monthly reports (audio, text)']
+                  features: ['Background trade and hedge verification', 'Real-time reports with market context', 'Automated alerts for teams and executives']
                 }
               ].map((platform, index) => (
                 <div 
@@ -382,7 +379,7 @@ const HomePage = ({ onNavigate }) => {
               border: '1px solid rgba(153, 15, 61, 0.2)'
             }}>
               <span style={{color: '#9333ea', fontSize: '0.9rem'}}>●</span>
-              Currently philosophising......
+              Philosophising...
             </div>
           </div>
 
@@ -591,8 +588,8 @@ const HomePage = ({ onNavigate }) => {
         .timeline-progress {
           position: fixed;
           left: 30px;
-          top: 20%;
-          height: 60%;
+          top: 35%;
+          height: 40%;
           z-index: 1000;
           display: flex;
           align-items: stretch;
@@ -607,86 +604,46 @@ const HomePage = ({ onNavigate }) => {
         }
 
         .timeline-line {
-          width: 4px;
-          background: rgba(255, 255, 255, 0.15);
-          border-radius: 4px;
-          position: relative;
-          overflow: hidden;
+          display: none;
         }
 
         .progress-fill {
-          width: 100%;
-          background: linear-gradient(to bottom, #FFD700, #FFA500, #FF8C00);
-          border-radius: 4px;
-          transition: height 0.6s cubic-bezier(0.4, 0, 0.2, 1);
-          position: relative;
-          box-shadow: 0 0 15px rgba(255, 215, 0, 0.6);
+          display: none;
         }
 
         .progress-glow {
-          position: absolute;
-          top: 0;
-          left: -2px;
-          width: 8px;
-          background: linear-gradient(to bottom, rgba(255, 215, 0, 0.8), rgba(255, 165, 0, 0.8));
-          border-radius: 6px;
-          filter: blur(4px);
-          transition: height 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+          display: none;
         }
 
         .timeline-dots {
           position: absolute;
           left: -6px;
-          top: 0;
-          height: 100%;
+          top: 50%;
+          transform: translateY(-50%);
           display: flex;
           flex-direction: column;
-          justify-content: space-between;
+          gap: 12px;
           align-items: center;
         }
 
         .timeline-dot {
-          width: 16px;
-          height: 16px;
-          position: relative;
+          width: 12px;
+          height: 12px;
+          border-radius: 50%;
           cursor: pointer;
           transition: all 0.3s ease;
+          background: transparent;
+          border: 2px solid #990F3D;
+          opacity: 0.6;
         }
 
         .timeline-dot:hover {
-          transform: scale(1.2);
+          opacity: 0.8;
         }
 
-        .dot-core {
-          width: 100%;
-          height: 100%;
-          background: rgba(255, 255, 255, 0.3);
-          border: 2px solid rgba(255, 255, 255, 0.5);
-          border-radius: 50%;
-          transition: all 0.3s ease;
-        }
-
-        .timeline-dot.active .dot-core {
-          background: #FFD700;
-          border-color: #FFD700;
-          box-shadow: 0 0 15px rgba(255, 215, 0, 0.8);
-        }
-
-        .dot-pulse {
-          position: absolute;
-          top: 50%;
-          left: 50%;
-          transform: translate(-50%, -50%);
-          width: 100%;
-          height: 100%;
-          background: rgba(255, 215, 0, 0.4);
-          border-radius: 50%;
-          opacity: 0;
-          transition: all 0.3s ease;
-        }
-
-        .timeline-dot.active .dot-pulse {
-          animation: dotPulseGlow 2s infinite;
+        .timeline-dot.active {
+          background: #990F3D;
+          opacity: 1;
         }
 
         @keyframes dotPulseGlow {
@@ -714,13 +671,13 @@ const HomePage = ({ onNavigate }) => {
           justify-content: center;
           transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
           cursor: pointer;
-          background: rgba(84, 70, 59, 0.9);
+          background: transparent;
           backdrop-filter: blur(10px);
           padding: 12px 16px;
           border-radius: 25px;
           margin: 4px 0;
           box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-          border: 1px solid rgba(255, 255, 255, 0.1);
+          border: 2px solid rgba(84, 70, 59, 0.9);
           min-width: 100px;
         }
 
@@ -736,11 +693,16 @@ const HomePage = ({ onNavigate }) => {
           box-shadow: 0 6px 25px rgba(153, 15, 61, 0.4);
         }
 
+        .timeline-labels span:hover .label-text,
+        .timeline-labels span.active .label-text {
+          color: white;
+        }
+
         .label-text {
           font-size: 0.9rem;
           font-weight: 600;
-          color: white;
-          text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+          color: rgba(84, 70, 59, 0.9);
+          text-shadow: none;
         }
 
         /* Background Logo */
@@ -934,7 +896,9 @@ const HomePage = ({ onNavigate }) => {
         .scroll-arrow .icon-svg {
           width: 24px;
           height: 24px;
-          color: white;
+          color: white !important;
+          stroke: white;
+          fill: none;
         }
 
         @keyframes float {

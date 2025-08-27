@@ -6,28 +6,19 @@
 
 /* ==================== CUSTOM SCROLLBAR STYLES ==================== */
 
-/* Hide scrollbar for WebKit browsers (Chrome, Safari, Edge) */
+/* Hide scrollbar completely for WebKit browsers (Chrome, Safari, Edge) */
 ::-webkit-scrollbar {
-  width: 6px;
-}
-
-::-webkit-scrollbar-track {
+  width: 0px;
   background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(153, 15, 61, 0.2);
-  border-radius: 3px;
+  background: transparent;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(153, 15, 61, 0.4);
-}
-
-/* For Firefox */
+/* For Firefox - hide scrollbar completely */
 html {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(153, 15, 61, 0.2) transparent;
+  scrollbar-width: none;
 }
 
 body {
@@ -69,7 +60,7 @@ body {
 
 .header-logo h1 {
   color: #990F3D;
-  font-size: 1.8rem;
+  font-size: 2.34rem;
   font-weight: 700;
   margin: 0;
 }
