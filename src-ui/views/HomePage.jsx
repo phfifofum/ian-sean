@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import bullionLogo from '../assets/bullionagentslogo.png';
+import bullionLogo from '../assets/bullionagentslogoreplace.png';
 import {
   CpuChipIcon,
   ChartBarIcon,

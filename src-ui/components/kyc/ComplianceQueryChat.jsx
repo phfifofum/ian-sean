@@ -18,26 +18,17 @@ const ComplianceQueryChat = () => {
 
 I specialize in three core areas of compliance management:
 
-**🔍 KYC & Due Diligence:**
+**🔍 Compliance Co-pilot**
+**📊 KYC & Transaction Monitoring** 
+**📋 Regulatory Filing**
+
+I can help with:
 • Customer identity verification and risk assessment
-• Enhanced Due Diligence (EDD) for high-risk customers
-• PEP screening and sanctions checks
-• Document collection and validation
-• Risk categorization and profiling
-
-**📊 Transaction Monitoring:**
-• Real-time transaction surveillance
-• Suspicious activity pattern detection
-• AML/CTF compliance monitoring
-• Trade verification and validation
-• Automated alert generation
-
-**📋 Regulatory Filing:**
+• Real-time transaction surveillance and monitoring
 • Suspicious Activity Report (SAR) preparation
-• Regulatory compliance reporting
-• Record keeping and documentation
-• Policy interpretation and implementation
-• Audit trail maintenance
+• Enhanced Due Diligence for high-risk customers
+• AML/CTF compliance and regulatory reporting
+• Document collection, validation, and audit trails
 
 Just ask me about any compliance matter or provide customer details for processing!`,
       timestamp: new Date()

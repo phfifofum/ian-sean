@@ -6,7 +6,7 @@ import LinkedInShortChat from './components/news/LinkedInShortChat';
 import LinkedInLongChat from './components/news/LinkedInLongChat';
 import ComplianceQueryChat from './components/kyc/ComplianceQueryChat';
 import CustomerOnboardingChat from './components/kyc/CustomerOnboardingChat';
-import bullionLogo from './assets/bullionagentslogo.png';
+import bullionLogo from './assets/bullionagentslogoreplace.png';
 import {
   NewspaperIcon,
   ScaleIcon,
