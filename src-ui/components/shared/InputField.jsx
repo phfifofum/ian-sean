@@ -68,7 +68,7 @@ const InputField = ({
             placeholder={placeholder}
             disabled={loading}
             className={`chat-input ${multiline ? 'multiline' : ''}`}
-            rows={multiline ? 3 : undefined}
+            rows={multiline ? 2 : undefined}
             onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
             onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
           />

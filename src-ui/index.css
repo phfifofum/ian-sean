@@ -1266,7 +1266,7 @@ body {
 
 .input-wrapper {
   display: flex;
-  align-items: end;
+  align-items: stretch;
   width: 100%;
   background: white;
   border: 2px solid #e2e8f0;
@@ -1303,11 +1303,14 @@ body {
   background: #4299e1;
   border: none;
   color: white;
-  padding: 1rem;
+  padding: 0.75rem 1rem;
   cursor: pointer;
-  font-size: 1.1rem;
+  font-size: 1rem;
   transition: all 0.2s;
   min-width: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .send-button:hover:not(:disabled) {
