@@ -19,10 +19,10 @@ import danielImage from '../assets/male_4.png';
 
 // Agent personas data
 const agentProfiles = {
-  kyc: { name: "Monica", role: "Compliance Manager", image: monicaImage },
-  content: { name: "Rachel", role: "Communications Manager", image: rachelImage },
-  operations: { name: "David", role: "Operations Manager", image: davidImage },
-  financial: { name: "Daniel", role: "Trading Manager", image: danielImage }
+  kyc: { name: "Monica", role: "KYC and Compliance", image: monicaImage },
+  content: { name: "Rachel", role: "News and Content", image: rachelImage },
+  operations: { name: "David", role: "Operations and Logistics", image: davidImage },
+  financial: { name: "Daniel", role: "Finance and Reporting", image: danielImage }
 };
 
 const HomePage = ({ onNavigate }) => {
