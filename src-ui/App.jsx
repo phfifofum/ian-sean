@@ -218,7 +218,7 @@ const App = () => {
                   <p className="large-role">Compliance Manager</p>
                   <div className="large-task">
                     <div className="task-tag">Compliance Co-pilot</div>
-                    <div className="task-tag">KYC & Transaction Monitoring</div>
+                    <div className="task-tag">KYC & Sales Monitoring</div>
                     <div className="task-tag">Regulatory Filing</div>
                   </div>
                 </div>
@@ -320,6 +320,22 @@ const App = () => {
 
   return (
     <div className="app">
+      {/* Background Logo - same as homepage */}
+      <div className="background-logo">
+        <img src={bullionLogo} alt="" />
+      </div>
+
+      {/* Particle Background - same as homepage */}
+      <div className="particle-background">
+        {[...Array(20)].map((_, i) => (
+          <div key={i} className="particle" style={{
+            left: `${Math.random() * 100}%`,
+            animationDelay: `${Math.random() * 5}s`,
+            animationDuration: `${3 + Math.random() * 4}s`
+          }} />
+        ))}
+      </div>
+
       {/* Global header across entire app - same as homepage */}
       <header className="main-header">
         <div className="header-content">

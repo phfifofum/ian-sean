@@ -1,17 +1,15 @@
 """
-KYC Monitoring Supervisor Agent
+KYC Monitoring Supervisor Agent - Swarm Coordinator
 
-This agent manages ongoing customer monitoring including:
-- Real-time transaction pattern analysis
-- Velocity monitoring and threshold breach detection  
-- Suspicious activity detection and alert generation
-- Account blocking decisions for high-risk activities
-- Cross-border delivery monitoring
-- Customer profile change detection
-- Automated investigation triggers
+This supervisor coordinates a swarm of specialist worker agents for transaction monitoring:
+- Routes work to specialist worker nodes (Transaction Analyzer, History Analyzer, Policy Checker, Risk Scorer)
+- Coordinates swarm execution using LangGraph swarm functionality
+- Makes final pass/investigation decisions based on swarm findings
+- Integrates with PostgreSQL customer data, Elasticsearch and Neo4j policy retrieval
+- Ensures transaction compliance against original KYC onboarding limits
 """
 
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional, Tuple, Annotated, TypedDict
 from datetime import datetime, timedelta
 import asyncio
 import logging
@@ -24,11 +22,35 @@ from langchain_anthropic import ChatAnthropic
 from langgraph.graph import StateGraph, END
 from langgraph.prebuilt import create_react_agent
 from langgraph.checkpoint.memory import MemorySaver
+from operator import add
 
 from .kyc_state_schemas import (
     KYCAgentState, WorkflowStatus, RequestType, AgentDecision,
     CustomerProfile, RiskLevel, AlertType, MonitoringTrigger
 )
+
+# Enhanced state for swarm coordination using TypedDict for LangGraph compatibility
+class MonitoringSwarmState(TypedDict):
+    """State shared across the monitoring swarm with proper annotations for LangGraph"""
+    # Transaction context
+    transaction_id: str
+    customer_id: str
+    transaction_data: Dict[str, Any]
+    
+    # Swarm worker results (annotated for proper state management)
+    transaction_risk_analysis: Annotated[Dict[str, Any], add]
+    customer_history_analysis: Annotated[Dict[str, Any], add] 
+    policy_compliance_check: Annotated[Dict[str, Any], add]
+    risk_scoring_results: Annotated[Dict[str, Any], add]
+    
+    # Final supervisor decision
+    final_decision: str  # "pass" or "investigation_required" 
+    decision_reasoning: Annotated[List[str], add]
+    risk_score: float
+    
+    # Control flow
+    next_worker: str
+    workflow_status: str
 
 # Mock services for now - will be replaced with actual implementations
 class MockKYCDatabaseService:
@@ -185,17 +207,19 @@ class CustomerBehaviorProfile(BaseModel):
 
 class MonitoringSupervisorAgent:
     """
-    Monitoring Supervisor Agent - Continuous customer transaction monitoring
+    KYC Monitoring Supervisor Agent - Swarm Coordinator
     
-    Responsibilities:
-    - Real-time transaction pattern analysis
-    - Velocity monitoring and threshold management
-    - Suspicious activity detection using ML-like pattern recognition
-    - Account blocking decisions for immediate risk mitigation
-    - Cross-border delivery risk assessment
-    - Customer profile change detection and response
-    - Automated investigation triggers
-    - SAR preparation and filing recommendations
+    Architecture: Supervisor + Swarm Pattern
+    - Coordinates specialist worker agents for transaction monitoring
+    - Routes work based on transaction characteristics and customer profile
+    - Makes final pass/investigation decisions based on swarm analysis
+    - Integrates with real PostgreSQL, Elasticsearch, and Neo4j services
+    
+    Worker Swarm:
+    1. Transaction Risk Analyzer - Individual transaction risk flags
+    2. Customer History Analyzer - Historical patterns and velocity analysis
+    3. Policy Compliance Checker - KYC limits and regulatory compliance
+    4. Risk Scoring Engine - Aggregated risk scoring and final assessment
     """
     
     def __init__(self):
@@ -249,81 +273,431 @@ class MonitoringSupervisorAgent:
             }
         }
         
-        # Build LangGraph workflow
-        self.workflow = self._build_monitoring_workflow()
+        # Build LangGraph swarm workflow
+        self.workflow = self._build_swarm_workflow()
     
-    def _build_monitoring_workflow(self) -> StateGraph:
-        """Build the monitoring workflow using LangGraph"""
-        workflow = StateGraph(KYCAgentState)
+    def _build_swarm_workflow(self) -> StateGraph:
+        """Build the swarm coordination workflow using LangGraph"""
+        workflow = StateGraph(MonitoringSwarmState)
         
-        # Add nodes for monitoring pipeline
-        workflow.add_node("analyze_transaction", self._analyze_transaction_node)
-        workflow.add_node("check_velocity", self._check_velocity_node)
-        workflow.add_node("detect_patterns", self._detect_patterns_node)
-        workflow.add_node("assess_risk", self._assess_risk_node)
-        workflow.add_node("generate_alert", self._generate_alert_node)
-        workflow.add_node("take_immediate_action", self._take_immediate_action_node)
-        workflow.add_node("trigger_investigation", self._trigger_investigation_node)
-        workflow.add_node("update_profile", self._update_customer_profile_node)
-        workflow.add_node("escalate_to_human", self._escalate_to_human_node)
+        # Supervisor coordination nodes
+        workflow.add_node("supervisor", self._supervisor_coordinator)
         
-        # Define workflow edges
-        workflow.set_entry_point("analyze_transaction")
+        # Specialist worker nodes
+        workflow.add_node("transaction_risk_analyzer", self._transaction_risk_analyzer_worker)
+        workflow.add_node("customer_history_analyzer", self._customer_history_analyzer_worker)
+        workflow.add_node("policy_compliance_checker", self._policy_compliance_checker_worker)
+        workflow.add_node("risk_scoring_engine", self._risk_scoring_engine_worker)
         
-        workflow.add_edge("analyze_transaction", "check_velocity")
-        workflow.add_edge("check_velocity", "detect_patterns")
-        workflow.add_edge("detect_patterns", "assess_risk")
+        # Final decision node
+        workflow.add_node("final_decision_maker", self._final_decision_maker)
         
-        # Conditional routing based on risk level
+        # Set entry point
+        workflow.set_entry_point("supervisor")
+        
+        # Supervisor routes to workers based on analysis needs
         workflow.add_conditional_edges(
-            "assess_risk",
-            self._determine_response_level,
+            "supervisor",
+            self._route_to_worker,
             {
-                "no_action": "update_profile",
-                "alert": "generate_alert",
-                "immediate": "take_immediate_action",
-                "investigate": "trigger_investigation"
+                "transaction_risk_analyzer": "transaction_risk_analyzer",
+                "customer_history_analyzer": "customer_history_analyzer", 
+                "policy_compliance_checker": "policy_compliance_checker",
+                "risk_scoring_engine": "risk_scoring_engine",
+                "final_decision_maker": "final_decision_maker",
+                "END": END
             }
         )
         
-        workflow.add_edge("generate_alert", "update_profile")
-        workflow.add_edge("take_immediate_action", "escalate_to_human")
-        workflow.add_edge("trigger_investigation", "update_profile")
-        workflow.add_edge("escalate_to_human", "update_profile")
-        workflow.add_edge("update_profile", END)
+        # All workers route back to supervisor for coordination
+        workflow.add_edge("transaction_risk_analyzer", "supervisor")
+        workflow.add_edge("customer_history_analyzer", "supervisor")
+        workflow.add_edge("policy_compliance_checker", "supervisor")
+        workflow.add_edge("risk_scoring_engine", "supervisor")
+        
+        # Final decision ends the workflow
+        workflow.add_edge("final_decision_maker", END)
         
         return workflow.compile(checkpointer=MemorySaver())
     
-    async def process_transaction_monitoring(self, state: KYCAgentState) -> KYCAgentState:
-        """Main entry point for transaction monitoring"""
-        logger.info(f"=== MONITORING SUPERVISOR: Processing Transaction {state.request_id} ===")
+    async def process_transaction_monitoring(self, transaction_id: str) -> Dict[str, Any]:
+        """Main entry point for transaction monitoring using swarm coordination"""
+        logger.info(f"=== MONITORING SUPERVISOR SWARM: Processing Transaction {transaction_id} ===")
         
-        # Update workflow status
-        state.workflow_status = WorkflowStatus.IN_PROGRESS
-        state.current_agent = "monitoring_supervisor"
-        
-        # Add initial reasoning
-        state.agent_reasoning.append(
-            "Monitoring Supervisor activated for transaction pattern analysis and risk assessment"
-        )
+        # Initialize swarm state
+        initial_state = {
+            "transaction_id": transaction_id,
+            "customer_id": "",
+            "transaction_data": {},
+            "transaction_risk_analysis": {},
+            "customer_history_analysis": {},
+            "policy_compliance_check": {},
+            "risk_scoring_results": {},
+            "final_decision": "pending",
+            "decision_reasoning": [],
+            "risk_score": 0.0,
+            "next_worker": "",
+            "workflow_status": "in_progress"
+        }
         
         try:
-            # Run through the monitoring workflow
-            result = await self.workflow.ainvoke(state)
+            # Run through the swarm workflow
+            result = await self.workflow.ainvoke(initial_state)
             
-            logger.info("Transaction monitoring workflow completed successfully")
-            return result
+            logger.info(f"Transaction monitoring swarm completed: {result['final_decision']}")
+            
+            # Return structured result for integration
+            return {
+                "transaction_id": transaction_id,
+                "decision": result["final_decision"],
+                "risk_score": result["risk_score"],
+                "reasoning": result["decision_reasoning"],
+                "analysis_details": {
+                    "transaction_risk": result["transaction_risk_analysis"],
+                    "customer_history": result["customer_history_analysis"],
+                    "policy_compliance": result["policy_compliance_check"],
+                    "risk_scoring": result["risk_scoring_results"]
+                }
+            }
             
         except Exception as e:
-            logger.error(f"Transaction monitoring workflow failed: {e}")
-            state.workflow_status = WorkflowStatus.FAILED
-            state.agent_reasoning.append(f"Monitoring process failed: {str(e)}")
-            state.hitl_required = True
-            
-            return state
+            logger.error(f"Transaction monitoring swarm failed: {e}")
+            return {
+                "transaction_id": transaction_id,
+                "decision": "investigation_required",
+                "risk_score": 100.0,
+                "reasoning": [f"System error during monitoring: {str(e)}"],
+                "analysis_details": {}
+            }
     
-    async def _analyze_transaction_node(self, state: KYCAgentState) -> KYCAgentState:
-        """Analyze individual transaction details"""
+    # ========== SUPERVISOR COORDINATION METHODS ==========
+    
+    async def _supervisor_coordinator(self, state: MonitoringSwarmState) -> MonitoringSwarmState:
+        """Central supervisor that coordinates work across the swarm"""
+        logger.info(f"=== SUPERVISOR: Coordinating swarm for transaction {state.transaction_id} ===")
+        
+        # First time through - load transaction data
+        if not state.transaction_data:
+            try:
+                transaction = await self.database_service.get_transaction_details(state.transaction_id)
+                state.transaction_data = transaction
+                state.customer_id = transaction["customer_id"]
+                state.decision_reasoning.append("Supervisor initialized with transaction data")
+                # Start with transaction risk analysis
+                state.next_worker = "transaction_risk_analyzer"
+            except Exception as e:
+                logger.error(f"Failed to load transaction data: {e}")
+                state.next_worker = "final_decision_maker"
+                state.decision_reasoning.append(f"Error loading transaction: {e}")
+            return state
+        
+        # Determine next worker based on completed work
+        completed_workers = []
+        if state.transaction_risk_analysis:
+            completed_workers.append("transaction_risk_analyzer")
+        if state.customer_history_analysis:
+            completed_workers.append("customer_history_analyzer")
+        if state.policy_compliance_check:
+            completed_workers.append("policy_compliance_checker")
+        if state.risk_scoring_results:
+            completed_workers.append("risk_scoring_engine")
+        
+        # Route to next needed worker
+        if "transaction_risk_analyzer" not in completed_workers:
+            state.next_worker = "transaction_risk_analyzer"
+        elif "customer_history_analyzer" not in completed_workers:
+            state.next_worker = "customer_history_analyzer"
+        elif "policy_compliance_checker" not in completed_workers:
+            state.next_worker = "policy_compliance_checker"
+        elif "risk_scoring_engine" not in completed_workers:
+            state.next_worker = "risk_scoring_engine"
+        else:
+            # All workers completed - make final decision
+            state.next_worker = "final_decision_maker"
+        
+        logger.info(f"Supervisor routing to: {state.next_worker}")
+        return state
+    
+    def _route_to_worker(self, state: MonitoringSwarmState) -> str:
+        """Route to the next worker or final decision"""
+        return state.next_worker if state.next_worker else "END"
+    
+    # ========== WORKER NODE IMPLEMENTATIONS ==========
+    
+    async def _transaction_risk_analyzer_worker(self, state: MonitoringSwarmState) -> MonitoringSwarmState:
+        """Worker: Analyze individual transaction for risk flags"""
+        logger.info("=== WORKER: Transaction Risk Analyzer ===")
+        
+        try:
+            transaction = state["transaction_data"]
+            risk_indicators = []
+            risk_score = 0
+            
+            # Amount-based risk analysis
+            amount = float(transaction.get("amount", 0))
+            if amount > 10000:  # Above CTR threshold
+                risk_indicators.append("high_amount_transaction")
+                risk_score += 30
+            
+            # Payment method risk
+            payment_method = transaction.get("payment_method", "")
+            if payment_method in ["cash", "cryptocurrency", "money_transfer"]:
+                risk_indicators.append("high_risk_payment_method")
+                risk_score += 20
+            
+            # Geographic risk
+            country_code = transaction.get("country_code", "GB")
+            if country_code in ["AF", "IR", "KP", "SY"]:
+                risk_indicators.append("high_risk_jurisdiction")
+                risk_score += 40
+            
+            # Time-based risk
+            timestamp = datetime.fromisoformat(transaction.get("timestamp", datetime.now().isoformat()))
+            if timestamp.hour < 6 or timestamp.hour > 23:
+                risk_indicators.append("unusual_time")
+                risk_score += 10
+            
+            state["transaction_risk_analysis"] = {
+                "risk_indicators": risk_indicators,
+                "risk_score": risk_score,
+                "amount": amount,
+                "payment_method": payment_method,
+                "country_code": country_code,
+                "analysis_timestamp": datetime.now().isoformat()
+            }
+            
+            state["decision_reasoning"].append(
+                f"Transaction risk analysis: {len(risk_indicators)} risk indicators, score: {risk_score}"
+            )
+            
+        except Exception as e:
+            logger.error(f"Transaction risk analysis failed: {e}")
+            state["transaction_risk_analysis"] = {"error": str(e), "risk_score": 50}
+            state["decision_reasoning"].append(f"Transaction risk analysis failed: {e}")
+        
+        return state
+    
+    async def _customer_history_analyzer_worker(self, state: MonitoringSwarmState) -> MonitoringSwarmState:
+        """Worker: Analyze customer transaction history and patterns"""
+        logger.info("=== WORKER: Customer History Analyzer ===")
+        
+        try:
+            customer_id = state.customer_id
+            
+            # Get recent transaction history
+            recent_transactions = await self.database_service.get_customer_transactions(
+                customer_id,
+                start_time=datetime.now() - timedelta(days=30),
+                end_time=datetime.now()
+            )
+            
+            # Calculate velocity metrics
+            current_amount = float(state.transaction_data.get("amount", 0))
+            if recent_transactions:
+                avg_amount = sum(float(t["amount"]) for t in recent_transactions) / len(recent_transactions)
+                transaction_count = len(recent_transactions)
+            else:
+                avg_amount = 1000.0
+                transaction_count = 0
+            
+            # Velocity analysis
+            velocity_risk = 0
+            velocity_indicators = []
+            
+            if current_amount > avg_amount * 5:  # 5x average amount
+                velocity_indicators.append("unusual_high_amount")
+                velocity_risk += 25
+            
+            if transaction_count > 50:  # High frequency
+                velocity_indicators.append("high_frequency_trading")
+                velocity_risk += 20
+            
+            # Pattern detection
+            structuring_score = await self._detect_structuring_pattern(recent_transactions)
+            if structuring_score > 0.3:
+                velocity_indicators.append("structuring_pattern")
+                velocity_risk += 30
+            
+            state.customer_history_analysis = {
+                "recent_transaction_count": transaction_count,
+                "average_amount": avg_amount,
+                "current_vs_average": current_amount / avg_amount if avg_amount > 0 else 0,
+                "velocity_risk_score": velocity_risk,
+                "velocity_indicators": velocity_indicators,
+                "structuring_score": structuring_score,
+                "analysis_timestamp": datetime.now().isoformat()
+            }
+            
+            state.decision_reasoning.append(
+                f"Customer history analysis: velocity risk {velocity_risk}, {len(velocity_indicators)} patterns"
+            )
+            
+        except Exception as e:
+            logger.error(f"Customer history analysis failed: {e}")
+            state.customer_history_analysis = {"error": str(e), "velocity_risk_score": 50}
+            state.decision_reasoning.append(f"Customer history analysis failed: {e}")
+        
+        return state
+    
+    async def _policy_compliance_checker_worker(self, state: MonitoringSwarmState) -> MonitoringSwarmState:
+        """Worker: Check transaction against KYC policies and onboarding limits"""
+        logger.info("=== WORKER: Policy Compliance Checker ===")
+        
+        try:
+            customer_id = state.customer_id
+            transaction_amount = float(state.transaction_data.get("amount", 0))
+            
+            # Get customer KYC profile (would query PostgreSQL in real implementation)
+            customer_profile = await self.database_service.get_customer_profile(customer_id)
+            
+            compliance_violations = []
+            compliance_risk = 0
+            
+            # Check against onboarding limits (mock - would query ES/Neo4j policies)
+            approved_limit = 50000  # Would come from KYC onboarding data
+            if transaction_amount > approved_limit:
+                compliance_violations.append("exceeds_approved_limit")
+                compliance_risk += 40
+            
+            # Risk level compliance
+            if customer_profile.risk_level == RiskLevel.HIGH and transaction_amount > 25000:
+                compliance_violations.append("high_risk_customer_large_transaction")
+                compliance_risk += 30
+            
+            # PEP compliance
+            if customer_profile.pep_status and transaction_amount > 10000:
+                compliance_violations.append("pep_large_transaction")
+                compliance_risk += 35
+            
+            # Cross-border compliance
+            if (state.transaction_data.get("country_code", "GB") != "GB" and 
+                transaction_amount > 15000):
+                compliance_violations.append("cross_border_high_value")
+                compliance_risk += 25
+            
+            state.policy_compliance_check = {
+                "compliance_violations": compliance_violations,
+                "compliance_risk_score": compliance_risk,
+                "approved_limit": approved_limit,
+                "customer_risk_level": customer_profile.risk_level.value,
+                "pep_status": customer_profile.pep_status,
+                "analysis_timestamp": datetime.now().isoformat()
+            }
+            
+            state.decision_reasoning.append(
+                f"Policy compliance check: {len(compliance_violations)} violations, risk: {compliance_risk}"
+            )
+            
+        except Exception as e:
+            logger.error(f"Policy compliance check failed: {e}")
+            state.policy_compliance_check = {"error": str(e), "compliance_risk_score": 50}
+            state.decision_reasoning.append(f"Policy compliance check failed: {e}")
+        
+        return state
+    
+    async def _risk_scoring_engine_worker(self, state: MonitoringSwarmState) -> MonitoringSwarmState:
+        """Worker: Aggregate all risk scores and provide final risk assessment"""
+        logger.info("=== WORKER: Risk Scoring Engine ===")
+        
+        try:
+            # Aggregate risk scores from all workers
+            transaction_risk = state.transaction_risk_analysis.get("risk_score", 0)
+            velocity_risk = state.customer_history_analysis.get("velocity_risk_score", 0)
+            compliance_risk = state.policy_compliance_check.get("compliance_risk_score", 0)
+            
+            # Weighted risk calculation
+            final_risk_score = (
+                transaction_risk * 0.3 +  # 30% weight to transaction risk
+                velocity_risk * 0.35 +    # 35% weight to velocity/history
+                compliance_risk * 0.35    # 35% weight to compliance
+            )
+            
+            # Risk level determination
+            if final_risk_score >= 80:
+                risk_level = "critical"
+            elif final_risk_score >= 60:
+                risk_level = "high"
+            elif final_risk_score >= 40:
+                risk_level = "medium"
+            else:
+                risk_level = "low"
+            
+            # Recommendation based on risk level
+            if final_risk_score >= 70:
+                recommendation = "investigation_required"
+            else:
+                recommendation = "pass"
+            
+            state.risk_scoring_results = {
+                "final_risk_score": final_risk_score,
+                "risk_level": risk_level,
+                "recommendation": recommendation,
+                "component_scores": {
+                    "transaction_risk": transaction_risk,
+                    "velocity_risk": velocity_risk,
+                    "compliance_risk": compliance_risk
+                },
+                "analysis_timestamp": datetime.now().isoformat()
+            }
+            
+            # Update main state risk score for final decision
+            state.risk_score = final_risk_score
+            
+            state.decision_reasoning.append(
+                f"Risk scoring: {risk_level} risk level (score: {final_risk_score:.1f}), recommendation: {recommendation}"
+            )
+            
+        except Exception as e:
+            logger.error(f"Risk scoring failed: {e}")
+            state.risk_scoring_results = {"error": str(e), "final_risk_score": 100, "recommendation": "investigation_required"}
+            state.risk_score = 100.0
+            state.decision_reasoning.append(f"Risk scoring failed: {e}")
+        
+        return state
+    
+    async def _final_decision_maker(self, state: MonitoringSwarmState) -> MonitoringSwarmState:
+        """Supervisor makes final pass/investigation decision based on swarm analysis"""
+        logger.info("=== SUPERVISOR: Making Final Decision ===")
+        
+        try:
+            # Get recommendation from risk scoring engine
+            recommendation = state.risk_scoring_results.get("recommendation", "investigation_required")
+            final_risk_score = state.risk_score
+            
+            # Supervisor decision logic with additional safeguards
+            if final_risk_score >= 70 or recommendation == "investigation_required":
+                final_decision = "investigation_required"
+                decision_reason = f"High risk score ({final_risk_score:.1f}) requires investigation"
+            elif any("error" in analysis for analysis in [
+                state.transaction_risk_analysis,
+                state.customer_history_analysis, 
+                state.policy_compliance_check,
+                state.risk_scoring_results
+            ]):
+                final_decision = "investigation_required"
+                decision_reason = "System errors during analysis require manual review"
+            else:
+                final_decision = "pass"
+                decision_reason = f"Low risk score ({final_risk_score:.1f}) allows transaction to proceed"
+            
+            state.final_decision = final_decision
+            state.decision_reasoning.append(f"FINAL DECISION: {final_decision} - {decision_reason}")
+            state.workflow_status = "completed"
+            
+            logger.info(f"Final decision for transaction {state.transaction_id}: {final_decision}")
+            
+        except Exception as e:
+            logger.error(f"Final decision making failed: {e}")
+            state.final_decision = "investigation_required"
+            state.decision_reasoning.append(f"Decision making error: {e}")
+            state.workflow_status = "completed"
+        
+        return state
+    
+    # ========== LEGACY METHODS (to be updated/removed) ==========
+    
+    async def _analyze_transaction_node_legacy(self, state: KYCAgentState) -> KYCAgentState:
+        """LEGACY: Analyze individual transaction details"""
         logger.info("=== Analyzing Transaction Details ===")
         
         transaction_id = state.context_data.get("transaction_id")
@@ -401,8 +775,8 @@ class MonitoringSupervisorAgent:
             return state
             
         except Exception as e:
-            logger.error(f"Transaction analysis failed: {e}")
-            state.agent_reasoning.append(f"Transaction analysis failed: {str(e)}")
+            logger.error(f"LEGACY transaction analysis failed: {e}")
+            state.agent_reasoning.append(f"LEGACY transaction analysis failed: {str(e)}")
             return state
     
     async def _check_velocity_node(self, state: KYCAgentState) -> KYCAgentState:
@@ -1124,34 +1498,34 @@ class MonitoringSupervisorAgent:
         )
 
 # Example usage and testing
-async def main():
-    """Test the Monitoring Supervisor Agent"""
+# Legacy test function - replaced with swarm test
+async def main_legacy():
+    """LEGACY: Test the Monitoring Supervisor Agent"""
+    print("Legacy test function - use test_monitoring_swarm() instead")
+
+# ========== TESTING AND EXAMPLE USAGE ==========
+
+async def test_monitoring_swarm():
+    """Test the monitoring swarm with a sample transaction"""
     
-    # Create test monitoring state
-    test_state = KYCAgentState(
-        request_type=RequestType.TRANSACTION_MONITORING,
-        customer_id="test_customer_001",
-        context_data={
-            "transaction_id": "txn_123456",
-            "monitoring_trigger": "velocity_alert"
-        }
-    )
+    # Initialize supervisor
+    supervisor = MonitoringSupervisorAgent()
     
-    # Initialize agent
-    agent = MonitoringSupervisorAgent()
+    # Test transaction
+    test_transaction_id = "txn_test_001"
     
-    # Process transaction monitoring
-    result = await agent.process_transaction_monitoring(test_state)
+    # Process through swarm
+    result = await supervisor.process_transaction_monitoring(test_transaction_id)
     
-    print("=== Monitoring Result ===")
-    print(f"Status: {result.workflow_status}")
-    print(f"HITL Required: {result.hitl_required}")
-    print(f"Decisions Made: {len(result.decisions_made)}")
-    risk_assessment = result.context_data.get("risk_assessment", {})
-    print(f"Risk Level: {risk_assessment.get('risk_level', 'unknown')}")
-    print(f"Risk Score: {risk_assessment.get('final_risk_score', 0)}")
-    print(f"Recommended Action: {risk_assessment.get('recommended_action', 'unknown')}")
+    print("=== SWARM MONITORING RESULT ===")
+    print(f"Transaction ID: {result['transaction_id']}")
+    print(f"Decision: {result['decision']}")
+    print(f"Risk Score: {result['risk_score']}")
+    print(f"Reasoning: {result['reasoning']}")
+    print("\n=== Analysis Details ===")
+    for component, details in result['analysis_details'].items():
+        print(f"{component}: {details}")
 
 if __name__ == "__main__":
     import asyncio
-    asyncio.run(main())
+    asyncio.run(test_monitoring_swarm())

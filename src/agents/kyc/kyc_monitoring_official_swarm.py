@@ -391,7 +391,7 @@ class KYCMonitoringOfficialSwarm:
         if not SWARM_AVAILABLE:
             raise ImportError("langgraph_swarm is required but not installed. Run: pip install langgraph-swarm")
         
-        self.llm = ChatAnthropic(model="claude-3-5-sonnet-20241022", temperature=0.1)
+        self.llm = ChatAnthropic(model="claude-sonnet-4-20250514", temperature=0.1)
         self.database_service = MockDatabaseService()
         self.checkpointer = InMemorySaver()
         self.swarm = self._create_swarm()

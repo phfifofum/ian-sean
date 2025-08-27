@@ -92,7 +92,7 @@ const AgentWindow = () => {
       title: "📈 Trading Information",
       fields: [
         { key: 'purpose_of_relationship', label: 'Purpose of Relationship *', type: 'text', placeholder: 'Precious metals investment' },
-        { key: 'expected_transaction_volume', label: 'Expected Transaction Volume', type: 'text', placeholder: '£10,000 - £50,000 annually' }
+        { key: 'expected_transaction_volume', label: 'Expected Sales Volume', type: 'text', placeholder: '£10,000 - £50,000 annually' }
       ]
     }
   ];
@@ -101,7 +101,7 @@ const AgentWindow = () => {
   const kycTriggerOptions = [
     { value: 'query', label: '❓ Staff Query', description: 'General compliance questions' },
     { value: 'onboarding', label: '👤 Onboarding Checks', description: 'New customer setup' },
-    { value: 'transaction', label: '💰 Transaction Monitoring', description: 'Transaction analysis' },
+    { value: 'sales', label: '💰 Sales Monitoring', description: 'Sales transaction analysis' },
     { value: 'investigation', label: '🔍 Investigations', description: 'Deep dive analysis' },
     { value: 'annual_review', label: '📅 Annual Reviews', description: 'Yearly compliance check' }
   ];

@@ -25,8 +25,8 @@ const KYCAgentsDashboard = () => {
       status: 'active'
     },
     {
-      id: 'transaction_monitoring',
-      title: '📊 Transaction Monitoring',
+      id: 'sales_monitoring',
+      title: '📊 Sales Monitoring',
       description: 'AI-powered suspicious activity detection',
       features: ['Real-time monitoring', 'Pattern recognition', 'Alert generation', 'Case management'],
       component: null,

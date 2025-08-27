@@ -13,7 +13,7 @@ import logging
 import asyncio
 import json
 from pathlib import Path
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Union
 from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks
@@ -91,6 +91,13 @@ class GenerateCustomerDataRequest(BaseModel):
     country: str = Field(description="Country for customer generation")
     existing_emails: Optional[List[str]] = Field(default=[], description="Emails to avoid duplicating")
 
+class GenerateSaleDataRequest(BaseModel):
+    customer_id: str = Field(description="Customer ID for the sale")
+    sale_type: str = Field(description="Type of sale: 'standard_sale', 'spot_sale', 'forward_sale', 'layaway'")
+    risk_profile: str = Field(description="Risk profile: 'low', 'medium', 'high'")
+    amount_range: str = Field(description="Amount range: 'small', 'medium', 'large', 'suspicious'")
+    metal_type: Optional[str] = Field(default=None, description="Preferred metal type: 'gold', 'silver', 'platinum', 'palladium'")
+
 class CustomerData(BaseModel):
     """Complete customer data matching EXACTLY the PostgreSQL database schema"""
     
@@ -137,6 +144,84 @@ class CustomerData(BaseModel):
     pep_category: str = Field(default="", description="PEP category if applicable")
     pep_position: str = Field(default="", description="PEP position if applicable")
     pep_country: str = Field(default="", description="PEP country if applicable")
+
+class SaleData(BaseModel):
+    """Complete sales data matching EXACTLY the PostgreSQL sales table schema"""
+    
+    # Required Fields
+    sale_reference: str = Field(description="Unique sale reference number")
+    customer_id: str = Field(description="Customer UUID")
+    product_id: str = Field(description="Product UUID")
+    
+    # Sale Details  
+    sale_date: Union[str, datetime] = Field(description="Sale date (ISO format or datetime object)")
+    sale_type: str = Field(default="standard_sale", description="Sale type: standard_sale, spot_sale, forward_sale, layaway")
+    sale_status: str = Field(default="pending", description="Sale status: pending, confirmed, allocated, shipped, delivered, cancelled")
+    
+    # Quantity and Pricing
+    quantity: int = Field(description="Quantity of items purchased")
+    unit_price_usd: float = Field(description="Unit price in USD")
+    total_product_value: float = Field(description="Total product value")
+    
+    # Spot Price Context
+    spot_price_at_sale: float = Field(description="Spot price at time of sale")
+    premium_percentage: float = Field(description="Premium percentage over spot")
+    premium_amount: float = Field(description="Premium amount in USD")
+    
+    # Additional Costs
+    shipping_cost: float = Field(default=0, description="Shipping cost")
+    insurance_cost: float = Field(default=0, description="Insurance cost")
+    handling_fee: float = Field(default=0, description="Handling fee")
+    storage_fee: float = Field(default=0, description="Storage fee")
+    other_fees: float = Field(default=0, description="Other fees")
+    
+    # Total Transaction
+    subtotal: float = Field(description="Subtotal amount")
+    tax_amount: float = Field(default=0, description="Tax amount")
+    total_amount: float = Field(description="Total transaction amount")
+    currency: str = Field(default="USD", description="Currency code")
+    
+    # Payment Information
+    payment_method: str = Field(description="Payment method: bank_transfer, wire_transfer, check, cash, crypto, credit_card")
+    payment_status: str = Field(default="pending", description="Payment status: pending, processing, received, cleared, failed, refunded")
+    payment_reference: str = Field(default="", description="Payment reference number")
+    
+    # Delivery Information
+    delivery_method: str = Field(description="Delivery method: vault_storage, allocated_storage, home_delivery, pickup")
+    delivery_address: str = Field(default="", description="Delivery address")
+    storage_location: str = Field(default="", description="Storage location")
+    vault_account_reference: str = Field(default="", description="Vault account reference")
+    
+    # Risk and Compliance
+    aml_check_required: bool = Field(default=False, description="AML check required")
+    aml_check_completed: bool = Field(default=False, description="AML check completed")
+    source_of_funds_verified: bool = Field(default=False, description="Source of funds verified")
+    large_transaction_reported: bool = Field(default=False, description="Large transaction reported")
+    
+    # Notes
+    customer_notes: str = Field(default="", description="Customer notes")
+    internal_notes: str = Field(default="", description="Internal notes")
+    special_instructions: str = Field(default="", description="Special instructions")
+    
+    # Shipping Details
+    shipping_carrier: str = Field(default="", description="Shipping carrier")
+    tracking_number: str = Field(default="", description="Tracking number")
+    shipped_date: Optional[Union[str, datetime]] = Field(default=None, description="Shipped date (ISO format or datetime)")
+    delivery_date: Optional[Union[str, datetime]] = Field(default=None, description="Delivery date (ISO format or datetime)")
+    delivery_confirmation: str = Field(default="", description="Delivery confirmation")
+    
+    # Payment Dates
+    payment_date: Optional[Union[str, datetime]] = Field(default=None, description="Payment date (ISO format or datetime)")
+    payment_cleared_date: Optional[Union[str, datetime]] = Field(default=None, description="Payment cleared date (ISO format or datetime)")
+    
+    # References
+    external_order_id: str = Field(default="", description="External order ID")
+    crm_reference: str = Field(default="", description="CRM reference")
+    accounting_reference: str = Field(default="", description="Accounting reference")
+    
+    # Audit Fields
+    created_by: str = Field(default="system", description="Created by user")
+    updated_by: str = Field(default="system", description="Updated by user")
 
 # ===========================================================================================
 # UTILITY FUNCTIONS
@@ -192,9 +277,10 @@ async def listen_for_kyc_triggers():
             return
         logger.info("🔔 PostgreSQL listener: Connection obtained")
             
-        logger.info("🔔 PostgreSQL listener: Adding listener for 'kyc_workflow_trigger'...")
+        logger.info("🔔 PostgreSQL listener: Adding listeners for KYC triggers...")
         await connection.add_listener('kyc_workflow_trigger', handle_kyc_notification)
-        logger.info("🎯 Started listening for KYC workflow triggers on 'kyc_workflow_trigger' channel")
+        await connection.add_listener('kyc_sale_monitoring_trigger', handle_kyc_sale_notification)
+        logger.info("🎯 Started listening for KYC workflow triggers on 'kyc_workflow_trigger' and 'kyc_sale_monitoring_trigger' channels")
         
         # Keep the connection alive with detailed logging
         logger.info("🔔 PostgreSQL listener: Entering background listen loop...")
@@ -228,6 +314,24 @@ async def handle_kyc_notification(connection, pid, channel, payload):
         
     except Exception as e:
         logger.error(f"❌ Failed to handle KYC notification: {e}")
+
+async def handle_kyc_sale_notification(connection, pid, channel, payload):
+    """Handle KYC sale monitoring trigger notifications from PostgreSQL"""
+    try:
+        data = json.loads(payload)
+        sale_reference = data.get('sale_data', {}).get('sale_reference', 'unknown')
+        customer_id = data.get('customer_data', {}).get('customer_id', data.get('sale_data', {}).get('customer_id', 'unknown'))
+        total_amount = data.get('sale_data', {}).get('total_amount', 0)
+        trigger_type = data.get('trigger_type', 'monitoring')
+        
+        logger.info(f"🔔 KYC Sale Monitoring Trigger received: {trigger_type} for sale {sale_reference} (customer {customer_id}) - Amount: ${total_amount}")
+        
+        # Here you could automatically start the KYC monitoring workflow
+        # For now, just log the trigger
+        logger.info(f"KYC sale monitoring workflow ready for sale {sale_reference}")
+        
+    except Exception as e:
+        logger.error(f"❌ Failed to handle KYC sale notification: {e}")
 
 # ===========================================================================================
 # LIFESPAN MANAGEMENT
@@ -657,6 +761,264 @@ async def create_customer(request: CustomerData):
         logger.error(f"❌ Customer creation failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.post("/api/sales/create")
+async def create_sale(request: SaleData):
+    """Create a new sale in the database and trigger KYC monitoring workflow"""
+    try:
+        logger.info(f"💰 Creating sale: {request.sale_reference} for customer {request.customer_id}")
+        
+        # Import KYC database service which handles sales/transactions
+        from services.kyc.kyc_database_service import KYCDatabaseService
+        import os
+        
+        # Initialize KYC database service (handles transactions/sales)
+        db_service = None
+        try:
+            db_service = KYCDatabaseService(
+                postgres_dsn=os.getenv('POSTGRES_URL', "postgresql://saas_user:devpassword@localhost:5432/saas_agents"),
+                elasticsearch_url=os.getenv('ELASTICSEARCH_URL', "http://localhost:9200"),
+                neo4j_uri=os.getenv('NEO4J_URI', "bolt://localhost:7687"),
+                neo4j_user=os.getenv('NEO4J_USER', "neo4j"),
+                neo4j_password=os.getenv('NEO4J_PASSWORD', "devpassword")
+            )
+            await db_service.initialize()
+            
+            # Convert request to dictionary and fix datetime formats
+            sale_data = request.model_dump()
+            logger.info(f"🔍 Raw sale_data before conversion: {json.dumps(sale_data, indent=2, default=str)}")
+            
+            # Convert timezone-aware dates to naive datetime strings for PostgreSQL
+            import re
+            
+            date_fields = ['sale_date', 'payment_date', 'payment_cleared_date', 'shipped_date', 'delivery_date']
+            for field in date_fields:
+                if sale_data.get(field):
+                    original_value = sale_data[field]
+                    logger.info(f"🕒 Processing {field}: {original_value} (type: {type(original_value)})")
+                    
+                    if isinstance(sale_data[field], str):
+                        # Simple string manipulation to remove timezone info
+                        date_str = sale_data[field]
+                        if date_str.endswith('Z'):
+                            date_str = date_str[:-1]  # Remove 'Z'
+                            logger.info(f"🕒 Removed 'Z' from {field}: {date_str}")
+                        elif '+' in date_str:
+                            date_str = re.sub(r'[+-]\d{2}:?\d{2}$', '', date_str)  # Remove timezone offset
+                            logger.info(f"🕒 Removed timezone offset from {field}: {date_str}")
+                        # Convert ISO format to PostgreSQL format
+                        if 'T' in date_str:
+                            date_str = date_str.replace('T', ' ')
+                            logger.info(f"🕒 Converted T to space in {field}: {date_str}")
+                        sale_data[field] = date_str
+                    elif isinstance(sale_data[field], datetime):
+                        # Convert datetime object to string without timezone
+                        dt = sale_data[field]
+                        if dt.tzinfo is not None:
+                            dt = dt.replace(tzinfo=None) 
+                        sale_data[field] = dt.strftime('%Y-%m-%d %H:%M:%S')
+                        logger.info(f"🕒 Converted datetime object {field}: {sale_data[field]}")
+                    
+                    logger.info(f"✅ Final {field}: {sale_data[field]}")
+            
+            logger.info(f"📅 Converted datetime fields for database compatibility")
+            logger.info(f"🔍 Final sale_data after conversion: {json.dumps(sale_data, indent=2, default=str)}")
+            
+            # Create sale in database using KYC database service
+            sale_id = await db_service.create_sale(sale_data)
+            
+            if not sale_id:
+                raise HTTPException(status_code=400, detail="Failed to create sale")
+            
+            # Get created sale details
+            created_sale = await db_service.get_sale_by_id(sale_id)
+            
+            if not created_sale:
+                # If database read fails, create mock sale from request data
+                created_sale = {
+                    "id": sale_id,
+                    "sale_reference": sale_data.get('sale_reference'),
+                    "customer_id": sale_data.get('customer_id'),
+                    "product_id": sale_data.get('product_id'),
+                    "total_amount": sale_data.get('total_amount'),
+                    "currency": sale_data.get('currency'),
+                    "sale_status": "pending",
+                    "payment_status": "pending",
+                    **sale_data  # Include all submitted data
+                }
+            
+            logger.info(f"✅ Sale created with reference: {created_sale.get('sale_reference')}")
+            
+            # Automatically trigger KYC monitoring workflow
+            logger.info("🔍 Automatically triggering KYC monitoring workflow for new sale...")
+            
+            try:
+                # Import KYC workflow
+                from agents.kyc.kyc_workflows import create_master_supervisor_workflow, create_kyc_request
+                
+                # Create and run KYC monitoring workflow
+                workflow = create_master_supervisor_workflow()
+                kyc_request = create_kyc_request(
+                    request_type="monitoring",
+                    customer_id=created_sale.get('customer_id'),
+                    user_query=f"Monitor sale transaction {created_sale.get('sale_reference')} for ${created_sale.get('total_amount')} - analyze risk and compliance",
+                    customer_data=created_sale
+                )
+                
+                # Execute KYC workflow
+                kyc_result = await workflow.ainvoke(kyc_request)
+                
+                logger.info(f"✅ KYC monitoring workflow completed for sale {created_sale.get('sale_reference')}")
+                
+                # Create response
+                response_data = {
+                    "success": True,
+                    "message": "Sale created successfully and KYC monitoring workflow completed",
+                    "sale": created_sale,
+                    "kyc_workflow_result": kyc_result,  # Complete workflow state
+                    "next_steps": ["KYC monitoring completed", "Review results in the workflow panel", "Sale processing can continue"]
+                }
+                
+                return response_data
+                
+            except Exception as kyc_error:
+                sale_ref = created_sale.get('sale_reference') if isinstance(created_sale, dict) else "unknown"
+                logger.error(f"❌ KYC monitoring workflow failed for sale {sale_ref}: {kyc_error}")
+                
+                # Return sale creation success even if KYC workflow failed
+                return {
+                    "success": True,
+                    "message": "Sale created successfully, but KYC monitoring workflow encountered an issue",
+                    "sale": created_sale,
+                    "kyc_workflow_triggered": False,
+                    "workflow_status": "failed",
+                    "kyc_error": str(kyc_error),
+                    "next_steps": ["Sale created successfully", "KYC monitoring failed", "Please manually trigger KYC monitoring"]
+                }
+            
+        except Exception as e:
+            logger.error(f"❌ Sale creation failed: {e}")
+            raise HTTPException(status_code=400, detail=str(e))
+        finally:
+            if db_service:
+                try:
+                    await db_service.close()
+                except:
+                    pass
+                    
+    except Exception as e:
+        logger.error(f"❌ Sale creation failed: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/customers")
+async def get_customers():
+    """Get all customers with their UUIDs and customer numbers for UI mapping"""
+    try:
+        logger.info("📋 Fetching customer list for UI mapping...")
+        
+        from services.kyc.kyc_database_service import KYCDatabaseService
+        import os
+        
+        db_service = None
+        try:
+            db_service = KYCDatabaseService(
+                postgres_dsn=os.getenv('POSTGRES_URL', "postgresql://saas_user:devpassword@localhost:5432/saas_agents"),
+                elasticsearch_url=os.getenv('ELASTICSEARCH_URL', "http://localhost:9200"),
+                neo4j_uri=os.getenv('NEO4J_URI', "bolt://localhost:7687"),
+                neo4j_user=os.getenv('NEO4J_USER', "neo4j"),
+                neo4j_password=os.getenv('NEO4J_PASSWORD', "devpassword")
+            )
+            await db_service.initialize()
+            
+            # Query customers
+            query = "SELECT id, customer_number, first_name, last_name, customer_type, company_name FROM customers ORDER BY customer_number"
+            result = await db_service.postgres_pool.fetch(query)
+            
+            customers = []
+            for row in result:
+                customer = {
+                    "id": str(row["id"]),
+                    "customer_number": row["customer_number"],
+                    "display_name": f"{row['first_name']} {row['last_name']}" if row["customer_type"] == "individual" else row["company_name"],
+                    "customer_type": row["customer_type"]
+                }
+                customers.append(customer)
+            
+            return {
+                "success": True,
+                "customers": customers,
+                "count": len(customers)
+            }
+            
+        except Exception as e:
+            logger.error(f"❌ Customer fetch failed: {e}")
+            raise HTTPException(status_code=500, detail=str(e))
+        finally:
+            if db_service:
+                try:
+                    await db_service.close()
+                except:
+                    pass
+                    
+    except Exception as e:
+        logger.error(f"❌ Customer fetch failed: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/products")
+async def get_products():
+    """Get all products with their UUIDs and product codes for UI mapping"""
+    try:
+        logger.info("📦 Fetching product list for UI mapping...")
+        
+        from services.kyc.kyc_database_service import KYCDatabaseService
+        import os
+        
+        db_service = None
+        try:
+            db_service = KYCDatabaseService(
+                postgres_dsn=os.getenv('POSTGRES_URL', "postgresql://saas_user:devpassword@localhost:5432/saas_agents"),
+                elasticsearch_url=os.getenv('ELASTICSEARCH_URL', "http://localhost:9200"),
+                neo4j_uri=os.getenv('NEO4J_URI', "bolt://localhost:7687"),
+                neo4j_user=os.getenv('NEO4J_USER', "neo4j"),
+                neo4j_password=os.getenv('NEO4J_PASSWORD', "devpassword")
+            )
+            await db_service.initialize()
+            
+            # Query products
+            query = "SELECT id, product_code, product_name, metal_type, product_form, weight_troy_oz FROM products WHERE inventory_status = 'active' ORDER BY product_code"
+            result = await db_service.postgres_pool.fetch(query)
+            
+            products = []
+            for row in result:
+                product = {
+                    "id": str(row["id"]),
+                    "product_code": row["product_code"],
+                    "product_name": row["product_name"],
+                    "metal_type": row["metal_type"],
+                    "product_form": row["product_form"],
+                    "weight_troy_oz": float(row["weight_troy_oz"]) if row["weight_troy_oz"] else 0
+                }
+                products.append(product)
+            
+            return {
+                "success": True,
+                "products": products,
+                "count": len(products)
+            }
+            
+        except Exception as e:
+            logger.error(f"❌ Product fetch failed: {e}")
+            raise HTTPException(status_code=500, detail=str(e))
+        finally:
+            if db_service:
+                try:
+                    await db_service.close()
+                except:
+                    pass
+                    
+    except Exception as e:
+        logger.error(f"❌ Product fetch failed: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 # ===========================================================================================
 # DEVELOPMENT AND MONITORING ENDPOINTS
 # ===========================================================================================
@@ -1057,6 +1419,153 @@ Create a detailed, believable customer that would pass KYC validation."""
         
     except Exception as e:
         logger.error(f"❌ Customer data generation failed: {e}")
+        return {"success": False, "error": str(e)}
+
+@app.post("/api/dev/kyc/generate-sale")
+async def dev_generate_sale_data(request: GenerateSaleDataRequest):
+    """Generate realistic sample sales data for KYC monitoring using LLM with structured output"""
+    try:
+        logger.info(f"🎲 Generating sale data: {request.sale_type}, {request.risk_profile}, {request.amount_range}")
+        
+        # Get existing customers from database
+        from services.kyc.kyc_database_service import KYCDatabaseService
+        import os
+        import random
+        
+        db_service = None
+        existing_customer_id = None
+        existing_product_id = None
+        
+        try:
+            db_service = KYCDatabaseService(
+                postgres_dsn=os.getenv('POSTGRES_URL', "postgresql://saas_user:devpassword@localhost:5432/saas_agents"),
+                elasticsearch_url=os.getenv('ELASTICSEARCH_URL', "http://localhost:9200"),
+                neo4j_uri=os.getenv('NEO4J_URI', "bolt://localhost:7687"),
+                neo4j_user=os.getenv('NEO4J_USER', "neo4j"),
+                neo4j_password=os.getenv('NEO4J_PASSWORD', "devpassword")
+            )
+            await db_service.initialize()
+            
+            # Get existing customers and products
+            customers_result = await db_service.postgres_pool.fetch("SELECT id FROM customers LIMIT 10")
+            products_result = await db_service.postgres_pool.fetch("SELECT id FROM products LIMIT 10")
+            
+            if customers_result:
+                existing_customer_id = str(random.choice(customers_result)["id"])
+                logger.info(f"🎯 Selected existing customer: {existing_customer_id}")
+            
+            if products_result:
+                existing_product_id = str(random.choice(products_result)["id"])
+                logger.info(f"🎯 Selected existing product: {existing_product_id}")
+                
+        except Exception as db_error:
+            logger.warning(f"⚠️ Database query failed, using generated UUIDs: {db_error}")
+        finally:
+            if db_service:
+                try:
+                    await db_service.close()
+                except:
+                    pass
+        
+        # Generate UUIDs as fallback or if no existing data
+        import uuid
+        final_customer_id = existing_customer_id or request.customer_id or str(uuid.uuid4())
+        final_product_id = existing_product_id or str(uuid.uuid4())
+        
+        logger.info(f"🔑 Using customer_id: {final_customer_id}")
+        logger.info(f"🔑 Using product_id: {final_product_id}")
+        
+        # Initialize LLM with structured output
+        llm = ChatAnthropic(
+            model="claude-sonnet-4-20250514",
+            temperature=0.8,  # Higher temperature for varied data generation
+            max_tokens=4000  # Increased for comprehensive sale fields
+        )
+        
+        # Use structured output for reliable JSON parsing
+        structured_llm = llm.with_structured_output(SaleData)
+        
+        # Create comprehensive sale generation prompt
+        prompt = f"""Generate a complete, realistic precious metals sale for KYC/AML monitoring with ALL required fields populated.
+
+Sale Requirements:
+- Customer ID: {final_customer_id}
+- Product ID: {final_product_id}
+- Sale Type: {request.sale_type}
+- Risk Profile: {request.risk_profile}
+- Amount Range: {request.amount_range}
+- Metal Type: {request.metal_type or 'any precious metal'}
+
+CRITICAL: You must populate ALL fields in the SaleData schema. Generate:
+
+SALE DETAILS:
+- Unique sale_reference (format: TXN-YYYYMMDD-XXXXX)
+- Use provided customer_id: {final_customer_id}
+- Use provided product_id: {final_product_id}
+- Set sale_date to current date/time in format: YYYY-MM-DD HH:MM:SS (NO timezone info)
+- Choose appropriate sale_type based on risk profile
+
+QUANTITY AND PRICING (based on {request.amount_range} range):
+- small: $1,000-$5,000 total
+- medium: $5,000-$25,000 total  
+- large: $25,000-$100,000 total
+- suspicious: $100,000+ total (potential structuring/unusual patterns)
+
+Calculate realistic:
+- Quantity (ounces for gold/silver, smaller amounts for platinum/palladium)
+- Unit price in USD (current market rates: Gold ~$2000/oz, Silver ~$25/oz)
+- Spot price at sale (slightly varied from unit price)
+- Premium percentage (typically 2-8% over spot)
+- All costs and fees (shipping, insurance, handling based on amount/delivery)
+
+PAYMENT AND DELIVERY:
+- Payment method appropriate for amount (larger = wire transfer, smaller = bank transfer/card)
+- Delivery method based on amount and customer preference
+- Payment status and delivery details
+
+COMPLIANCE FLAGS (based on {request.risk_profile} risk profile):
+- High risk: Set AML flags, large transaction reporting
+- Medium risk: Some verification requirements
+- Low risk: Standard processing
+
+SUSPICIOUS PATTERNS (if amount_range is 'suspicious'):
+- Multiple transactions near reporting thresholds
+- Unusual payment methods for amount
+- Complex delivery arrangements
+- Inconsistent customer profile vs transaction size
+
+Make all calculations mathematically consistent:
+total_product_value = quantity × unit_price_usd
+premium_amount = (spot_price_at_sale × quantity) × (premium_percentage/100)
+subtotal = total_product_value + shipping_cost + insurance_cost + handling_fee + storage_fee + other_fees
+total_amount = subtotal + tax_amount
+
+IMPORTANT DATE FORMATTING:
+- ALL date fields (sale_date, payment_date, payment_cleared_date, shipped_date, delivery_date) must be in format: YYYY-MM-DD HH:MM:SS
+- NO timezone information (no 'Z' or '+00:00' suffixes)
+- Use null for optional dates if not applicable
+
+Create a detailed, realistic sale that would trigger appropriate KYC monitoring."""
+        
+        # Generate sale data
+        sale_data = await structured_llm.ainvoke([HumanMessage(content=prompt)])
+        
+        logger.info(f"✅ Generated sale data: {sale_data.sale_reference} - ${sale_data.total_amount}")
+        
+        return {
+            "success": True,
+            "sale_data": sale_data.model_dump(),
+            "metadata": {
+                "customer_id": request.customer_id,
+                "sale_type": request.sale_type,
+                "risk_profile": request.risk_profile,
+                "amount_range": request.amount_range,
+                "generated_at": datetime.now().isoformat()
+            }
+        }
+        
+    except Exception as e:
+        logger.error(f"❌ Sale data generation failed: {e}")
         return {"success": False, "error": str(e)}
 
 # REMOVED: /api/dev/crawl/daily - use production /api/crawl/daily instead

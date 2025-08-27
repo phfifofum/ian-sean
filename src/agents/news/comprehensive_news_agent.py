@@ -21,7 +21,7 @@ class ComprehensiveNewsAgent:
         self.graph_service = graph_service
         logger.info("Comprehensive News Agent initialized")
     
-    async def generate_news_report(self, query: str) -> Dict[str, Any]:
+    async def generate_news_report(self, query: str, days_back: int = 7) -> Dict[str, Any]:
         """
         Generate comprehensive news report with source differentiation
         
@@ -77,6 +77,7 @@ class ComprehensiveNewsAgent:
             search_result = await search_util.db_search(
                 query=query,
                 agent_type="comprehensive",
+                days_back=days_back,
                 limit=elasticsearch_limit
             )
             
@@ -142,6 +143,14 @@ class ComprehensiveNewsAgent:
             related_count = len(search_results) - direct_count
             
             processing_log.append(f"✅ Total unique articles: {len(search_results)} ({direct_count} direct + {related_count} related)")
+            
+            # Apply date filtering based on days_back parameter
+            if days_back > 0:
+                original_count = len(search_results)
+                search_results = self._filter_articles_by_date(search_results, days_back)
+                filtered_count = len(search_results)
+                if filtered_count != original_count:
+                    processing_log.append(f"📅 Date filter applied: {filtered_count}/{original_count} articles within past {days_back} days")
             
             if not search_results:
                 return {
@@ -210,6 +219,55 @@ class ComprehensiveNewsAgent:
         if final_limit.strip():
             return unique_results[:int(final_limit)]
         return unique_results
+    
+    def _filter_articles_by_date(self, articles: List[Dict], days_back: int) -> List[Dict]:
+        """Filter articles to only include those within the specified days_back period"""
+        from datetime import datetime, timedelta
+        
+        if days_back <= 0:
+            return articles
+        
+        cutoff_date = datetime.now() - timedelta(days=days_back)
+        filtered_articles = []
+        
+        for article in articles:
+            # Try to parse the published_date
+            published_date = article.get('published_date') or article.get('created_at')
+            if not published_date or published_date in ['Unknown', '<UNKNOWN>']:
+                continue
+                
+            try:
+                # Handle various date formats
+                if isinstance(published_date, str):
+                    # Try different date formats
+                    for date_format in [
+                        '%Y-%m-%d %H:%M:%S',  # 2024-08-27 10:30:00
+                        '%Y-%m-%d',           # 2024-08-27
+                        '%Y-%m-%dT%H:%M:%S',  # 2024-08-27T10:30:00
+                        '%Y-%m-%dT%H:%M:%SZ', # 2024-08-27T10:30:00Z
+                    ]:
+                        try:
+                            article_date = datetime.strptime(published_date, date_format)
+                            break
+                        except ValueError:
+                            continue
+                    else:
+                        # If no format matches, skip this article
+                        continue
+                elif isinstance(published_date, datetime):
+                    article_date = published_date
+                else:
+                    continue
+                    
+                # Check if article is within the time range
+                if article_date >= cutoff_date:
+                    filtered_articles.append(article)
+                    
+            except (ValueError, TypeError):
+                # Skip articles with unparseable dates
+                continue
+                
+        return filtered_articles
     
     def _prepare_detailed_articles(self, search_results: List[Dict]) -> List[Dict]:
         """Prepare detailed article information for report generation"""

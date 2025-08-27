@@ -9,7 +9,7 @@ export const AGENT_TYPES = {
   KYC: {
     COMPLIANCE_QUERY: 'compliance_query',
     CUSTOMER_ONBOARDING: 'customer_onboarding',
-    TRANSACTION_MONITORING: 'transaction_monitoring',
+    SALES_MONITORING: 'sales_monitoring',
     INVESTIGATIONS: 'investigations'
   }
 };
@@ -102,6 +102,8 @@ export const API_ENDPOINTS = {
   AGENTS_NEWS: '/api/agents/news',
   AGENTS_KYC: '/api/agents/kyc',
   CUSTOMERS_CREATE: '/api/customers/create',
+  SALES_CREATE: '/api/sales/create',
+  SALES_GENERATE: '/api/dev/kyc/generate-sale',
   SEARCH: '/api/dev/testing/search'
 };
 

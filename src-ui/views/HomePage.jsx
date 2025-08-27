@@ -295,7 +295,7 @@ const HomePage = ({ onNavigate }) => {
                 { 
                   id: 'kyc', 
                   title: 'Compliance co-pilot', 
-                  desc: 'KYC and transaction monitoring',
+                  desc: 'KYC and sales monitoring',
                   color: '#990F3D',
                   features: ['Suspicious activity detection and regulatory filing']
                 },

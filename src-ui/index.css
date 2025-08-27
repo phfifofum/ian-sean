@@ -23,7 +23,7 @@ html {
 
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
-  background: #ffffff;
+  background: #F8ECE4 !important;
   min-height: 100vh;
   line-height: 1.5;
   color: #2d3748;
@@ -33,6 +33,8 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  position: relative;
+  background: #F8ECE4;
 }
 
 /* ==================== HOMEPAGE HEADER STYLES ==================== */
@@ -108,6 +110,53 @@ body {
   transform: translateY(-2px);
 }
 
+/* ==================== BACKGROUND ELEMENTS ==================== */
+
+/* Background Logo */
+.background-logo {
+  position: fixed;
+  top: 7.5vh;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.03;
+  overflow: hidden;
+}
+
+.background-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+/* Particle Background */
+.particle-background {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.particle {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.3);
+  border-radius: 50%;
+  animation: float infinite ease-in-out;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px) rotate(0deg); opacity: 0.3; }
+  50% { transform: translateY(-20px) rotate(180deg); opacity: 0.8; }
+}
+
 /* ==================== TOP NAVIGATION ==================== */
 
 .top-nav {
@@ -169,6 +218,8 @@ body {
   margin: 0 auto;
   padding: 2rem;
   width: 100%;
+  position: relative;
+  z-index: 600;
 }
 
 /* ==================== HOME PAGE ==================== */

@@ -248,6 +248,96 @@ class KYCDatabaseService:
                 for row in similar_customers
             ]
     
+    # Transaction/Sales Creation and Management
+    
+    async def create_sale(self, sale_data: Dict[str, Any]) -> Optional[str]:
+        """Create new sale/transaction record"""
+        
+        async with self.get_postgres_connection() as conn:
+            try:
+                # Generate sale ID
+                sale_id = str(uuid.uuid4())
+                
+                # Prepare data for insertion matching sales table schema
+                insert_data = {
+                    'id': sale_id,
+                    'sale_reference': sale_data.get('sale_reference'),
+                    'customer_id': sale_data.get('customer_id'),
+                    'product_id': sale_data.get('product_id'),
+                    'sale_date': datetime.fromisoformat(sale_data.get('sale_date', datetime.now().isoformat())),
+                    'sale_type': sale_data.get('sale_type', 'standard_sale'),
+                    'sale_status': sale_data.get('sale_status', 'pending'),
+                    'quantity': int(sale_data.get('quantity', 1)),
+                    'unit_price_usd': float(sale_data.get('unit_price_usd', 0)),
+                    'total_product_value': float(sale_data.get('total_product_value', 0)),
+                    'spot_price_at_sale': float(sale_data.get('spot_price_at_sale', 0)),
+                    'premium_percentage': float(sale_data.get('premium_percentage', 0)),
+                    'premium_amount': float(sale_data.get('premium_amount', 0)),
+                    'shipping_cost': float(sale_data.get('shipping_cost', 0)),
+                    'insurance_cost': float(sale_data.get('insurance_cost', 0)),
+                    'handling_fee': float(sale_data.get('handling_fee', 0)),
+                    'storage_fee': float(sale_data.get('storage_fee', 0)),
+                    'other_fees': float(sale_data.get('other_fees', 0)),
+                    'subtotal': float(sale_data.get('subtotal', 0)),
+                    'tax_amount': float(sale_data.get('tax_amount', 0)),
+                    'total_amount': float(sale_data.get('total_amount', 0)),
+                    'currency': sale_data.get('currency', 'USD'),
+                    'payment_method': sale_data.get('payment_method'),
+                    'payment_status': sale_data.get('payment_status', 'pending'),
+                    'payment_reference': sale_data.get('payment_reference', ''),
+                    'delivery_method': sale_data.get('delivery_method'),
+                    'delivery_address': sale_data.get('delivery_address', ''),
+                    'storage_location': sale_data.get('storage_location', ''),
+                    'vault_account_reference': sale_data.get('vault_account_reference', ''),
+                    'aml_check_required': sale_data.get('aml_check_required', False),
+                    'aml_check_completed': sale_data.get('aml_check_completed', False),
+                    'source_of_funds_verified': sale_data.get('source_of_funds_verified', False),
+                    'large_transaction_reported': sale_data.get('large_transaction_reported', False),
+                    'customer_notes': sale_data.get('customer_notes', ''),
+                    'internal_notes': sale_data.get('internal_notes', ''),
+                    'special_instructions': sale_data.get('special_instructions', ''),
+                    'external_order_id': sale_data.get('external_order_id', ''),
+                    'crm_reference': sale_data.get('crm_reference', ''),
+                    'accounting_reference': sale_data.get('accounting_reference', ''),
+                    'created_by': sale_data.get('created_by', 'system')
+                }
+                
+                # Build dynamic insert query
+                columns = [k for k, v in insert_data.items() if v is not None and v != '']
+                values = [insert_data[k] for k in columns]
+                placeholders = [f'${i+1}' for i in range(len(values))]
+                
+                query = f"""
+                INSERT INTO sales ({', '.join(columns)})
+                VALUES ({', '.join(placeholders)})
+                RETURNING id, sale_reference
+                """
+                
+                result = await conn.fetchrow(query, *values)
+                
+                logger.info(f"Created sale: {result['sale_reference']} (ID: {result['id']})")
+                return result['id']
+                
+            except Exception as e:
+                logger.error(f"Failed to create sale: {e}")
+                return None
+    
+    async def get_sale_by_id(self, sale_id: str) -> Optional[Dict[str, Any]]:
+        """Retrieve sale by ID"""
+        
+        async with self.get_postgres_connection() as conn:
+            try:
+                query = "SELECT * FROM sales WHERE id = $1"
+                result = await conn.fetchrow(query, sale_id)
+                
+                if result:
+                    return dict(result)
+                return None
+                
+            except Exception as e:
+                logger.error(f"Failed to retrieve sale {sale_id}: {e}")
+                return None
+
     # Transaction Monitoring (Agent-Optimized)
     
     async def analyze_transaction_risk(
