@@ -8,7 +8,7 @@ echo "🗑️  BULLION AGENTS - COMPLETE DATABASE DELETION"
 echo "=============================================="
 echo "🚨 CRITICAL WARNING: This script DELETES ALL database content!"
 echo "   📊 This includes: ALL news articles, regulations, policies"
-echo "   🗂️  From ALL indices: bullion_articles, kyc_regulations, internal_policies"
+echo "   🗂️  From ALL indices: bullion_articles, kyc_regulations, kyc_knowledge_base"
 echo "   🔗 From ALL Neo4j nodes: Articles, Topics, Entities, Regulations, Policies"
 
 # Function to show usage
@@ -116,7 +116,7 @@ delete_elasticsearch() {
     echo ""
     echo "🚨 CRITICAL: About to DELETE ALL Elasticsearch data!"
     echo "   📊 This includes: ALL news articles, regulations, policies"
-    echo "   🗂️  From ALL indices: bullion_articles, kyc_regulations, internal_policies"
+    echo "   🗂️  From ALL indices: bullion_articles, kyc_regulations, kyc_knowledge_base"
     echo "🔄 Press ENTER to continue or Ctrl+C to cancel..."
     read -r
     

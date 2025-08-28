@@ -89,6 +89,7 @@ class SimpleOnboardingState(TypedDict):
     # Onboarding-specific
     customer_id: str
     customer_data: Dict[str, Any]
+    request_type: str  # 'onboarding', 'monitoring', 'investigation' - passed from master state
     workflow_step: int
     assessment_result: Optional[Dict[str, Any]]
     sumsub_verification: Optional[Dict[str, Any]]
@@ -96,6 +97,9 @@ class SimpleOnboardingState(TypedDict):
     
     # Correspondence tracking - shared key for all supervisor levels
     correspondence_log: Annotated[List[Dict[str, Any]], operator.add]
+    
+    # Supervisor task status tracking
+    onboarding_supervisor_task_status: str  # 'processing', 'task_complete', 'failed'
 
 # ==================== TOOLS ====================
 
@@ -140,7 +144,7 @@ async def search_compliance_policies(
         
         # Initialize unified search utility with KYC-specific configuration
         search_util = ElasticAndNeoSearch(
-            elasticsearch_index=['internal_policies', 'kyc_knowledge_base'],
+            elasticsearch_index=['kyc_knowledge_base'],
             neo4j_domain_config={
                 'name': 'kyc_compliance',
                 'entity_types': ['policy', 'regulation', 'requirement'],
@@ -323,11 +327,19 @@ What should happen next? Use the handoff_to_worker tool if routing is needed, or
             for tool_call in response.tool_calls:
                 logger.info(f"🔧 Tool Call: {tool_call['name']} with args: {tool_call['args']}")
         
+        # Check if supervisor indicates task completion
+        task_status = "processing"  # Default status
+        if hasattr(response, 'content') and isinstance(response.content, str):
+            if "ONBOARDING_SUPERVISOR TASK COMPLETE" in response.content:
+                task_status = "task_complete"
+                logger.info("✅ Detected onboarding supervisor task completion")
+        
         # The LLM response should contain tool calls that will be handled by the supervisor_tools node
         # The handoff_to_worker tool will return a Command that routes to the appropriate worker
         logger.info("🎯 SUPERVISOR NODE COMPLETED - Response returned")
         logger.info("=" * 60)
         return {
+            "onboarding_supervisor_task_status": task_status,
             "messages": [response]
         }
         
@@ -338,16 +350,19 @@ What should happen next? Use the handoff_to_worker tool if routing is needed, or
         if not assessment_result:
             logger.info("🔄 Fallback: Routing to document collection")
             return {
+                "onboarding_supervisor_task_status": "failed",
                 "messages": [HumanMessage(content="Routing to document_assessment_worker for document collection")]
             }
         elif not sumsub_verification and assessment_result.get("ready_for_verification"):
             logger.info("🔄 Fallback: Routing to KYC verification")
             return {
+                "onboarding_supervisor_task_status": "failed",
                 "messages": [HumanMessage(content="Routing to third_party_kyc_worker for KYC verification")]
             }
         else:
             logger.info("🔄 Fallback: Workflow complete")
             return {
+                "onboarding_supervisor_task_status": "task_complete",
                 "messages": [HumanMessage(content="KYC onboarding workflow completed")]
             }
 
@@ -1030,17 +1045,19 @@ def create_simple_onboarding_graph():
 
 # ==================== HELPER FUNCTIONS ====================
 
-def create_simple_onboarding_state(customer_id: str, customer_data: Dict[str, Any]) -> SimpleOnboardingState:
+def create_simple_onboarding_state(customer_id: str, customer_data: Dict[str, Any], request_type: str = "onboarding") -> SimpleOnboardingState:
     """Create initial simple onboarding state"""
     return SimpleOnboardingState(
         messages=[],
         customer_id=customer_id,
         customer_data=customer_data,
+        request_type=request_type,
         workflow_step=0,
         assessment_result=None,
         sumsub_verification=None,
         risk_evaluation=None,
-        correspondence_log=[]
+        correspondence_log=[],
+        onboarding_supervisor_task_status="processing"
     )
 
 # ==================== MAIN CLASS ====================

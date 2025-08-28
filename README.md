@@ -58,7 +58,7 @@ The system uses multiple database layers that can be explored using dedicated UI
 
 ### **Elasticsearch UI - Kibana**
 - **Access**: http://localhost:5601 (after running `docker-compose -f docker-compose.dev.yml up -d`)
-- **Purpose**: View and query Elasticsearch indices (`bullion_articles`, `kyc_knowledge_base`, `internal_policies`)
+- **Purpose**: View and query Elasticsearch indices (`bullion_articles`, `kyc_knowledge_base`, `kyc_regulations`)
 - **Features**: 
   - **Analytics > Discover**: Browse and search documents
   - **Analytics > Dashboard**: Create visualizations 

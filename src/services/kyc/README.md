@@ -113,16 +113,8 @@ class KYCDatabaseService:
       }
     }
   },
-  "internal_policies": {
-    "kyc_procedures": {
-      "title": "Internal KYC Compliance Procedures",
-      "sections": {
-        "onboarding": "Step-by-step onboarding process...",
-        "monitoring": "Ongoing monitoring requirements...",
-        "escalation": "When and how to escalate issues..."
-      }
-    }
-  }
+  # Internal policies are now integrated into kyc_knowledge_base index
+  # via KYCKnowledgeBaseService._populate_internal_policies() method
 }
 ```
 
@@ -146,10 +138,8 @@ class KYCKnowledgeBaseService:
         query: str
     ) -> List[Dict[str, Any]]
     
-    async def search_internal_policies(
-        self, 
-        query: str
-    ) -> List[Dict[str, Any]]
+    # search_internal_policies is now integrated into search_knowledge_base
+    # Internal policies are searchable via kyc_knowledge_base index
 ```
 
 ### 3. KYC HITL Service (`kyc_hitl_service.py`)
@@ -391,7 +381,7 @@ ELASTICSEARCH_CONFIG = {
 # Knowledge Base Settings
 KNOWLEDGE_BASE_CONFIG = {
     "aml_regulations_index": "kyc_aml_regulations",
-    "internal_policies_index": "kyc_internal_policies", 
+    # internal_policies integrated into kyc_knowledge_base index 
     "search_timeout": 30,
     "max_results_per_type": 10
 }

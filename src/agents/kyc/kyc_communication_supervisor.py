@@ -87,7 +87,7 @@ class CommunicationSupervisor:
         """Initialize search utility for KYC knowledge base"""
         try:
             self.search_util = ElasticAndNeoSearch(
-                elasticsearch_index=['internal_policies', 'kyc_knowledge_base'],
+                elasticsearch_index=['kyc_knowledge_base'],
                 neo4j_domain_config={
                     'name': 'kyc_compliance',
                     'entity_label': 'Entity',

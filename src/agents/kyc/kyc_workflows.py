@@ -43,10 +43,10 @@ class KYCMasterState(TypedDict):
     messages: Annotated[List[BaseMessage], add_messages]
     customer_id: str  # Changed from Optional to match onboarding state
     customer_data: Dict[str, Any]  # Changed from Optional to match onboarding state
+    request_type: str  # 'onboarding', 'monitoring', 'investigation' - shared with subgraphs
     
     # MASTER-SPECIFIC KEYS
     request_id: str
-    request_type: str  # 'onboarding', 'monitoring', 'investigation'
     user_query: Optional[str]
     priority: str  # 'low', 'medium', 'high', 'urgent'
     
@@ -59,6 +59,7 @@ class KYCMasterState(TypedDict):
     assessment_result: Optional[Dict[str, Any]]  # From onboarding state
     sumsub_verification: Optional[Dict[str, Any]]  # From onboarding state  
     risk_evaluation: Optional[Dict[str, Any]]  # From onboarding state
+    onboarding_supervisor_task_status: str  # From onboarding state - 'processing', 'task_complete', 'failed'
     
     # CORRESPONDENCE TRACKING - shared key for all supervisor levels
     correspondence_log: Annotated[List[Dict[str, Any]], operator.add]
@@ -431,6 +432,7 @@ def create_kyc_request(
         assessment_result=None,
         sumsub_verification=None,
         risk_evaluation=None,
+        onboarding_supervisor_task_status="processing",
         # Correspondence tracking - shared across all supervisor levels
         correspondence_log=[],
         # Communication supervisor fields

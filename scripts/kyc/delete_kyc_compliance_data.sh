@@ -7,7 +7,7 @@ echo "🗑️  KYC COMPLIANCE DATA DELETION"
 echo "==============================="
 echo "⚠️  WARNING: This script will DELETE KYC compliance data ONLY!"
 echo "   📊 This includes: Regulations, internal policies"
-echo "   🗂️  From indices: kyc_regulations, internal_policies" 
+echo "   🗂️  From indices: kyc_regulations (internal_policies integrated into kyc_knowledge_base)" 
 echo "   🔗 From Neo4j nodes: Regulations, Policies, ComplianceRule nodes"
 echo "   ✅ Preserves: ALL news articles and related data"
 
@@ -41,7 +41,8 @@ delete_elasticsearch_compliance() {
     
     echo "🔍 Checking compliance indices..."
     local kyc_exists=$(curl -s "http://localhost:9200/kyc_regulations" | grep -q "index_not_found_exception" && echo "false" || echo "true")
-    local policy_exists=$(curl -s "http://localhost:9200/internal_policies" | grep -q "index_not_found_exception" && echo "false" || echo "true")
+    # internal_policies index no longer exists - integrated into kyc_knowledge_base
+    local policy_exists="false"
     
     if [ "$kyc_exists" = "false" ] && [ "$policy_exists" = "false" ]; then
         echo "✅ No compliance indices found, nothing to delete"
@@ -50,7 +51,7 @@ delete_elasticsearch_compliance() {
     
     echo "📊 Found compliance indices to delete:"
     [ "$kyc_exists" = "true" ] && echo "   - kyc_regulations"
-    [ "$policy_exists" = "true" ] && echo "   - internal_policies"
+    # internal_policies integrated into kyc_knowledge_base
     
     # Confirm deletion
     echo ""
@@ -65,8 +66,8 @@ delete_elasticsearch_compliance() {
     fi
     
     if [ "$policy_exists" = "true" ]; then
-        echo "🗑️  Deleting internal_policies index..."
-        curl -s -X DELETE "http://localhost:9200/internal_policies" > /dev/null
+        # internal_policies no longer exists as separate index
+        echo "ℹ️  internal_policies integrated into kyc_knowledge_base"
     fi
     
     # Wait and verify
@@ -74,7 +75,8 @@ delete_elasticsearch_compliance() {
     echo "🔍 Verifying compliance data deletion..."
     
     local kyc_deleted=$(curl -s "http://localhost:9200/kyc_regulations" | grep -q "index_not_found_exception" && echo "true" || echo "false")
-    local policy_deleted=$(curl -s "http://localhost:9200/internal_policies" | grep -q "index_not_found_exception" && echo "true" || echo "false")
+    # internal_policies no longer exists as separate index
+    local policy_deleted="true"
     
     if [ "$kyc_deleted" = "true" ] && [ "$policy_deleted" = "true" ]; then
         echo "✅ Elasticsearch compliance data deletion confirmed!"
@@ -244,7 +246,7 @@ fi
 echo ""
 echo "🔍 VERIFICATION COMMANDS:"
 echo "   curl http://localhost:9200/kyc_regulations          # Should return 404"
-echo "   curl http://localhost:9200/internal_policies        # Should return 404" 
+echo "   # internal_policies integrated into kyc_knowledge_base" 
 echo "   curl http://localhost:9200/bullion_articles/_count  # Should show news articles"
 echo "   # Neo4j: Visit http://localhost:7474 and run: MATCH (r:Regulation) RETURN count(r)"
 

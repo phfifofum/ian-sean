@@ -144,7 +144,8 @@ AML_REGULATIONS = [
     }
 ]
 
-# Sample Internal AML Policy Data  
+# Internal policies are now integrated into the kyc_knowledge_base index
+# via the KYCKnowledgeBaseService._populate_internal_policies() method
 INTERNAL_POLICIES = [
     {
         "id": "aml_001",
@@ -301,18 +302,8 @@ for reg in AML_REGULATIONS:
         reg_copy['source'] = reg_copy.get('authority', 'Unknown Authority')
     ALL_COMPLIANCE_DOCUMENTS["documents"].append(reg_copy)
 
-# Add policies
-for policy in INTERNAL_POLICIES:
-    policy_copy = policy.copy()
-    # Remove old ID fields, let universal loader generate UUIDs
-    if 'id' in policy_copy:
-        del policy_copy['id'] 
-    # Ensure proper document_type
-    policy_copy['document_type'] = 'internal_policy'
-    # Ensure source field
-    if 'source' not in policy_copy:
-        policy_copy['source'] = policy_copy.get('department', 'Internal Policy')
-    ALL_COMPLIANCE_DOCUMENTS["documents"].append(policy_copy)
+# Policies are now integrated via KYCKnowledgeBaseService._populate_internal_policies()
+# No need to add to ALL_COMPLIANCE_DOCUMENTS as they're handled separately
 
 def save_json_file():
     """Save compliance documents as JSON file for universal loader"""
@@ -356,30 +347,10 @@ if __name__ == "__main__":
             }
         }
         
-        # Create internal_policies index  
-        policies_mapping = {
-            "mappings": {
-                "properties": {
-                    "id": {"type": "keyword"},
-                    "title": {"type": "text", "analyzer": "english"},
-                    "policy_version": {"type": "keyword"},
-                    "department": {"type": "keyword"},
-                    "category": {"type": "keyword"},
-                    "content": {"type": "text", "analyzer": "english"},
-                    "effective_date": {"type": "date"},
-                    "review_date": {"type": "date"},
-                    "applies_to": {"type": "keyword"},
-                    "approval_level": {"type": "keyword"}
-                }
-            },
-            "settings": {
-                "number_of_shards": 1,
-                "number_of_replicas": 0
-            }
-        }
+        # Internal policies are now integrated into kyc_knowledge_base
         
         # Create indices
-        for index_name, mapping in [("kyc_regulations", regulations_mapping), ("internal_policies", policies_mapping)]:
+        for index_name, mapping in [("kyc_regulations", regulations_mapping)]:
             try:
                 response = requests.put(f"{self.es_base_url}/{index_name}", 
                                       json=mapping,
@@ -408,18 +379,8 @@ if __name__ == "__main__":
             except Exception as e:
                 print(f"   ❌ Error loading regulation {reg['id']}: {e}")
         
-        # Load policies
-        for policy in INTERNAL_POLICIES:
-            try:
-                response = requests.post(f"{self.es_base_url}/internal_policies/_doc/{policy['id']}", 
-                                       json=policy,
-                                       headers={"Content-Type": "application/json"})
-                if response.status_code in [200, 201]:
-                    print(f"   ✅ Loaded policy: {policy['title'][:50]}...")
-                else:
-                    print(f"   ❌ Failed to load policy: {policy['id']}")
-            except Exception as e:
-                print(f"   ❌ Error loading policy {policy['id']}: {e}")
+        # Policies are now loaded via KYCKnowledgeBaseService._populate_internal_policies()
+        print(f"   ℹ️  Internal policies are integrated into kyc_knowledge_base index")
     
     async def create_neo4j_constraints(self):
         """Create Neo4j constraints for compliance node types"""
@@ -475,24 +436,8 @@ if __name__ == "__main__":
                     session.run(query, **reg)
                     print(f"   ✅ Created Regulation node: {reg['title'][:50]}...")
                 
-                # Load policies as Policy nodes  
-                for policy in INTERNAL_POLICIES:
-                    query = """
-                    MERGE (p:Policy {id: $id})
-                    SET p.title = $title,
-                        p.policy_version = $policy_version,
-                        p.department = $department,
-                        p.category = $category, 
-                        p.content = $content,
-                        p.effective_date = date($effective_date),
-                        p.review_date = date($review_date),
-                        p.applies_to = $applies_to,
-                        p.approval_level = $approval_level,
-                        p.node_type = 'policy'
-                    """
-                    
-                    session.run(query, **policy)
-                    print(f"   ✅ Created Policy node: {policy['title'][:50]}...")
+                # Policies are now loaded via KYCKnowledgeBaseService into the kyc_knowledge_base index
+                print("   ℹ️  Internal policies integrated into kyc_knowledge_base index")
                 
                 # Create compliance rule relationships
                 print("🔗 Creating compliance relationships...")
@@ -567,14 +512,13 @@ if __name__ == "__main__":
             reg_response = requests.get(f"{self.es_base_url}/kyc_regulations/_count")
             reg_count = reg_response.json()['count'] if reg_response.status_code == 200 else 0
             
-            # Count policies
-            policy_response = requests.get(f"{self.es_base_url}/internal_policies/_count")
-            policy_count = policy_response.json()['count'] if policy_response.status_code == 200 else 0
+            # Policies are now integrated into kyc_knowledge_base
+            policy_count = 0  # No separate internal_policies index
             
             print(f"   📊 Elasticsearch data separation:")
             print(f"      News articles: {news_count} (separate index)")
             print(f"      Regulations: {reg_count} (separate index)")
-            print(f"      Policies: {policy_count} (separate index)")
+            print(f"      Policies: integrated into kyc_knowledge_base")
             
         except Exception as e:
             print(f"   ❌ Error checking Elasticsearch: {e}")

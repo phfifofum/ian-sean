@@ -77,7 +77,8 @@ delete_elasticsearch_news() {
         # Verify compliance data preserved
         echo "🔍 Verifying compliance data preservation..."
         local kyc_response=$(curl -s "http://localhost:9200/kyc_regulations/_count" 2>/dev/null)
-        local policy_response=$(curl -s "http://localhost:9200/internal_policies/_count" 2>/dev/null)
+        # internal_policies integrated into kyc_knowledge_base - check that instead
+        local policy_response=$(curl -s "http://localhost:9200/kyc_knowledge_base/_count" 2>/dev/null)
         
         local kyc_count=$(echo "$kyc_response" | jq -r '.count' 2>/dev/null || echo "0")
         local policy_count=$(echo "$policy_response" | jq -r '.count' 2>/dev/null || echo "0")
