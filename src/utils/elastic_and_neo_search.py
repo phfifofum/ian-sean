@@ -221,6 +221,305 @@ class ElasticAndNeoSearch:
                 "suggestion": "Try a broader search term or adjust the time range"
             }
     
+    async def llm_expanded_search(
+        self,
+        base_query: str,
+        domain_context: str = "general",
+        agent_type: str = "comprehensive", 
+        num_queries: int = 5,
+        limit_per_query: int = 5,
+        total_limit: int = 20,
+        search_mode: str = "term",
+        **kwargs
+    ) -> Dict[str, Any]:
+        """
+        LLM-powered query expansion followed by map-reduce search
+        
+        Args:
+            base_query: Original search query to expand
+            domain_context: Domain context for query expansion (kyc, news, finance, etc.)
+            agent_type: Type of agent requesting search
+            num_queries: Number of related queries to generate
+            limit_per_query: Results per individual query
+            total_limit: Maximum total results after deduplication
+            search_mode: Search mode for all queries
+            **kwargs: Additional search parameters
+            
+        Returns:
+            Consolidated, deduplicated search results from expanded queries
+        """
+        logger.info(f"🤖 LLM-EXPANDED SEARCH: Expanding '{base_query}' for {domain_context} domain")
+        
+        try:
+            # Generate related queries using Claude Sonnet 4
+            expanded_queries = await self._generate_related_queries(
+                base_query=base_query,
+                domain_context=domain_context,
+                num_queries=num_queries
+            )
+            
+            # Use map-reduce search with the expanded queries
+            return await self.map_reduce_search(
+                queries=expanded_queries,
+                agent_type=agent_type,
+                limit_per_query=limit_per_query,
+                total_limit=total_limit,
+                search_mode=search_mode,
+                **kwargs
+            )
+            
+        except Exception as e:
+            logger.error(f"❌ LLM-expanded search failed: {e}")
+            # Fallback to single query search
+            logger.info("🔄 Falling back to single query search")
+            return await self.db_search(
+                query=base_query,
+                agent_type=agent_type,
+                limit=total_limit,
+                search_mode=search_mode,
+                **kwargs
+            )
+    
+    async def _generate_related_queries(
+        self,
+        base_query: str,
+        domain_context: str,
+        num_queries: int
+    ) -> List[str]:
+        """
+        Use Claude Sonnet 4 to generate related/targeted queries
+        
+        Args:
+            base_query: Original query to expand
+            domain_context: Domain context for targeted expansion
+            num_queries: Number of related queries to generate
+            
+        Returns:
+            List of related queries including the original
+        """
+        logger.info(f"🤖 Generating {num_queries} related queries for '{base_query}' in {domain_context} domain")
+        
+        try:
+            from utils.llm_models import get_worker_llm
+            
+            # Create domain-specific expansion prompts
+            domain_prompts = {
+                "kyc": f"""You are a KYC/AML compliance search specialist. Generate {num_queries-1} related search queries for comprehensive policy coverage.
+
+ORIGINAL QUERY: "{base_query}"
+
+INSTRUCTIONS:
+1. Include the original query as-is
+2. Generate {num_queries-1} related queries that would help find relevant KYC/AML policies:
+   - Risk assessment procedures
+   - Enhanced due diligence triggers  
+   - Regulatory compliance requirements
+   - Customer classification rules
+   - Monitoring thresholds
+   - Documentation standards
+
+Return ONLY a JSON list of strings with {num_queries} queries total.
+Example: ["original query", "related query 1", "related query 2", ...]""",
+
+                "news": f"""You are a news search specialist. Generate {num_queries-1} related search queries for comprehensive news coverage.
+
+ORIGINAL QUERY: "{base_query}"
+
+INSTRUCTIONS:
+1. Include the original query as-is
+2. Generate {num_queries-1} related queries covering different news angles:
+   - Market impact and analysis
+   - Industry reactions and implications  
+   - Regulatory and policy aspects
+   - Economic indicators and trends
+   - Geographic variations and global perspective
+
+Return ONLY a JSON list of strings with {num_queries} queries total.""",
+
+                "general": f"""You are a search query expansion specialist. Generate {num_queries-1} related search queries for comprehensive coverage.
+
+ORIGINAL QUERY: "{base_query}"
+
+INSTRUCTIONS:
+1. Include the original query as-is
+2. Generate {num_queries-1} semantically related queries that would find relevant information from different angles
+3. Consider synonyms, related concepts, and broader/narrower terms
+4. Focus on variations that would return complementary results
+
+Return ONLY a JSON list of strings with {num_queries} queries total."""
+            }
+            
+            prompt = domain_prompts.get(domain_context, domain_prompts["general"])
+            
+            # Generate queries using Claude Sonnet 4
+            llm = get_worker_llm(temperature=0.3)  # Slight creativity for query variation
+            
+            from langchain_core.messages import HumanMessage
+            response = await llm.ainvoke([HumanMessage(content=prompt)])
+            
+            # Parse the JSON response - handle different response formats
+            import json
+            import re
+            
+            response_text = response.content.strip()
+            logger.info(f"🤖 Raw LLM response: {response_text[:200]}...")
+            
+            # Try to extract JSON from response
+            json_match = re.search(r'\[.*\]', response_text, re.DOTALL)
+            if json_match:
+                json_text = json_match.group(0)
+                queries = json.loads(json_text)
+            else:
+                # Fallback: try parsing entire response as JSON
+                queries = json.loads(response_text)
+            
+            if isinstance(queries, list) and len(queries) >= 1:
+                logger.info(f"🤖 Generated {len(queries)} related queries:")
+                for i, query in enumerate(queries):
+                    logger.info(f"   📋 Query #{i+1}: {query}")
+                return queries
+            else:
+                raise ValueError("Invalid query format returned by LLM")
+                
+        except Exception as e:
+            logger.error(f"❌ Query generation failed: {e}")
+            logger.info("🔄 Falling back to original query only")
+            return [base_query]  # Fallback to just the original query
+    
+    async def map_reduce_search(
+        self, 
+        queries: List[str], 
+        agent_type: str = "comprehensive",
+        limit_per_query: int = 5,
+        total_limit: int = 20,
+        search_mode: str = "term",
+        **kwargs
+    ) -> Dict[str, Any]:
+        """
+        Map-Reduce search: Fan out multiple queries, collect results, deduplicate
+        
+        Args:
+            queries: List of search queries to execute in parallel
+            agent_type: Type of agent requesting search
+            limit_per_query: Results per individual query
+            total_limit: Maximum total results after deduplication
+            search_mode: Search mode for all queries
+            **kwargs: Additional search parameters
+            
+        Returns:
+            Consolidated, deduplicated search results
+        """
+        logger.info(f"🔄 MAP-REDUCE SEARCH: Processing {len(queries)} queries in parallel")
+        
+        try:
+            import asyncio
+            
+            # MAP PHASE: Execute all queries in parallel
+            search_tasks = []
+            for i, query in enumerate(queries):
+                logger.info(f"   📋 Query #{i+1}: {query}")
+                task = self.db_search(
+                    query=query,
+                    agent_type=agent_type,
+                    limit=limit_per_query,
+                    search_mode=search_mode,
+                    **kwargs
+                )
+                search_tasks.append(task)
+            
+            # Execute all searches concurrently
+            search_results = await asyncio.gather(*search_tasks, return_exceptions=True)
+            
+            # REDUCE PHASE: Combine and deduplicate results
+            all_articles = []
+            successful_queries = 0
+            failed_queries = 0
+            
+            for i, result in enumerate(search_results):
+                if isinstance(result, Exception):
+                    logger.warning(f"Query #{i+1} failed: {result}")
+                    failed_queries += 1
+                    continue
+                
+                if result.get('success', False):
+                    articles = result.get('final_total_results', [])
+                    all_articles.extend(articles)
+                    successful_queries += 1
+                    logger.info(f"   ✅ Query #{i+1}: {len(articles)} results")
+                else:
+                    failed_queries += 1
+                    logger.warning(f"   ❌ Query #{i+1}: {result.get('error', 'Unknown error')}")
+            
+            logger.info(f"🔄 MAP PHASE COMPLETE: {successful_queries} successful, {failed_queries} failed")
+            logger.info(f"🔄 REDUCE PHASE: Deduplicating {len(all_articles)} total results")
+            
+            # Deduplicate by article ID and title
+            seen_ids = set()
+            seen_titles = set()
+            deduplicated_articles = []
+            
+            for article in all_articles:
+                article_id = article.get('id', '')
+                article_title = article.get('title', '').strip().lower()
+                
+                # Skip if we've seen this ID or title before
+                if article_id and article_id in seen_ids:
+                    continue
+                if article_title and article_title in seen_titles:
+                    continue
+                
+                # Add to results and tracking sets
+                deduplicated_articles.append(article)
+                if article_id:
+                    seen_ids.add(article_id)
+                if article_title:
+                    seen_titles.add(article_title)
+            
+            # Sort by relevance score and limit
+            deduplicated_articles.sort(key=lambda x: x.get('_score', 0), reverse=True)
+            final_articles = deduplicated_articles[:total_limit]
+            
+            duplicates_removed = len(all_articles) - len(deduplicated_articles)
+            
+            logger.info(f"🔄 DEDUPLICATION COMPLETE:")
+            logger.info(f"   📊 Original: {len(all_articles)} articles")
+            logger.info(f"   🎯 Unique: {len(deduplicated_articles)} articles") 
+            logger.info(f"   ❌ Duplicates removed: {duplicates_removed}")
+            logger.info(f"   📋 Final results: {len(final_articles)}")
+            
+            return {
+                "success": True,
+                "query": f"Map-reduce search: {len(queries)} queries",
+                "agent_type": agent_type,
+                "map_reduce_stats": {
+                    "total_queries": len(queries),
+                    "successful_queries": successful_queries,
+                    "failed_queries": failed_queries,
+                    "total_articles_found": len(all_articles),
+                    "unique_articles": len(deduplicated_articles),
+                    "duplicates_removed": duplicates_removed,
+                    "final_results": len(final_articles)
+                },
+                "final_total_results": final_articles,
+                "elasticsearch_results": final_articles,  # For compatibility
+                "graph_results": [],  # Map-reduce focuses on Elasticsearch
+                "duplicates_removed": duplicates_removed,
+                "summary": f"Map-reduce search found {len(final_articles)} unique articles from {successful_queries}/{len(queries)} queries",
+                "total_found": len(final_articles),
+                "search_summary": f"Map-reduce: {successful_queries} queries → {len(final_articles)} unique results"
+            }
+            
+        except Exception as e:
+            logger.error(f"❌ Map-reduce search failed: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "query": f"Map-reduce search: {len(queries)} queries",
+                "agent_type": agent_type,
+                "final_total_results": [],
+                "suggestion": "Try individual queries or check search parameters"
+            }
+    
     def _get_agent_search_defaults(self, agent_type: str, query: str, limit: int) -> Dict[str, Any]:
         """Get default search parameters optimized for each agent type"""
         base_params = {
