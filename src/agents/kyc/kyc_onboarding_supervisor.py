@@ -255,6 +255,7 @@ async def supervisor_node(state: SimpleOnboardingState) -> Dict[str, Any]:
     
     customer_id = state.get("customer_id")
     customer_data = state.get("customer_data", {})
+    request_type = state.get("request_type", "onboarding")
     assessment_result = state.get("assessment_result")
     sumsub_verification = state.get("sumsub_verification")
     
@@ -265,6 +266,7 @@ async def supervisor_node(state: SimpleOnboardingState) -> Dict[str, Any]:
     risk_evaluation = state.get("risk_evaluation")
     context = f"""
     Customer: {customer_id} ({customer_data.get('first_name', '')} {customer_data.get('last_name', '')})
+    Request Type: {request_type}
     
     Current Workflow State:
     - Document Collection: {'Completed' if assessment_result else 'Not Started'}
@@ -277,34 +279,42 @@ async def supervisor_node(state: SimpleOnboardingState) -> Dict[str, Any]:
     """
     
     # Create supervisor decision prompt
-    system_msg = """You are a KYC onboarding supervisor. Analyze the current workflow state and decide what to do next.
+    system_msg = """You are a KYC TRIAGE AND COMPLETION SUPERVISOR. Your role is to:
+1. DELEGATE tasks to specialized workers (never do the work yourself)
+2. MONITOR completion status of all workflow stages
+3. DETERMINE final workflow outcome (COMPLETION or INVESTIGATION)
 
-Available Workers:
-- document_assessment_worker: Contacts customer to collect required documents (searches policies for jurisdiction-specific requirements)
-- third_party_kyc_worker: Performs comprehensive identity verification using Sumsub (photographic ID verification, biometrics, fraud detection)
-- risk_evaluation_worker: Performs comprehensive risk assessment with policy-based scoring (searches compliance policies for risk criteria)
+AVAILABLE WORKERS:
+- document_assessment_worker: Collects required customer documents
+- third_party_kyc_worker: Performs identity verification via Sumsub
+- risk_evaluation_worker: Conducts comprehensive risk assessment
 
-Workflow Logic:
-1. Documents must be collected before KYC verification can proceed
-2. KYC verification must be completed before risk assessment can proceed  
-3. Risk assessment is the final stage before workflow completion
-4. Workers will search compliance policies as needed for their specific tasks
-5. Use handoff_to_worker tool to route to the appropriate worker
-6. Only route to one worker at a time
+DELEGATION RULES:
+• Route to ONE worker at a time using handoff_to_worker tool
+• Documents → KYC → Risk Assessment (sequential order)
+• Only proceed when previous stage shows "Completed"
 
-🚨 CRITICAL COMPLETION RULE:
-If all three stages are completed (Document Collection, KYC Verification, Risk Assessment):
-1. DO NOT use any tools
-2. Your response MUST contain exactly this phrase: "ONBOARDING_SUPERVISOR TASK COMPLETE"
-3. You can provide analysis, but the phrase above MUST be included in your response
+COMPLETION DETECTION:
+When ALL three stages show "Completed" status:
 
-Decide the next step based on the current workflow state."""
+📋 STANDARD COMPLETION (normal KYC passed):
+- Response: "ONBOARDING_SUPERVISOR TASK COMPLETE"
+- Do NOT use any tools
+
+⚠️ INVESTIGATION REQUIRED (high risk detected):
+- Response: "ONBOARDING_SUPERVISOR INVESTIGATION REQUIRED" 
+- Do NOT use any tools
+
+You are a SUPERVISOR - delegate tasks and monitor completion. Do not perform worker tasks yourself."""
     
-    human_msg = f"""Analyze this customer's onboarding workflow and decide the next action:
+    human_msg = f"""Current workflow state:
 
 {context}
 
-What should happen next? Use the handoff_to_worker tool if routing is needed, or indicate if the workflow is complete."""
+SUPERVISOR DECISION REQUIRED:
+- If stage incomplete: Route to appropriate worker
+- If all complete + normal risk: TASK COMPLETE  
+- If all complete + high risk: INVESTIGATION REQUIRED"""
     
     messages = [
         SystemMessage(content=system_msg),
@@ -327,12 +337,18 @@ What should happen next? Use the handoff_to_worker tool if routing is needed, or
             for tool_call in response.tool_calls:
                 logger.info(f"🔧 Tool Call: {tool_call['name']} with args: {tool_call['args']}")
         
-        # Check if supervisor indicates task completion
+        # Check if supervisor indicates task completion or investigation
         task_status = "processing"  # Default status
+        updated_request_type = request_type  # Default to current request type
+        
         if hasattr(response, 'content') and isinstance(response.content, str):
             if "ONBOARDING_SUPERVISOR TASK COMPLETE" in response.content:
                 task_status = "task_complete"
                 logger.info("✅ Detected onboarding supervisor task completion")
+            elif "ONBOARDING_SUPERVISOR INVESTIGATION REQUIRED" in response.content:
+                task_status = "task_complete"  # Task complete, but requires investigation
+                updated_request_type = "investigation"
+                logger.info("🚨 Detected onboarding supervisor requires investigation")
         
         # The LLM response should contain tool calls that will be handled by the supervisor_tools node
         # The handoff_to_worker tool will return a Command that routes to the appropriate worker
@@ -340,6 +356,7 @@ What should happen next? Use the handoff_to_worker tool if routing is needed, or
         logger.info("=" * 60)
         return {
             "onboarding_supervisor_task_status": task_status,
+            "request_type": updated_request_type,
             "messages": [response]
         }
         
@@ -351,18 +368,21 @@ What should happen next? Use the handoff_to_worker tool if routing is needed, or
             logger.info("🔄 Fallback: Routing to document collection")
             return {
                 "onboarding_supervisor_task_status": "failed",
+                "request_type": request_type,
                 "messages": [HumanMessage(content="Routing to document_assessment_worker for document collection")]
             }
         elif not sumsub_verification and assessment_result.get("ready_for_verification"):
             logger.info("🔄 Fallback: Routing to KYC verification")
             return {
                 "onboarding_supervisor_task_status": "failed",
+                "request_type": request_type,
                 "messages": [HumanMessage(content="Routing to third_party_kyc_worker for KYC verification")]
             }
         else:
             logger.info("🔄 Fallback: Workflow complete")
             return {
                 "onboarding_supervisor_task_status": "task_complete",
+                "request_type": request_type,  # Keep original request_type in fallback
                 "messages": [HumanMessage(content="KYC onboarding workflow completed")]
             }
 
