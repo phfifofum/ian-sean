@@ -50,16 +50,21 @@ class KYCMasterState(TypedDict):
     user_query: Optional[str]
     priority: str  # 'low', 'medium', 'high', 'urgent'
     
-    # Workflow tracking
+    # MASTER WORKFLOW TRACKING
     assigned_supervisor: Optional[str]
     workflow_status: str  # 'pending', 'processing', 'completed', 'failed'
     
-    # SUBGRAPH RESULTS (added to capture results from onboarding)
+    # SUB-SUPERVISOR COMPLETION TRACKING
+    onboarding_supervisor_task_status: str  # 'processing', 'task_complete', 'failed'
+    monitoring_supervisor_task_status: str  # 'processing', 'task_complete', 'failed'
+    investigation_supervisor_task_status: str  # 'processing', 'task_complete', 'failed'
+    communication_supervisor_task_status: str  # 'processing', 'task_complete', 'failed'
+    
+    # ONBOARDING SUBGRAPH RESULTS
     workflow_step: int  # From onboarding state - must match exactly
     assessment_result: Optional[Dict[str, Any]]  # From onboarding state
     sumsub_verification: Optional[Dict[str, Any]]  # From onboarding state  
     risk_evaluation: Optional[Dict[str, Any]]  # From onboarding state
-    onboarding_supervisor_task_status: str  # From onboarding state - 'processing', 'task_complete', 'failed'
     
     # CORRESPONDENCE TRACKING - shared key for all supervisor levels
     correspondence_log: Annotated[List[Dict[str, Any]], operator.add]
@@ -137,28 +142,73 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     logger.info("🎯 KYC MASTER SUPERVISOR STARTING")  
     logger.info("=" * 60)
     
-    # Check for completion messages from subgraphs
-    messages = state.get("messages", [])
-    for message in messages:
-        if hasattr(message, 'content') and isinstance(message.content, str):
-            if "COMMUNICATION_SUPERVISOR TASK COMPLETE" in message.content:
-                logger.info("✅ Detected communication supervisor completion")
-                return {
-                    "workflow_status": "completed",
-                    "messages": [HumanMessage(content="Communication supervisor completed - workflow finished")]
-                }
-            elif "ONBOARDING_SUPERVISOR TASK COMPLETE" in message.content:
-                logger.info("✅ Detected onboarding supervisor completion") 
-                return {
-                    "workflow_status": "completed",
-                    "messages": [HumanMessage(content="Onboarding supervisor completed - workflow finished")]
-                }
-    
+    # STATE-BASED COMPLETION DETECTION (LangGraph Best Practice)
     request_type = state.get("request_type")
     customer_id = state.get("customer_id")
     customer_data = state.get("customer_data", {})
     user_query = state.get("user_query")
     current_status = state.get("workflow_status", "pending")
+    
+    # CASCADING COMPLETION LOGIC - Track all sub-supervisor statuses
+    onboarding_status = state.get("onboarding_supervisor_task_status", "processing")
+    monitoring_status = state.get("monitoring_supervisor_task_status", "processing") 
+    investigation_status = state.get("investigation_supervisor_task_status", "processing")
+    communication_status = state.get("communication_supervisor_task_status", "processing")
+    
+    logger.info(f"📊 Sub-supervisor statuses: onboarding={onboarding_status}, monitoring={monitoring_status}, investigation={investigation_status}, communication={communication_status}")
+    
+    # WORKFLOW COMPLETION DECISION LOGIC
+    workflow_complete = False
+    completion_message = ""
+    
+    if request_type == "query":
+        # Communication workflow: Complete when communication supervisor finishes
+        if state.get("query_response") is not None or communication_status == "task_complete":
+            workflow_complete = True
+            completion_message = "Communication supervisor completed - query answered"
+            
+    elif request_type == "onboarding":
+        if onboarding_status == "task_complete":
+            # Check if onboarding changed request_type to investigation
+            current_request_type = state.get("request_type", request_type)
+            if current_request_type == "investigation":
+                logger.info("🔄 Onboarding complete - investigation phase required")
+                if investigation_status == "task_complete":
+                    workflow_complete = True
+                    completion_message = "Onboarding + Investigation workflow completed"
+                else:
+                    logger.info("⏳ Waiting for investigation supervisor to complete")
+            else:
+                workflow_complete = True
+                completion_message = "Standard onboarding workflow completed"
+                
+    elif request_type == "monitoring":
+        if monitoring_status == "task_complete":
+            # Check if monitoring triggered investigation
+            current_request_type = state.get("request_type", request_type)
+            if current_request_type == "investigation":
+                logger.info("🔄 Monitoring complete - investigation phase required")
+                if investigation_status == "task_complete":
+                    workflow_complete = True
+                    completion_message = "Monitoring + Investigation workflow completed"
+                else:
+                    logger.info("⏳ Waiting for investigation supervisor to complete")
+            else:
+                workflow_complete = True
+                completion_message = "Monitoring workflow completed"
+                
+    elif request_type == "investigation":
+        if investigation_status == "task_complete":
+            workflow_complete = True
+            completion_message = "Investigation workflow completed"
+    
+    # Return completed workflow if all required phases are done
+    if workflow_complete:
+        logger.info(f"✅ WORKFLOW COMPLETE: {completion_message}")
+        return {
+            "workflow_status": "completed",
+            "messages": [HumanMessage(content=completion_message)]
+        }
     
     
     # Create LLM for supervisor routing decisions
@@ -175,62 +225,69 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     
     risk_context = "; ".join(risk_indicators) if risk_indicators else "No specific risk indicators"
     
-    # Create routing context with explicit completion detection
-    final_result = state.get("final_result")
-    query_response = state.get("query_response")
-    
-    # UNIFIED COMPLETION DETECTION - All subgraphs set workflow_status = "completed" when done
-    is_workflow_complete = bool(current_status == "completed")
-    
-    completion_status = "READY_TO_END" if is_workflow_complete else "NEEDS_PROCESSING"
+    # Build routing context using state keys (LangGraph 2024-2025 Best Practice)
+    current_request_type = state.get("request_type", request_type)  # May change during workflow
     
     context = f"""
+    MASTER SUPERVISOR ROUTING ANALYSIS
+    
     Request Details:
-    - Type: {request_type}
-    - Customer ID: {customer_id or 'Not provided'}
+    - Original Type: {request_type}
+    - Current Type: {current_request_type}
+    - Customer ID: {customer_id or 'Not provided'} 
     - User Query: {user_query or 'None'}
+    - Priority: {state.get('priority', 'medium')}
     - Risk Context: {risk_context}
-    - Current Status: {current_status}
     
     Customer Information:
     - Name: {customer_data.get('first_name', '')} {customer_data.get('last_name', '')}
     - Email: {customer_data.get('email', '')}
     - Country: {customer_data.get('country', '')}
     
-    COMPLETION DETECTION (Following LangGraph Best Practices):
-    - Completion Status: {completion_status}
-    - Workflow Complete: {'YES - workflow completed' if is_workflow_complete else 'NO'}
-    - Action Required: {'ROUTE TO END' if completion_status == 'READY_TO_END' else 'ROUTE TO SUPERVISOR'}
+    SUB-SUPERVISOR STATE TRACKING:
+    - Onboarding Status: {onboarding_status}
+    - Monitoring Status: {monitoring_status} 
+    - Investigation Status: {investigation_status}
+    - Communication Status: {communication_status}
+    
+    WORKFLOW PHASE ANALYSIS:
+    - Current Assignment: {state.get('assigned_supervisor', 'None')}
+    - Workflow Status: {current_status}
+    - Next Action: {'ROUTE TO APPROPRIATE SUPERVISOR' if current_status != 'completed' else 'END WORKFLOW'}
     """
     
-    # Create routing prompt
-    system_msg = """You are the KYC Master Supervisor. Route requests to specialized subgraphs or end completed workflows.
+    # Create routing prompt based on LangGraph 2024-2025 Best Practices
+    system_msg = """You are a KYC MASTER SUPERVISOR managing specialized sub-supervisors via handoffs.
 
-🚨 CRITICAL COMPLETION DETECTION (LangGraph Best Practice):
-STEP 1: Check "COMPLETION DETECTION" section in the context
-STEP 2: IF "Completion Status: READY_TO_END" → IMMEDIATELY use END
-STEP 3: IF "Action Required: ROUTE TO END" → IMMEDIATELY use END
-STEP 4: NEVER re-route completed workflows to supervisors
+YOUR ROLE (LangGraph Supervisor Pattern):
+- Analyze current workflow state via state keys
+- Route to appropriate sub-supervisor using handoff_to_subgraph tool  
+- Provide transparent reasoning for routing decisions
+- NEVER perform work yourself - only delegate and orchestrate
 
-ROUTING RULES (Only if NOT ready to end):
-1. IF request_type="query" AND no query_response yet → use communication_supervisor
-2. IF request_type="onboarding" → use onboarding_supervisor  
-3. IF request_type="monitoring" → use monitoring_supervisor
-4. IF request_type="investigation" → use investigation_supervisor
+STATE-BASED ROUTING RULES:
+1. request_type="query" → communication_supervisor (staff questions, policy guidance)
+2. request_type="onboarding" → onboarding_supervisor (new customer KYC)
+3. request_type="monitoring" → monitoring_supervisor (transaction monitoring) 
+4. request_type="investigation" → investigation_supervisor (compliance investigations)
 
-Available Options:
-- communication_supervisor: Staff queries, policy questions, compliance guidance (ONLY if no query_response exists)
-- onboarding_supervisor: NEW CUSTOMER ONBOARDING with actual customer data
-- monitoring_supervisor: Transaction monitoring for existing customers  
-- investigation_supervisor: Formal compliance investigations
-- END: Use when "Completion Status: READY_TO_END" (workflow finished)
+CASCADING WORKFLOW LOGIC:
+- Onboarding may trigger Investigation (high-risk customers)
+- Monitoring may trigger Investigation (suspicious transactions)
+- Route to Investigation ONLY when explicitly required by other supervisors
 
-⚠️ ANTI-LOOP PROTECTION:
-- If you see "Query Complete: YES" → MUST use END
-- If you see "Workflow Complete: YES" → MUST use END
-- NEVER re-process already completed work
+COMPLETION DETECTION:
+The workflow completion logic is handled automatically by state tracking.
+Your job is to route to the appropriate supervisor based on current request_type and state.
 
-Use handoff_to_subgraph tool with the correct option."""
+HANDOFF TOOL USAGE:
+Use handoff_to_subgraph with:
+- subgraph_name: The target supervisor
+- task_description: Clear, specific task for the supervisor
+- reasoning: Why this supervisor is appropriate
+- priority: Based on risk context and urgency
+
+Focus on routing decisions - completion detection happens via state keys."""
 
     human_msg = f"""Analyze this KYC request and route to the appropriate subgraph:
 
@@ -428,11 +485,16 @@ def create_kyc_request(
         priority="medium",
         assigned_supervisor=None,
         workflow_status="pending",
-        workflow_step=0,  # Initialize workflow step
+        # Initialize all sub-supervisor task statuses
+        onboarding_supervisor_task_status="processing",
+        monitoring_supervisor_task_status="processing", 
+        investigation_supervisor_task_status="processing",
+        communication_supervisor_task_status="processing",
+        # Initialize onboarding subgraph results
+        workflow_step=0,
         assessment_result=None,
         sumsub_verification=None,
         risk_evaluation=None,
-        onboarding_supervisor_task_status="processing",
         # Correspondence tracking - shared across all supervisor levels
         correspondence_log=[],
         # Communication supervisor fields

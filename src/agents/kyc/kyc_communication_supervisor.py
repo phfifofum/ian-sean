@@ -277,6 +277,7 @@ class CommunicationSupervisor:
                     return {
                         "query_response": "No query provided",
                         "workflow_status": "completed",
+                        "communication_supervisor_task_status": "task_complete",
                         "confidence_score": 0.0,
                         "reasoning": ["No query text provided for processing"],
                         "messages": [HumanMessage(content="No query provided")]
@@ -357,6 +358,7 @@ class CommunicationSupervisor:
                     "search_results": search_results,  # Full search results for UI
                     "search_references": references,
                     "workflow_status": "completed",
+                    "communication_supervisor_task_status": "task_complete",
                     "confidence_score": compliance_response.confidence_score,
                     "reasoning": [
                         f"Query analyzed as: {analysis.query_type}",
@@ -371,6 +373,7 @@ class CommunicationSupervisor:
                 return {
                     "query_response": f"Error processing query: {str(e)}. Please try again or contact support.",
                     "workflow_status": "failed",
+                    "communication_supervisor_task_status": "failed",
                     "confidence_score": 0.0,
                     "reasoning": [f"Communication supervisor error: {e}"],
                     "messages": [HumanMessage(content=f"Communication supervisor failed: {e}")]
