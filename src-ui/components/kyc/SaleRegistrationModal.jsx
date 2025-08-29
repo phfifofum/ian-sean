@@ -83,6 +83,8 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
   const [errors, setErrors] = useState({});
   const [step, setStep] = useState(1);
   const [generatingData, setGeneratingData] = useState(false);
+  const [selectedRiskTier, setSelectedRiskTier] = useState('medium');
+  const [showRiskSelector, setShowRiskSelector] = useState(false);
   const [success, setSuccess] = useState(false);
   const [customers, setCustomers] = useState([]);
   const [products, setProducts] = useState([]);
@@ -93,6 +95,12 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
     { value: 'spot_sale', label: 'Spot Sale' },
     { value: 'forward_sale', label: 'Forward Sale' },
     { value: 'layaway', label: 'Layaway' }
+  ];
+
+  const riskTierOptions = [
+    { value: 'low', label: 'Low Risk', description: 'Standard transactions, UK/EU countries, £1K-£8K' },
+    { value: 'medium', label: 'Medium Risk', description: 'International transactions, £8K-£25K' },
+    { value: 'high', label: 'High Risk', description: 'High-risk countries, crypto, £25K+' }
   ];
 
   const saleStatusOptions = [
@@ -213,7 +221,7 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
     });
   };
 
-  const handleGenerateTestData = async () => {
+  const handleGenerateTestData = async (riskLevel = selectedRiskTier) => {
     if (generatingData) return;
     
     setGeneratingData(true);
@@ -226,7 +234,7 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
       const requestData = {
         customer_id: customerId,
         sale_type: formData.sale_type,
-        risk_profile: 'medium',
+        risk_profile: riskLevel,
         amount_range: 'medium',
         metal_type: 'gold'
       };
@@ -332,6 +340,7 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
     }
   };
 
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     
@@ -410,12 +419,27 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
     }
   };
 
+  const handleRiskLevelSelect = async (riskLevel) => {
+    console.log(`🎯 SaleModal: handleRiskLevelSelect called with riskLevel: ${riskLevel}`);
+    setSelectedRiskTier(riskLevel);
+    setShowRiskSelector(false);
+    console.log('🎯 SaleModal: About to call handleGenerateTestData...');
+    try {
+      await handleGenerateTestData(riskLevel);
+      console.log('✅ SaleModal: handleGenerateTestData completed successfully');
+    } catch (error) {
+      console.error('❌ SaleModal: handleGenerateTestData failed:', error);
+    }
+  };
+
   const handleClose = () => {
     console.log('🚪 SaleModal: Closing modal and resetting state');
     setStep(1);
     setErrors({});
     setLoading(false);
     setGeneratingData(false);
+    setShowRiskSelector(false);
+    setSelectedRiskTier('medium');
     setSuccess(false);
     onClose();
   };
@@ -433,7 +457,7 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
             <button 
               type="button"
               className="generate-data-btn" 
-              onClick={handleGenerateTestData}
+              onClick={() => setShowRiskSelector(true)}
               disabled={loading || generatingData}
             >
               {generatingData ? (
@@ -924,6 +948,111 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
           transform: none;
         }
 
+        /* Risk Selector Popup Styles */
+        .risk-selector-overlay {
+          position: fixed;
+          top: 0;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          background: rgba(0, 0, 0, 0.7);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          z-index: 10000;
+          padding: 20px;
+        }
+
+        .risk-selector-popup {
+          background: white;
+          border-radius: 16px;
+          width: 100%;
+          max-width: 800px;
+          max-height: 90vh;
+          overflow-y: auto;
+          box-shadow: 0 25px 80px rgba(0, 0, 0, 0.4);
+          position: relative;
+        }
+
+        .risk-selector-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          padding: 24px;
+          border-bottom: 2px solid #e9ecef;
+          background: #f8f9fa;
+          border-radius: 16px 16px 0 0;
+        }
+
+        .risk-selector-header h3 {
+          margin: 0;
+          color: #333;
+          font-size: 20px;
+          font-weight: 700;
+        }
+
+        .risk-close-btn {
+          background: #dc3545;
+          color: white;
+          border: none;
+          border-radius: 50%;
+          width: 40px;
+          height: 40px;
+          cursor: pointer;
+          font-size: 18px;
+          font-weight: bold;
+        }
+
+        .risk-options {
+          padding: 24px;
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+        }
+
+        .risk-option {
+          display: flex;
+          align-items: center;
+          padding: 20px;
+          border: 2px solid #e9ecef;
+          border-radius: 12px;
+          cursor: pointer;
+          transition: all 0.3s ease;
+          background: white;
+        }
+
+        .risk-option:hover {
+          border-color: #990F3D;
+          background: #f8f9fa;
+          transform: translateY(-2px);
+          box-shadow: 0 4px 20px rgba(153, 15, 61, 0.15);
+        }
+
+        .risk-icon {
+          font-size: 48px;
+          margin-right: 20px;
+          flex-shrink: 0;
+        }
+
+        .risk-details h4 {
+          margin: 0 0 8px 0;
+          color: #333;
+          font-size: 18px;
+          font-weight: 600;
+        }
+
+        .risk-details p {
+          margin: 4px 0;
+          color: #666;
+          font-size: 14px;
+        }
+
+        .risk-details small {
+          color: #999;
+          font-size: 12px;
+          font-style: italic;
+        }
+
         .modal-header h2 {
           margin: 0;
           color: #333;
@@ -1266,6 +1395,95 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
           }
         }
       `}</style>
+      
+      {showRiskSelector && (
+        <div className="risk-selector-overlay">
+          <div className="risk-selector-popup">
+            <div className="risk-selector-header">
+              <h3>🎯 Select Risk Level for Test Data</h3>
+              <button 
+                type="button" 
+                className="risk-close-btn" 
+                onClick={() => setShowRiskSelector(false)}
+                disabled={generatingData}
+              >
+                ✕
+              </button>
+            </div>
+            
+            <div className="risk-options">
+              <div 
+                className="risk-option low"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!generatingData) {
+                    console.log('🟢 SaleModal: Low risk selected');
+                    handleRiskLevelSelect('low');
+                  }
+                }}
+              >
+                <div className="risk-icon">🟢</div>
+                <div className="risk-details">
+                  <h4>Low Risk Sale</h4>
+                  <p>Standard transactions, UK/EU regions</p>
+                  <p>Amount range: £1,000 - £8,000</p>
+                  <p>Standard payment methods</p>
+                  <small>Legitimate businesses, established banks</small>
+                </div>
+              </div>
+              
+              <div 
+                className="risk-option medium"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!generatingData) {
+                    console.log('🟡 SaleModal: Medium risk selected');
+                    handleRiskLevelSelect('medium');
+                  }
+                }}
+              >
+                <div className="risk-icon">🟡</div>
+                <div className="risk-details">
+                  <h4>Medium Risk Sale</h4>
+                  <p>International transactions, wire transfers</p>
+                  <p>Amount range: £8,000 - £25,000</p>
+                  <p>Some offshore involvement</p>
+                  <small>Investment firms, international companies</small>
+                </div>
+              </div>
+              
+              <div 
+                className="risk-option high"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!generatingData) {
+                    console.log('🔴 SaleModal: High risk selected');
+                    handleRiskLevelSelect('high');
+                  }
+                }}
+              >
+                <div className="risk-icon">🔴</div>
+                <div className="risk-details">
+                  <h4>High Risk Sale</h4>
+                  <p>High-risk countries, cryptocurrency</p>
+                  <p>Amount range: £25,000+</p>
+                  <p>Unusual payment methods</p>
+                  <small>Sanctions jurisdictions, shell companies</small>
+                </div>
+              </div>
+            </div>
+            
+            {generatingData && (
+              <div className="generating-overlay">
+                <div className="generating-message">
+                  <span className="spinner-large"></span>
+                  <p>Generating {selectedRiskTier} risk sale data...</p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

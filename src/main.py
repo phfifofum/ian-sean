@@ -98,6 +98,24 @@ class GenerateSaleDataRequest(BaseModel):
     amount_range: str = Field(description="Amount range: 'small', 'medium', 'large', 'suspicious'")
     metal_type: Optional[str] = Field(default=None, description="Preferred metal type: 'gold', 'silver', 'platinum', 'palladium'")
 
+class GenerateTransactionDataRequest(BaseModel):
+    risk_tier: str = Field(description="Risk tier: 'low', 'medium', 'high' - determines transaction characteristics")
+
+class TransactionData(BaseModel):
+    """Transaction data for KYC monitoring testing"""
+    transaction_id: str = Field(description="Unique transaction identifier")
+    customer_id: str = Field(description="Customer ID")
+    amount: float = Field(description="Transaction amount")
+    currency: str = Field(description="Currency code (e.g., GBP, USD, EUR)")
+    transaction_type: str = Field(description="Type of transaction")
+    timestamp: str = Field(description="Transaction timestamp (ISO format)")
+    country_code: str = Field(description="Country code where transaction originated")
+    payment_method: str = Field(description="Payment method used")
+    counterparty_id: str = Field(description="Counterparty identifier")
+    counterparty_name: str = Field(description="Counterparty name")
+    description: str = Field(description="Transaction description")
+    reference: str = Field(description="Transaction reference")
+
 class CustomerData(BaseModel):
     """Complete customer data matching EXACTLY the PostgreSQL database schema"""
     
@@ -1611,6 +1629,145 @@ Create a detailed, realistic sale that would trigger appropriate KYC monitoring.
         
     except Exception as e:
         logger.error(f"❌ Sale data generation failed: {e}")
+        return {"success": False, "error": str(e)}
+
+@app.post("/api/dev/kyc/generate-transaction")
+async def dev_generate_transaction_data(request: GenerateTransactionDataRequest):
+    """Generate realistic sample transaction data for KYC monitoring using LLM with structured output"""
+    try:
+        logger.info(f"🎲 Generating transaction data: {request.risk_tier} risk")
+        
+        # Get existing customer from database
+        from services.kyc.kyc_database_service import KYCDatabaseService
+        import os
+        import random
+        
+        db_service = None
+        existing_customer_id = None
+        
+        try:
+            db_service = KYCDatabaseService(
+                postgres_dsn=os.getenv('POSTGRES_URL', "postgresql://saas_user:devpassword@localhost:5432/saas_agents"),
+                elasticsearch_url=os.getenv('ELASTICSEARCH_URL', "http://localhost:9200"),
+                neo4j_uri=os.getenv('NEO4J_URI', "bolt://localhost:7687"),
+                neo4j_user=os.getenv('NEO4J_USER', "neo4j"),
+                neo4j_password=os.getenv('NEO4J_PASSWORD', "devpassword")
+            )
+            await db_service.initialize()
+            
+            # Get existing customers
+            customers_result = await db_service.postgres_pool.fetch("SELECT id FROM customers LIMIT 10")
+            
+            if customers_result:
+                existing_customer_id = str(random.choice(customers_result)["id"])
+                logger.info(f"Selected existing customer: {existing_customer_id}")
+            else:
+                logger.warning("No existing customers found - using default customer ID")
+                existing_customer_id = "default_customer_001"
+                
+        except Exception as db_error:
+            logger.warning(f"Database connection failed: {db_error} - using default customer ID")
+            existing_customer_id = "default_customer_001"
+        finally:
+            if db_service:
+                await db_service.cleanup()
+        
+        # Initialize LLM with structured output
+        llm = ChatAnthropic(
+            model="claude-sonnet-4-20250514",
+            temperature=0.8,  # Higher temperature for varied data generation
+            max_tokens=2000
+        )
+        
+        # Use structured output for reliable JSON parsing
+        structured_llm = llm.with_structured_output(TransactionData)
+        
+        # Create risk-specific transaction characteristics
+        risk_characteristics = {
+            "low": {
+                "amount_range": "£1,000 - £8,000",
+                "countries": ["GB", "IE", "DE", "FR", "NL", "BE", "AT"],
+                "payment_methods": ["bank_transfer", "debit_card", "standing_order"],
+                "counterparties": "Established banks, well-known retailers, legitimate businesses",
+                "timestamps": "Business hours (9 AM - 5 PM), weekdays",
+                "risk_indicators": "None - standard legitimate transactions"
+            },
+            "medium": {
+                "amount_range": "£8,000 - £25,000",
+                "countries": ["GB", "US", "CA", "AU", "CH", "LU", "MC"],
+                "payment_methods": ["wire_transfer", "bank_transfer", "cashiers_check"],
+                "counterparties": "International companies, investment firms, offshore entities",
+                "timestamps": "Outside business hours, weekends, late evening",
+                "risk_indicators": "Higher amounts, some offshore involvement"
+            },
+            "high": {
+                "amount_range": "£25,000 - £100,000+",
+                "countries": ["AF", "IR", "RU", "BY", "MM", "VE", "CU"],
+                "payment_methods": ["cash", "cryptocurrency", "money_transfer", "bearer_instruments"],
+                "counterparties": "High-risk entities, shell companies, sanctioned regions",
+                "timestamps": "Very unusual hours (2-4 AM), public holidays",
+                "risk_indicators": "Sanctions jurisdictions, structuring patterns, unusual payment methods"
+            }
+        }
+        
+        current_risk = risk_characteristics.get(request.risk_tier, risk_characteristics["medium"])
+        
+        # Create comprehensive transaction generation prompt
+        prompt = f"""Generate a realistic transaction for KYC/AML monitoring testing with ALL required fields populated.
+
+Transaction Requirements:
+- Customer ID: {existing_customer_id}
+- Risk Tier: {request.risk_tier}
+
+RISK TIER SPECIFICATIONS FOR {request.risk_tier.upper()} RISK:
+- Amount Range: {current_risk['amount_range']}
+- Likely Countries: {', '.join(current_risk['countries'])}
+- Payment Methods: {', '.join(current_risk['payment_methods'])}
+- Counterparty Types: {current_risk['counterparties']}
+- Timing Patterns: {current_risk['timestamps']}
+- Risk Indicators: {current_risk['risk_indicators']}
+
+TRANSACTION GENERATION REQUIREMENTS:
+
+CRITICAL: You must populate ALL fields in the TransactionData schema. Generate:
+
+TRANSACTION IDENTITY:
+- Unique transaction_id (format: TXN_20240829_XXXXXX)
+- Use provided customer_id: {existing_customer_id}
+- Realistic amount within {current_risk['amount_range']}
+- Currency: GBP (primary) or appropriate for country
+
+TRANSACTION DETAILS:
+- Transaction type: transfer, purchase, sale, withdrawal, or deposit
+- Payment method from: {', '.join(current_risk['payment_methods'])}
+- Realistic counterparty_id and counterparty_name
+- Appropriate description and reference
+- Timestamp in ISO format (recent, within last 30 days)
+- Country code from: {', '.join(current_risk['countries'])}
+
+RISK CALIBRATION:
+For {request.risk_tier.upper()} risk, ensure the transaction has characteristics that would trigger {request.risk_tier} risk scoring:
+{current_risk['risk_indicators']}
+
+Create a transaction that KYC monitoring systems would classify as {request.risk_tier} risk."""
+        
+        # Generate transaction data
+        transaction_data = await structured_llm.ainvoke([HumanMessage(content=prompt)])
+        
+        logger.info(f"✅ Generated transaction data: {transaction_data.transaction_id} - {transaction_data.currency}{transaction_data.amount:,.2f}")
+        
+        return {
+            "success": True,
+            "transaction_data": transaction_data.model_dump(),
+            "metadata": {
+                "customer_id": existing_customer_id,
+                "risk_tier": request.risk_tier,
+                "generated_at": datetime.now().isoformat()
+            }
+        }
+        
+    except Exception as e:
+        logger.error(f"❌ Transaction data generation failed: {e}")
         return {"success": False, "error": str(e)}
 
 # REMOVED: /api/dev/crawl/daily - use production /api/crawl/daily instead
