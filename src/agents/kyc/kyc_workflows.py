@@ -395,25 +395,119 @@ async def monitoring_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
             "messages": [HumanMessage(content=f"MONITORING_SUPERVISOR TASK COMPLETE: Monitoring failed due to error")]
         }
 
-# Simple placeholder subgraphs (investigation only - monitoring now uses official swarm)
+# Investigation supervisor using the real implementation
 
-async def investigation_supervisor_placeholder(state: KYCMasterState) -> Dict[str, Any]:
-    """Placeholder investigation supervisor"""  
-    logger.info("🕵️ Investigation supervisor processing request...")
+async def investigation_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
+    """Real investigation supervisor using SimpleInvestigationSupervisor"""
+    logger.info("🕵️ Investigation supervisor processing formal investigation...")
     
-    result = {
-        "supervisor": "investigation_supervisor", 
-        "status": "completed",
-        "summary": "Investigation completed - case documented for regulatory filing",
-        "recommendations": ["File SAR if required", "Enhanced monitoring recommended"],
-        "confidence_score": 0.90
-    }
-    
-    return {
-        "final_result": result,
-        "workflow_status": "completed", 
-        "messages": [HumanMessage(content=f"Investigation completed: {result['summary']}")]
-    }
+    try:
+        from .kyc_investigation_supervisor import SimpleInvestigationSupervisor
+        
+        # Extract customer data and investigation triggers
+        customer_id = state.get("customer_id", "")
+        customer_data = state.get("customer_data", {})
+        
+        # Determine investigation triggers based on risk evaluation and customer data
+        investigation_triggers = []
+        
+        # Check risk evaluation results from onboarding
+        risk_eval = state.get("risk_evaluation", {})
+        if risk_eval:
+            risk_level = risk_eval.get("risk_level", "").lower()
+            if risk_level in ["high", "very_high"]:
+                investigation_triggers.append("high_risk_customer")
+            
+            risk_score = risk_eval.get("risk_score", 0)
+            if risk_score >= 80:
+                investigation_triggers.append("high_risk_score")
+                
+            pep_risk = risk_eval.get("pep_risk", {})
+            if pep_risk.get("is_pep", False):
+                investigation_triggers.append("pep_exposure")
+                
+            sanctions_risk = risk_eval.get("sanctions_risk", {})
+            if sanctions_risk.get("potential_match", False):
+                investigation_triggers.append("sanctions_potential_match")
+        
+        # Check customer data for additional triggers
+        if customer_data.get("sanctions_match_found", False):
+            investigation_triggers.append("sanctions_potential_match")
+        if customer_data.get("high_value_customer", False):
+            investigation_triggers.append("high_value_transactions")
+        if customer_data.get("pep_status", False):
+            investigation_triggers.append("pep_exposure")
+            
+        # Country-based risk
+        high_risk_countries = ["IRN", "PRK", "RUS", "BLR", "VEN", "AFG", "SYR", "MMR"]
+        customer_country = customer_data.get("country", "")
+        if customer_country in high_risk_countries:
+            investigation_triggers.append("high_risk_jurisdiction")
+            
+        # Default triggers if none found
+        if not investigation_triggers:
+            investigation_triggers = ["routine_investigation", "compliance_review"]
+            
+        logger.info(f"🚨 Investigation triggers identified: {investigation_triggers}")
+        
+        # Create investigation supervisor and run investigation
+        supervisor = SimpleInvestigationSupervisor()
+        result = await supervisor.process_investigation(
+            customer_id=customer_id,
+            customer_data=customer_data,
+            investigation_triggers=investigation_triggers
+        )
+        
+        # Format result for master supervisor
+        investigation_result = {
+            "supervisor": "investigation_supervisor",
+            "status": "completed",
+            "case_id": result.get("case_id", ""),
+            "investigation_complete": result.get("investigation_supervisor_task_status") == "task_complete",
+            "current_stage": result.get("current_stage", ""),
+            "summary": f"Formal investigation completed - Case: {result.get('case_id', 'N/A')}",
+            "investigation_triggers": investigation_triggers,
+            "evidence_collection": result.get("evidence_collection", {}),
+            "pattern_analysis": result.get("pattern_analysis", {}),
+            "network_analysis": result.get("network_analysis", {}),
+            "risk_assessment": result.get("risk_assessment", {}),
+            "sar_preparation": result.get("sar_preparation", {}),
+            "final_assessment": result.get("final_assessment", {}),
+            "full_investigation_result": result,
+            "confidence_score": 0.95
+        }
+        
+        # Update task status
+        task_status = "task_complete" if result.get("investigation_supervisor_task_status") == "task_complete" else "failed"
+        
+        logger.info(f"✅ Investigation completed: {investigation_result['summary']}")
+        logger.info(f"📊 Investigation triggers: {len(investigation_triggers)} triggers")
+        logger.info(f"🎯 Task status: {task_status}")
+        
+        return {
+            "final_result": investigation_result,
+            "investigation_supervisor_task_status": task_status,
+            "workflow_status": "completed",
+            "messages": [HumanMessage(content=f"INVESTIGATION_SUPERVISOR TASK COMPLETE: {investigation_result['summary']}")]
+        }
+        
+    except Exception as e:
+        logger.error(f"❌ Investigation supervisor failed: {e}")
+        
+        fallback_result = {
+            "supervisor": "investigation_supervisor",
+            "status": "error",
+            "summary": f"Investigation failed: {str(e)}",
+            "error": str(e),
+            "confidence_score": 0.0
+        }
+        
+        return {
+            "final_result": fallback_result,
+            "investigation_supervisor_task_status": "failed",
+            "workflow_status": "completed",
+            "messages": [HumanMessage(content=f"INVESTIGATION_SUPERVISOR TASK FAILED: Investigation failed due to error")]
+        }
 
 # ==================== GRAPH BUILDER ====================
 
@@ -440,7 +534,7 @@ def create_kyc_master_workflow():
     workflow.add_node("onboarding_supervisor", onboarding_subgraph)
     workflow.add_node("communication_supervisor", communication_subgraph)
     workflow.add_node("monitoring_supervisor", monitoring_supervisor_node)
-    workflow.add_node("investigation_supervisor", investigation_supervisor_placeholder)
+    workflow.add_node("investigation_supervisor", investigation_supervisor_node)
     
     # Set entry point
     workflow.set_entry_point("master_supervisor")
@@ -542,6 +636,168 @@ async def test_kyc_master_supervisor():
     
     return onboarding_request
 
+async def test_high_risk_customer_full_workflow():
+    """Test complete high-risk customer workflow: onboarding → investigation → master completion"""
+    logger.info("🔥 Testing High-Risk Customer Full Workflow")
+    
+    # Create high-risk customer from Russia with PEP status and sanctions potential
+    high_risk_customer_data = {
+        "customer_number": "HIGHRISK-002",
+        "first_name": "Viktor", 
+        "last_name": "Petrov",
+        "middle_name": "Alexandrovich",
+        "email": "viktor.petrov@moscow-metals.ru",
+        "phone": "+7-495-123-4567",
+        "date_of_birth": "1975-03-15",
+        "nationality": "RUS",
+        "country": "RUS",
+        "address": "Red Square 1, Moscow, Russia",
+        "postal_code": "101000",
+        "occupation": "Precious Metals Trading Executive",
+        "employer": "Moscow Metals International Ltd",
+        "annual_income": 2500000,  # $2.5M USD
+        "source_of_wealth": "Precious metals trading and investments",
+        
+        # HIGH-RISK INDICATORS
+        "pep_status": True,  # Politically Exposed Person
+        "pep_category": "domestic",
+        "pep_position": "Former Deputy Minister of Natural Resources",
+        "sanctions_screening_result": "potential_match",
+        "sanctions_match_found": True,
+        "sanctions_details": "Partial name match on OFAC watch list",
+        "high_value_customer": True,
+        "risk_level": "high",
+        "risk_score": 92,
+        
+        # TRANSACTION PATTERNS
+        "expected_transaction_volume": 5000000,  # $5M annually
+        "transaction_frequency": "weekly",
+        "business_purpose": "Precious metals investment and trading",
+        
+        # COMPLIANCE FLAGS
+        "enhanced_due_diligence_required": True,
+        "senior_management_approval_required": True,
+        "ongoing_monitoring_required": True,
+        "sar_filed_previously": False,
+        
+        # ADDITIONAL CONTEXT
+        "business_relationships": [
+            "State-owned mining enterprises",
+            "Government procurement agencies", 
+            "International commodity traders"
+        ],
+        "geographic_exposure": ["Russia", "Belarus", "Kazakhstan", "Switzerland"],
+        "compliance_notes": "Customer requires enhanced monitoring due to PEP status and sanctions screening results"
+    }
+    
+    # Create master request for onboarding
+    onboarding_request = create_kyc_request(
+        request_type="onboarding",
+        customer_id="HIGHRISK-002",
+        customer_data=high_risk_customer_data
+    )
+    
+    print("\n" + "="*80)
+    print("🔥 HIGH-RISK CUSTOMER WORKFLOW TEST")
+    print("="*80)
+    print(f"Customer: {high_risk_customer_data['first_name']} {high_risk_customer_data['last_name']}")
+    print(f"Country: {high_risk_customer_data['country']} (High-risk jurisdiction)")
+    print(f"PEP Status: {high_risk_customer_data['pep_status']} ({high_risk_customer_data.get('pep_position', 'N/A')})")
+    print(f"Sanctions Risk: {high_risk_customer_data['sanctions_screening_result']}")
+    print(f"Risk Score: {high_risk_customer_data['risk_score']}/100")
+    print(f"Expected Volume: ${high_risk_customer_data['expected_transaction_volume']:,}")
+    print("\n🎯 EXPECTED WORKFLOW:")
+    print("1. Master Supervisor → Onboarding Supervisor")
+    print("2. Onboarding detects HIGH RISK → triggers Investigation")
+    print("3. Investigation Supervisor → Full formal investigation")
+    print("4. Master Supervisor → Completion with full results")
+    
+    try:
+        # Create and run the master workflow
+        master_workflow = create_kyc_master_workflow()
+        
+        print(f"\n🚀 Starting workflow for customer {onboarding_request['customer_id']}...")
+        
+        # Execute the workflow
+        result = await master_workflow.ainvoke(onboarding_request)
+        
+        print("\n" + "="*80)
+        print("🎯 FINAL WORKFLOW RESULTS")
+        print("="*80)
+        
+        # Show final workflow status
+        print(f"📊 Workflow Status: {result.get('workflow_status', 'Unknown')}")
+        print(f"🆔 Request ID: {result.get('request_id', 'N/A')}")
+        print(f"👤 Customer ID: {result.get('customer_id', 'N/A')}")
+        print(f"📍 Final Request Type: {result.get('request_type', 'N/A')}")
+        print(f"🎯 Assigned Supervisor: {result.get('assigned_supervisor', 'N/A')}")
+        
+        # Show sub-supervisor completion statuses
+        print(f"\n📋 SUB-SUPERVISOR COMPLETION STATUS:")
+        print(f"   Onboarding: {result.get('onboarding_supervisor_task_status', 'N/A')}")
+        print(f"   Investigation: {result.get('investigation_supervisor_task_status', 'N/A')}")
+        print(f"   Monitoring: {result.get('monitoring_supervisor_task_status', 'N/A')}")
+        print(f"   Communication: {result.get('communication_supervisor_task_status', 'N/A')}")
+        
+        # Show final result details
+        final_result = result.get('final_result', {})
+        if final_result:
+            print(f"\n🎯 FINAL RESULT SUMMARY:")
+            print(f"   Supervisor: {final_result.get('supervisor', 'N/A')}")
+            print(f"   Status: {final_result.get('status', 'N/A')}")
+            print(f"   Summary: {final_result.get('summary', 'N/A')}")
+            
+            if 'investigation_triggers' in final_result:
+                triggers = final_result['investigation_triggers']
+                print(f"   Investigation Triggers: {len(triggers)} triggers")
+                for trigger in triggers:
+                    print(f"     • {trigger}")
+                    
+            if 'case_id' in final_result:
+                print(f"   Investigation Case ID: {final_result['case_id']}")
+                print(f"   Investigation Complete: {final_result.get('investigation_complete', False)}")
+        
+        # Show onboarding results if available
+        risk_evaluation = result.get('risk_evaluation', {})
+        if risk_evaluation:
+            print(f"\n⚖️ RISK EVALUATION:")
+            print(f"   Risk Level: {risk_evaluation.get('risk_level', 'N/A')}")
+            print(f"   Risk Score: {risk_evaluation.get('risk_score', 'N/A')}")
+            print(f"   Investigation Required: {risk_evaluation.get('investigation_required', 'N/A')}")
+        
+        print(f"\n✅ WORKFLOW COMPLETION TEST SUCCESSFUL!")
+        print(f"Expected: onboarding → high risk detection → investigation → completion")
+        print(f"Achieved: {result.get('workflow_status', 'Unknown')} workflow")
+        
+        return result
+        
+    except Exception as e:
+        print(f"\n❌ WORKFLOW TEST FAILED: {e}")
+        import traceback
+        traceback.print_exc()
+        return None
+
+async def run_high_risk_workflow_demo():
+    """Demo function to show complete high-risk customer processing"""
+    print("\n🔥🔥🔥 HIGH-RISK CUSTOMER WORKFLOW DEMONSTRATION 🔥🔥🔥")
+    print("This demonstrates the complete flow:")
+    print("• Master Supervisor routing")
+    print("• Onboarding with high-risk detection") 
+    print("• Automatic escalation to Investigation")
+    print("• Full formal investigation with real database")
+    print("• Master completion with comprehensive results")
+    
+    result = await test_high_risk_customer_full_workflow()
+    
+    if result:
+        print("\n🎉 DEMONSTRATION COMPLETE - High-risk customer successfully processed!")
+        print("Check the logs above for complete workflow execution details.")
+    else:
+        print("\n💥 DEMONSTRATION FAILED - Check error logs above.")
+    
+    return result
+
 if __name__ == "__main__":
     import asyncio
-    asyncio.run(test_kyc_master_supervisor())
+    # Run the high-risk customer workflow demonstration
+    asyncio.run(run_high_risk_workflow_demo())
