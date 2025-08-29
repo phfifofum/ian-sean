@@ -1,0 +1,29 @@
+[
+  {
+    "id": "sop_risk_assessment_methodology_001",
+    "title": "SOP: Customer Risk Assessment Methodology",
+    "content": "PURPOSE:\nThis Standard Operating Procedure (SOP) defines the methodology for assessing and categorizing customer risk levels for anti-money laundering and counter-terrorist financing purposes.\n\nSCOPE:\nApplies to all customer relationships including individuals, corporates, trusts, and other legal entities engaging in precious metals transactions.\n\nRISK CATEGORIES:\n\n1. LOW RISK CUSTOMERS:\n   Criteria:\n   - Resident in low-risk jurisdiction (FATF compliant countries)\n   - Transparent business activities with clear income sources\n   - No adverse media or sanctions matches\n   - Limited cash transactions (below CHF 15,000 monthly)\n   - Standard precious metals investments (bullion, coins)\n\n   Required Documentation:\n   - Standard identity verification\n   - Source of funds declaration\n   - Basic business relationship documentation\n   \n   Review Frequency: Every 3 years\n\n2. MEDIUM RISK CUSTOMERS:\n   Criteria:\n   - Cash transactions CHF 15,000 - CHF 100,000 monthly\n   - Business activities in medium-risk sectors\n   - Cross-border transaction patterns\n   - Limited adverse information (resolved inquiries)\n   - Complex precious metals products\n\n   Required Documentation:\n   - Enhanced identity verification\n   - Detailed source of funds verification\n   - Business purpose documentation\n   - Financial statements (if corporate)\n   \n   Review Frequency: Every 2 years\n\n3. HIGH RISK CUSTOMERS:\n   Criteria:\n   - Politically Exposed Persons (PEPs) and family members\n   - Customers from high-risk jurisdictions\n   - Cash transactions exceeding CHF 100,000 monthly\n   - Complex ownership structures\n   - Adverse media coverage or regulatory investigations\n   - High-frequency trading patterns\n\n   Required Documentation:\n   - Comprehensive identity and background verification\n   - Source of wealth documentation\n   - Senior management approval\n   - Enhanced ongoing monitoring\n   \n   Review Frequency: Annual (minimum)\n\nASSESSMENT PROCEDURE:\n\nStep 1: Initial Data Collection\n- Customer provides basic information via application form\n- Staff verifies completeness of provided information\n- System performs initial sanctions/PEP screening\n\nStep 2: Risk Factor Analysis\n- Geography: Customer/beneficiary residence and transaction jurisdictions\n- Customer Type: Individual, corporate, trust, etc.\n- Products/Services: Type of precious metals products requested\n- Transaction Patterns: Expected volume, frequency, payment methods\n- Source of Wealth: Employment, business, inheritance, investments\n\nStep 3: Risk Scoring\n- Each factor assigned points (1-5 scale)\n- Total score determines preliminary risk category:\n  * 5-10 points: Low Risk\n  * 11-20 points: Medium Risk  \n  * 21+ points: High Risk\n\nStep 4: Management Override\n- Relationship managers may escalate/de-escalate with justification\n- Senior management approval required for high-risk classifications\n- Documentation of override rationale mandatory\n\nDOCUMENTATION REQUIREMENTS:\n- Risk assessment form completion\n- Supporting documentation checklist\n- Management approval records\n- Annual review documentation\n- System entries and audit trail\n\nTRAINING:\nAll customer-facing staff must complete risk assessment training annually and pass competency assessment with 85% minimum score.\n\nREVIEW:\nThis SOP will be reviewed annually and updated as required by regulatory changes or business developments.",
+    "source": "",
+    "author": "",
+    "published_date": "2024-01-01T00:00:00Z",
+    "summary": "Standard operating procedure for conducting customer risk assessments including low, medium, and high-risk categorization criteria and documentation requirements.",
+    "topics": [
+      "risk assessment",
+      "customer categorization",
+      "SOP",
+      "risk methodology",
+      "documentation requirements",
+      "review procedures"
+    ],
+    "key_entities": [],
+    "people": [],
+    "organizations": [],
+    "locations": [],
+    "sentiment": 0.0,
+    "quality_score": 92,
+    "credibility_score": 0,
+    "created_at": "2025-08-24T11:53:46.304664",
+    "url": "",
+    "document_type": "sop"
+  }
+]

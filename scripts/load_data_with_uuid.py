@@ -140,8 +140,8 @@ class UniversalDataLoader:
         return loaded_count
     
     def load_to_neo4j(self, documents: List[Dict[str, Any]], default_label: str = "Document") -> int:
-        """Load documents to Neo4j"""
-        print(f"📥 Loading {len(documents)} documents to Neo4j...")
+        """Load documents to Neo4j (legacy method - creates document nodes)"""
+        print(f"📥 Loading {len(documents)} documents to Neo4j (legacy mode)...")
         
         driver = GraphDatabase.driver(self.neo4j_uri, auth=(self.neo4j_user, self.neo4j_password))
         loaded_count = 0
@@ -184,6 +184,68 @@ class UniversalDataLoader:
             driver.close()
         
         print(f"📊 Successfully loaded {loaded_count}/{len(documents)} documents to Neo4j")
+        return loaded_count
+    
+    async def load_to_neo4j_with_llm_extraction(self, documents: List[Dict[str, Any]], domain: str = "kyc") -> int:
+        """Load documents to Neo4j with LLM-powered entity extraction and graph creation"""
+        print(f"🧠 Loading {len(documents)} documents to Neo4j with LLM-powered Graph RAG ({domain} domain)...")
+        
+        # Import here to avoid dependency issues if not using LLM mode
+        try:
+            sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'src'))
+            from utils.graph_entity_extraction import GraphEntityExtractor
+            from utils.neo4j_graph_builder import Neo4jGraphBuilder
+        except ImportError as e:
+            print(f"❌ Could not import LLM extraction modules: {e}")
+            print("   Install required dependencies: pip install langchain-anthropic")
+            return 0
+        
+        extractor = GraphEntityExtractor()
+        graph_builder = Neo4jGraphBuilder()
+        
+        loaded_count = 0
+        
+        try:
+            for doc in documents:
+                try:
+                    # Ensure document has UUID
+                    doc = self.ensure_document_has_uuid(doc)
+                    
+                    title = doc.get('title', 'Untitled')
+                    content = doc.get('content', '')
+                    
+                    if not content:
+                        print(f"   ⚠️ Skipping document with no content: {title[:50]}...")
+                        continue
+                    
+                    print(f"   🧠 Processing with LLM: {title[:50]}...")
+                    
+                    # Extract entities using LLM based on domain
+                    if domain.lower() == "kyc":
+                        entities = await extractor.extract_kyc_entities(content, title)
+                        await graph_builder.create_kyc_knowledge_graph(doc, entities)
+                    elif domain.lower() == "news":
+                        entities = await extractor.extract_news_entities(content, title)
+                        await graph_builder.create_news_knowledge_graph(doc, entities)
+                    else:
+                        print(f"   ❌ Unknown domain '{domain}' - use 'kyc' or 'news'")
+                        continue
+                    
+                    print(f"   ✅ Created knowledge graph: {title[:50]}...")
+                    loaded_count += 1
+                    
+                    # Small delay to avoid overwhelming the LLM API
+                    await asyncio.sleep(0.5)
+                    
+                except Exception as e:
+                    print(f"   ❌ Error creating knowledge graph for {doc.get('id', 'unknown')}: {e}")
+                    import traceback
+                    traceback.print_exc()
+                    
+        finally:
+            graph_builder.close()
+        
+        print(f"📊 Successfully created {loaded_count}/{len(documents)} knowledge graphs in Neo4j")
         return loaded_count
     
     def load_json_file(self, file_path: str) -> List[Dict[str, Any]]:
@@ -229,12 +291,13 @@ class UniversalDataLoader:
         
         return documents
 
-def main():
+async def main():
     parser = argparse.ArgumentParser(description="Universal Data Loading Script with UUID Generation")
     parser.add_argument("--index", required=True, help="Target Elasticsearch index name")
     parser.add_argument("--file", help="JSON file to load")
     parser.add_argument("--dir", help="Directory containing JSON files")
-    parser.add_argument("--neo4j", action="store_true", help="Also load into Neo4j")
+    parser.add_argument("--neo4j", action="store_true", help="Also load into Neo4j (legacy mode)")
+    parser.add_argument("--neo4j-llm", choices=["kyc", "news"], help="Load into Neo4j with LLM-powered Graph RAG (specify domain: kyc or news)")
     parser.add_argument("--neo4j-label", help="Neo4j node label (default: derived from document_type)")
     parser.add_argument("--es-host", default="localhost", help="Elasticsearch host")
     parser.add_argument("--es-port", type=int, default=9200, help="Elasticsearch port")
@@ -250,6 +313,10 @@ def main():
         print("❌ Cannot specify both --file and --dir")
         sys.exit(1)
     
+    if args.neo4j and args.neo4j_llm:
+        print("❌ Cannot specify both --neo4j and --neo4j-llm")
+        sys.exit(1)
+    
     # Initialize loader
     loader = UniversalDataLoader(args.es_host, args.es_port)
     
@@ -257,7 +324,9 @@ def main():
     print(f"📍 Target index: {args.index}")
     print(f"🔗 Elasticsearch: {args.es_host}:{args.es_port}")
     if args.neo4j:
-        print(f"🕸️  Neo4j: {loader.neo4j_uri}")
+        print(f"🕸️  Neo4j: {loader.neo4j_uri} (legacy mode)")
+    elif args.neo4j_llm:
+        print(f"🧠 Neo4j: {loader.neo4j_uri} (LLM-powered Graph RAG - {args.neo4j_llm} domain)")
     print("=" * 50)
     
     # Load documents
@@ -282,14 +351,20 @@ def main():
     # Load to Neo4j if requested
     neo4j_count = 0
     if args.neo4j:
+        # Legacy mode - creates document nodes
         default_label = args.neo4j_label or "Document"
         neo4j_count = loader.load_to_neo4j(documents, default_label)
+    elif args.neo4j_llm:
+        # LLM-powered Graph RAG mode
+        neo4j_count = await loader.load_to_neo4j_with_llm_extraction(documents, args.neo4j_llm)
     
     print("=" * 50)
     print(f"✅ Data loading complete!")
     print(f"📊 Elasticsearch ({args.index}): {es_count} documents")
     if args.neo4j:
-        print(f"🕸️  Neo4j: {neo4j_count} nodes")
+        print(f"🕸️  Neo4j (legacy): {neo4j_count} nodes")
+    elif args.neo4j_llm:
+        print(f"🧠 Neo4j (Graph RAG): {neo4j_count} knowledge graphs")
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

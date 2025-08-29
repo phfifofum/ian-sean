@@ -371,9 +371,9 @@ class GmailService:
         """Generate a simulated customer response for testing"""
         
         try:
-            # Build workflow context from metadata
+            # Build workflow context from metadata - use generic defaults, override from metadata
             workflow_context = {
-                "process": "kyc_onboarding",
+                "process": "generic_workflow",
                 "stage": "document_collection",
                 "original_subject": subject,
                 "email_type": email_type.value

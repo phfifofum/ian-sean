@@ -16,10 +16,9 @@ class ElasticAndNeoSearch:
     Provides consistent search functionality for agents, UI, and direct API usage
     """
     
-    def __init__(self, content_storage=None, intelligence_service=None, graph_service=None, elasticsearch_index=None, neo4j_domain_config=None):
+    def __init__(self, content_storage=None, intelligence_service=None, elasticsearch_index=None, neo4j_domain_config=None):
         # Legacy compatibility - we don't actually use content_storage anymore
         self.intelligence_service = intelligence_service
-        self.graph_service = graph_service
         self.elasticsearch_index = elasticsearch_index  # Allow custom index specification
         self.neo4j_domain_config = neo4j_domain_config  # Domain-specific Neo4j configuration
         logger.info(f"Unified Search Utility initialized - using dedicated search utilities with ES index: {elasticsearch_index or 'default'}, Neo4j domain: {neo4j_domain_config.get('name', 'generic') if neo4j_domain_config else 'generic'}")
@@ -39,8 +38,7 @@ class ElasticAndNeoSearch:
         date_from: Optional[str] = None,
         date_to: Optional[str] = None,
         source: Optional[str] = None,
-        topics: Optional[str] = None,
-        graph_service = None
+        topics: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Enhanced dual-tier database search with Elasticsearch + Graph RAG (same as working api_search)
@@ -60,7 +58,6 @@ class ElasticAndNeoSearch:
             date_to: End date (YYYY-MM-DD format)
             source: Filter by source domain (alternative param name)
             topics: Filter by topics (alternative param name)
-            graph_service: Graph RAG service for enhanced search
             
         Returns:
             Dictionary with search results and metadata
@@ -122,15 +119,19 @@ class ElasticAndNeoSearch:
             
             # Step 4: DUAL-TIER ARCHITECTURE - Neo4j Graph RAG search
             graph_results = []
-            if graph_service or self.graph_service:
+            if self.neo4j_domain_config:
                 try:
                     neo_search = Neo4jGraphSearch(domain_config=self.neo4j_domain_config)
                     try:
-                        # Use KYC-specific discovery for KYC agent type
-                        if agent_type == "kyc":
-                            graph_results = await neo_search.kyc_compliance_discovery(query, limit)
-                            logger.info(f"🕸️ KYC Graph RAG found {len(graph_results)} compliance relationships")
+                        # Use domain-specific discovery method if provided in domain config
+                        discovery_method = self.neo4j_domain_config.get('discovery_method', 'standard')
+                        
+                        if discovery_method == 'compliance':
+                            # Use specialized compliance discovery
+                            graph_results = await neo_search.compliance_discovery(query, limit)
+                            logger.info(f"🕸️ Compliance Graph RAG found {len(graph_results)} relationships")
                         else:
+                            # Use standard graph discovery
                             graph_results = await neo_search.graph_discover_articles(query, limit)
                             logger.info(f"🕸️ Graph RAG found {len(graph_results)} articles")
                     finally:
@@ -138,6 +139,11 @@ class ElasticAndNeoSearch:
                         
                 except Exception as e:
                     logger.warning(f"Graph RAG search failed: {e}")
+            else:
+                logger.info("🕸️ Neo4j Graph RAG skipped (no domain config provided)")
+            
+            # Log total Graph RAG results before deduplication
+            logger.info(f"🔍 Neo4j Graph RAG returned {len(graph_results)} articles")
             
             # Step 5: Deduplicate results (remove Graph RAG articles that are already in Elasticsearch results)
             local_ids = {article.get('id') for article in local_articles if article.get('id')}

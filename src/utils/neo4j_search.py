@@ -263,128 +263,77 @@ class Neo4jGraphSearch:
                 "sources": 0
             }
     
-    async def kyc_compliance_discovery(self, query: str, limit: int = 5) -> List[Dict]:
+    async def compliance_discovery(self, query: str, limit: int = 5) -> List[Dict]:
         """
-        Discover KYC compliance relationships through graph traversal
-        Returns actual Elasticsearch document UUIDs from kyc_knowledge_base
+        Discover articles through entity-based Graph RAG traversal
+        Uses domain-agnostic entity search to find articles connected to relevant concepts
         
         Args:
-            query: Search query for compliance topics
+            query: Search query for entities and concepts
             limit: Maximum number of results to return
             
         Returns:
-            List of compliance relationships with actual ES document UUIDs
+            List of article dictionaries with proper format for deduplication
         """
         try:
-            # Import here to avoid circular imports
-            from utils.elasticsearch_search import ElasticsearchSearch
-            
             results = []
-            es_search = ElasticsearchSearch(index_name="kyc_knowledge_base")
             
-            try:
-                # Strategy 1: Find all nodes with content/title matching search term
-                cypher_query = """
-                MATCH (n)
-                WHERE (n.content IS NOT NULL AND toLower(n.content) CONTAINS toLower($search_term))
-                   OR (n.title IS NOT NULL AND toLower(n.title) CONTAINS toLower($search_term))
-                RETURN n.id as node_id, n.title as title, 
-                       n.authority as authority, n.department as department,
-                       n.category as category, n.content as content,
-                       labels(n) as node_labels
-                LIMIT $result_limit
-                """
+            # Strategy: Find articles connected to entities that match the search query
+            # This is domain-agnostic - works with any entity types (KYC, news, etc.)
+            # Normalize search term: replace spaces with underscores to match entity naming convention
+            normalized_search_term = query.replace(' ', '_')
+            
+            cypher_query = """
+            MATCH (article:Article)-[r]->(entity)
+            WHERE toLower(entity.name) CONTAINS toLower($search_term)
+            RETURN DISTINCT article.id as article_id, 
+                   article.title as title,
+                   article.domain as domain,
+                   article.source as source,
+                   collect(DISTINCT {
+                       entity_type: labels(entity)[0],
+                       entity_name: entity.name,
+                       relationship: type(r)
+                   }) as connected_entities,
+                   count(DISTINCT entity) as entity_count
+            ORDER BY entity_count DESC
+            LIMIT $result_limit
+            """
+            
+            async with self.driver.session() as session:
+                neo_result = await session.run(cypher_query, search_term=normalized_search_term, result_limit=limit)
                 
-                async with self.driver.session() as session:
-                    neo_result = await session.run(cypher_query, search_term=query, result_limit=limit)
+                async for record in neo_result:
+                    article_id = record["article_id"]
+                    title = record["title"]
+                    domain = record["domain"] 
+                    source = record["source"]
+                    connected_entities = record["connected_entities"]
+                    entity_count = record["entity_count"]
                     
-                    async for record in neo_result:
-                        # For Neo4j nodes that have UUIDs (new nodes), use them directly
-                        node_id = record["node_id"]
-                        node_title = record["title"]
-                        node_labels = record["node_labels"]
-                        
-                        # Determine if this is a UUID (new nodes) or old-style ID
-                        if node_id and ('-' in str(node_id) or len(str(node_id)) > 20):
-                            # This is a UUID - use it directly as ES document ID
-                            compliance_result = {
-                                "id": node_id,  # Use actual Neo4j UUID which matches ES UUID
-                                "relationship_type": "GRAPH_DISCOVERY",
-                                "title": node_title,
-                                "source": record.get("authority") or record.get("department", "Unknown"),
-                                "authority": record.get("authority", ""),
-                                "department": record.get("department", ""),
-                                "category": record.get("category", ""),
-                                "node_labels": node_labels,
-                                "relationship_strength": 0.9,
-                                "match_reason": f"Neo4j discovered document '{node_title}' with content related to '{query}'",
-                                "discovery_method": "KYC Graph Discovery",
-                                "_score": 0.9,
-                                "match_type_label": f"🕸️ Graph RAG ({'/'.join(node_labels)})"
-                            }
-                            results.append(compliance_result)
-                        else:
-                            # Old-style ID - try to find matching ES document by content similarity
-                            search_terms = node_title.lower() if node_title else ""
-                            if "due diligence" in search_terms:
-                                es_query = "due diligence"
-                            elif "money laundering" in search_terms:
-                                es_query = "money laundering"
-                            else:
-                                es_query = " ".join(node_title.split()[:3]) if node_title else query
-                            
-                            # Search in ES for matching document
-                            query_params = {'q': es_query, 'limit': 1}
-                            es_docs = await es_search.search_articles(query_params)
-                            
-                            if es_docs:
-                                es_doc = es_docs[0]
-                                compliance_result = {
-                                    "id": es_doc.get('id'),  # Use actual ES UUID
-                                    "relationship_type": "LEGACY_GRAPH_MATCH",
-                                    "title": es_doc.get('title', ''),
-                                    "source": es_doc.get('source', ''),
-                                    "authority": record.get("authority", ""),
-                                    "category": record.get("category", ""),
-                                    "relationship_strength": 0.8,
-                                    "match_reason": f"Neo4j legacy node '{node_title}' matched to document related to '{query}'",
-                                    "discovery_method": "KYC Legacy Graph Match",
-                                    "_score": 0.8,
-                                    "match_type_label": f"🕸️ Graph RAG (Legacy {'/'.join(node_labels)})"
-                                }
-                                results.append(compliance_result)
-                
-                # Strategy 2: Find policy-type documents directly in ES 
-                policy_query_params = {
-                    'q': f"{query} policy OR {query} procedure",
-                    'limit': limit
-                }
-                policy_docs = await es_search.search_articles(policy_query_params)
-                
-                for doc in policy_docs:
-                    if doc.get('document_type') in ['internal_policy', 'aml_policy']:
+                    if article_id and title:
+                        # Format result for unified search system deduplication
                         compliance_result = {
-                            "id": doc.get('id'),  # Use actual ES UUID
-                            "relationship_type": "POLICY_DOCUMENT",
-                            "title": doc.get('title', ''),
-                            "source": doc.get('source', ''),
-                            "department": "Compliance",
-                            "relationship_strength": 0.85,
-                            "match_reason": f"Found policy document '{doc.get('title', '')}' related to '{query}'",
-                            "discovery_method": "KYC Document Search",
-                            "_score": 0.85,
-                            "match_type_label": "🕸️ Graph RAG (Policy)"
+                            "id": article_id,  # Article UUID for deduplication
+                            "title": title,
+                            "source": source or "",
+                            "domain": domain or "",
+                            "relationship_type": "ENTITY_GRAPH_DISCOVERY",
+                            "connected_entities": connected_entities,
+                            "entity_count": entity_count,
+                            "relationship_strength": min(0.9, 0.5 + (entity_count * 0.1)),  # More entities = higher relevance
+                            "match_reason": f"Found via {entity_count} connected entities matching '{query}'",
+                            "discovery_method": f"{self.domain_config.get('name', 'Generic').title()} Entity Graph RAG",
+                            "_score": min(0.9, 0.5 + (entity_count * 0.1)),
+                            "match_type_label": f"🕸️ Graph RAG (Article)"
                         }
                         results.append(compliance_result)
                 
-                logger.info(f"KYC compliance discovery found {len(results)} relationships with actual ES UUIDs")
-                return results[:limit]  # Limit final results
-                
-            finally:
-                await es_search.close()
+            logger.info(f"Entity Graph RAG found {len(results)} articles via entity relationships")
+            return results[:limit]  # Limit final results
             
         except Exception as e:
-            logger.error(f"KYC compliance discovery failed: {e}")
+            logger.error(f"{self.domain_config.get('name', 'Generic').title()} compliance discovery failed: {e}")
             return []
     
     async def close(self):
