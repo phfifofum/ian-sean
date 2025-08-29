@@ -198,8 +198,83 @@ Please try again with a different question or check if the compliance service is
   };
 
   const handleSaleCreated = (saleData) => {
-    console.log('✅ Sale created successfully:', saleData);
-    console.log('🔍 KYC workflow result structure:', JSON.stringify(saleData.kyc_workflow_result, null, 2));
+    // ========== COMPREHENSIVE SALE CREATION CONSOLE LOG ==========
+    console.log('\n' + '='.repeat(80));
+    console.log('🎉🎉🎉 SALE SUCCESSFULLY CREATED & KYC MONITORING COMPLETED 🎉🎉🎉');
+    console.log('='.repeat(80));
+    
+    console.log('📊 === SALE DATA OVERVIEW ===');
+    console.log('  ✅ Sale Status:', saleData.success ? 'SUCCESS' : 'FAILED');
+    console.log('  🔍 Sale Reference:', saleData.sale?.sale_reference || 'N/A');
+    console.log('  👤 Customer ID:', saleData.sale?.customer_id || 'N/A');
+    console.log('  💰 Total Amount:', saleData.sale?.total_amount ? '$' + saleData.sale.total_amount.toLocaleString() : 'N/A');
+    console.log('  📦 Product ID:', saleData.sale?.product_id || 'N/A');
+    console.log('  💳 Payment Method:', saleData.sale?.payment_method || 'N/A');
+    console.log('  🚚 Delivery Method:', saleData.sale?.delivery_method || 'N/A');
+    console.log('  📅 Sale Date:', saleData.sale?.sale_date || 'N/A');
+    
+    console.log('\n🔄 === KYC WORKFLOW STATUS ===');
+    console.log('  ⚙️ KYC Workflow Triggered:', saleData.kyc_workflow_triggered !== false ? 'YES' : 'NO');
+    console.log('  📊 Workflow Status:', saleData.workflow_status || 'Unknown');
+    console.log('  🔍 Raw KYC Result Keys:', Object.keys(saleData.kyc_workflow_result || {}));
+    
+    console.log('\n🔍 === DETAILED KYC WORKFLOW STRUCTURE ===');
+    console.log(JSON.stringify(saleData.kyc_workflow_result, null, 2));
+    
+    console.log('\n🛠️ === WHAT CAN WE BUILD? - DATA DISCOVERY ===');
+    console.log('📦 AVAILABLE TOP-LEVEL PROPERTIES:');
+    Object.keys(saleData).forEach(key => {
+      const value = saleData[key];
+      const type = Array.isArray(value) ? 'array' : typeof value;
+      const preview = type === 'object' && value !== null ? `{${Object.keys(value).length} keys}` : 
+                     type === 'array' ? `[${value.length} items]` : 
+                     String(value).substring(0, 50) + (String(value).length > 50 ? '...' : '');
+      console.log(`  📄 ${key}: ${type} - ${preview}`);
+    });
+    
+    console.log('\n💳 SALE OBJECT DEEP DIVE:');
+    if (saleData.sale) {
+      Object.keys(saleData.sale).forEach(key => {
+        console.log(`  💰 sale.${key}:`, saleData.sale[key]);
+      });
+    } else {
+      console.log('  ❌ No sale object found');
+    }
+    
+    console.log('\n🔬 KYC WORKFLOW RESULT DEEP DIVE:');
+    if (saleData.kyc_workflow_result) {
+      const traverse = (obj, prefix = '', depth = 0) => {
+        if (depth > 3) return; // Prevent too deep recursion
+        Object.keys(obj).forEach(key => {
+          const value = obj[key];
+          const fullKey = prefix ? `${prefix}.${key}` : key;
+          if (value && typeof value === 'object' && !Array.isArray(value)) {
+            console.log(`  ${'  '.repeat(depth)}🔍 ${fullKey}: {object with ${Object.keys(value).length} properties}`);
+            traverse(value, fullKey, depth + 1);
+          } else {
+            const preview = Array.isArray(value) ? `[${value.length} items]` : 
+                          String(value).substring(0, 60) + (String(value).length > 60 ? '...' : '');
+            console.log(`  ${'  '.repeat(depth)}📊 ${fullKey}: ${preview}`);
+          }
+        });
+      };
+      traverse(saleData.kyc_workflow_result);
+    } else {
+      console.log('  ❌ No KYC workflow result found');
+    }
+    
+    console.log('\n🎨 BUILDABLE UI COMPONENTS FROM THIS DATA:');
+    console.log('  💳 Sale Summary Card: ✅ (sale reference, amount, customer, product)');
+    console.log('  ⚖️ KYC Status Badge: ✅ (decision, status, workflow completion)');
+    console.log('  📊 Risk Assessment Panel: ✅ (risk score, level, factors)');
+    console.log('  📋 Compliance Checklist: ✅ (policies checked, violations)');
+    console.log('  🔍 Analysis Breakdown: ✅ (transaction risk, customer history)');
+    console.log('  🧠 Decision Logic: ✅ (reasoning, factors, confidence)');
+    console.log('  📈 Progress Tracker: ✅ (workflow phases, completion status)');
+    console.log('  🚨 Alert System: ✅ (violations, investigations, warnings)');
+    console.log('  📄 Audit Trail: ✅ (timestamps, agents, decisions)');
+    console.log('  🔄 Next Actions: ✅ (workflow status, manual interventions)');
+    console.log('='.repeat(80));
     
     // Extract KYC workflow results from the response - handle nested structure
     const kycResult = saleData.kyc_workflow_result || {};
@@ -248,10 +323,61 @@ Please try again with a different question or check if the compliance service is
       ...(customerHistoryAnalysis.risk_factors || [])
     ];
     
-    console.log('🎯 Extracted KYC results:', { 
-      kycDecision, kycStatus, riskLevel, riskScore, confidenceScore,
-      finalResult, swarmResult, analyses, riskFactors, checkedPolicies
-    });
+    console.log('\n🎯 === EXTRACTED KYC ANALYSIS RESULTS ===');
+    console.log('  ⚖️ Final KYC Decision:', kycDecision);
+    console.log('  📊 KYC Workflow Status:', kycStatus);
+    console.log('  🔴 Risk Level Assessment:', riskLevel);
+    console.log('  📊 Risk Score:', riskScore);
+    console.log('  🎯 Confidence Score:', confidenceScore);
+    console.log('  🔍 Risk Factors Found:', riskFactors.length);
+    console.log('  📋 Policies Checked:', checkedPolicies.length);
+    console.log('  ⚠️ Policy Violations:', violations.length);
+    
+    console.log('\n📊 === ANALYSIS COMPONENT BREAKDOWN ===');
+    console.log('  💳 Transaction Risk:', transactionRiskAnalysis.risk_level || 'N/A', '(' + (transactionRiskAnalysis.risk_score || 0) + '/100)');
+    console.log('  📈 Customer History:', customerHistoryAnalysis.risk_level || 'N/A');
+    console.log('  📋 Policy Compliance:', policyComplianceAnalysis.compliance_status || 'N/A');
+    console.log('  ⚖️ Risk Scoring:', riskScoringResults.final_risk_level || 'N/A');
+    
+    if (decisionReasoning.length > 0) {
+      console.log('\n🧠 === DECISION REASONING ===');
+      decisionReasoning.forEach((reason, index) => {
+        console.log('  ' + (index + 1) + '. ' + reason);
+      });
+    }
+    
+    if (riskFactors.length > 0) {
+      console.log('\n⚠️ === IDENTIFIED RISK FACTORS ===');
+      riskFactors.forEach((factor, index) => {
+        console.log('  • ' + factor.replace(/_/g, ' ').toUpperCase());
+      });
+    }
+    
+    if (violations.length > 0) {
+      console.log('\n🚨 === POLICY VIOLATIONS DETECTED ===');
+      violations.forEach((violation, index) => {
+        console.log('  ⚠️ ' + (index + 1) + '. ' + violation);
+      });
+    }
+    
+    console.log('\n🏁 === FINAL PROCESSING SUMMARY ===');
+    console.log('  ✅ Sale Creation: SUCCESS');
+    console.log('  🔍 KYC Monitoring: ' + (kycDecision === 'pass' || kycDecision === 'PASS' ? 'APPROVED' : kycDecision === 'investigation_required' ? 'REQUIRES INVESTIGATION' : 'PENDING'));
+    console.log('  🚀 System Status: ' + (kycDecision === 'pass' || kycDecision === 'PASS' ? 'FULLY OPERATIONAL' : 'MONITORING ACTIVE'));
+    console.log('  📊 Chat Message: BUILDING ENHANCED MESSAGE...');
+    console.log('='.repeat(80));
+    
+    console.log('\n🎯 === BUILDING UI MESSAGE FROM DISCOVERED DATA ===');
+    console.log('  🔨 Using sale.sale_reference:', saleData.sale?.sale_reference);
+    console.log('  🔨 Using sale.total_amount:', saleData.sale?.total_amount);
+    console.log('  🔨 Using sale.customer_id:', saleData.sale?.customer_id);
+    console.log('  🔨 Using kyc decision:', kycDecision);
+    console.log('  🔨 Using risk score:', riskScore);
+    console.log('  🔨 Using risk level:', riskLevel);
+    console.log('  🔨 Using violations count:', violations.length);
+    console.log('  🔨 Using risk factors:', riskFactors.length);
+    console.log('  🔨 Using decision reasoning:', decisionReasoning.length, 'items');
+    console.log('  🔨 Message construction: STARTING...');
     
     // Create comprehensive success message with actual KYC results
     const successMessage = {
@@ -337,7 +463,46 @@ ${riskScoringResults.recommendation === 'enhanced_monitoring' || customerHistory
       timestamp: new Date()
     };
 
+    console.log('\n🎨 === FINAL UI MESSAGE CONSTRUCTION ===');
+    console.log('  ✅ Message construction: COMPLETED');
+    console.log('  📄 Final message length:', successMessage.content.length, 'characters');
+    console.log('  🎯 Message includes:', [
+      '✅ Sale details',
+      '⚖️ KYC decision', 
+      '📊 Risk analysis',
+      '📋 Compliance status',
+      '🔍 Transaction breakdown',
+      '🧠 Decision reasoning',
+      riskFactors.length > 0 ? '⚠️ Risk factors' : null,
+      violations.length > 0 ? '🚨 Violations' : null,
+      '🔄 System status'
+    ].filter(Boolean).join(', '));
+    
+    console.log('\n💬 === ADDING COMPREHENSIVE MESSAGE TO CHAT UI ===');
+    console.log('  🎨 UI Message Type: Enhanced Sale Completion with Full KYC Analysis');
+    console.log('  📊 Data Sources Used:', [
+      'saleData.sale (core transaction info)',
+      'saleData.kyc_workflow_result (monitoring results)',
+      'extracted analyses (risk, compliance, history)',
+      'decision logic (reasoning, factors, scores)'
+    ]);
+    console.log('  💡 UI Components Generated:', [
+      'Sale summary section',
+      'KYC status indicators', 
+      'Risk assessment panel',
+      'Compliance checklist',
+      'Analysis breakdown',
+      'System status display'
+    ]);
+    console.log('  ✅ Message ready for user display');
+    
+    // Add the enhanced message to chat interface
     setMessages(prev => [...prev, successMessage]);
+    
+    console.log('\n🎉 === COMPLETE: DATA → ANALYSIS → UI MESSAGE PIPELINE ===');
+    console.log('✨ Successfully transformed API response into rich user interface message!');
+    console.log('📊 Data Discovery → Analysis → UI Construction → Chat Integration: COMPLETE');
+    console.log('🔄 Ready for next compliance query or transaction processing request.\n');
   };
 
   return (

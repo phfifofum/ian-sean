@@ -277,11 +277,11 @@ class SimpleMonitoringSupervisor:
     # ==================== SUPERVISOR NODE ====================
     
     async def supervisor_node(self, state: MonitoringState) -> Dict[str, Any]:
-        """Supervisor node that routes work to specialist workers with checklist tracking"""
+        """Supervisor node that routes work to specialist workers using LangGraph tools with checklist tracking"""
         transaction_id = state.get("transaction_id", "unknown")
         logger.info(f"=== MONITORING SUPERVISOR: Processing transaction {transaction_id} ===")
         
-        # Generate and log comprehensive checklist
+        # Generate and log comprehensive checklist for handoff tracking
         checklist = self._generate_monitoring_checklist(state)
         self._log_monitoring_checklist(checklist, transaction_id)
         
@@ -289,10 +289,15 @@ class SimpleMonitoringSupervisor:
         if state.get("final_decision") and state.get("final_decision") != "pending":
             logger.info(f"🏁 WORKFLOW COMPLETE - Final decision: {state.get('final_decision')}")
             logger.info(f"✅ All {checklist['progress']['total']} monitoring phases completed successfully")
+            
+            # Final checklist log for completion
+            final_checklist = self._generate_monitoring_checklist(state)
+            logger.info(f"📊 FINAL STATUS: {final_checklist['progress']['completed']}/{final_checklist['progress']['total']} phases completed")
+            
             return {
                 "monitoring_supervisor_task_status": "task_complete",
                 "workflow_status": "completed",
-                "messages": state["messages"] + [HumanMessage(content=f"MONITORING SUPERVISOR COMPLETE: Decision {state.get('final_decision')}")]
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"MONITORING SUPERVISOR COMPLETE: Decision {state.get('final_decision')}")]
             }
         
         # Check if we need to load transaction data first
@@ -306,14 +311,14 @@ class SimpleMonitoringSupervisor:
                 return {
                     "transaction_data": transaction,
                     "customer_id": transaction.get("customer_id", state.get("customer_id", "")),
-                    "messages": state["messages"] + [HumanMessage(content=f"Transaction data loaded for {txn_id} - ready for monitoring analysis")]
+                    "messages": (state.get("messages") or []) + [HumanMessage(content=f"Transaction data loaded for {txn_id} - ready for monitoring analysis")]
                 }
             except Exception as e:
                 logger.error(f"❌ PHASE FAILED: Data Loading - {e}")
                 return {
                     "assigned_worker": "final_decision_maker",
                     "decision_reasoning": [f"Error loading transaction: {e}"],
-                    "messages": state["messages"] + [HumanMessage(content=f"Error loading data - routing to final decision: {e}")]
+                    "messages": (state.get("messages") or []) + [HumanMessage(content=f"Error loading data - routing to final decision: {e}")]
                 }
         
         # Determine completed workers and next actions based on checklist
@@ -329,13 +334,45 @@ class SimpleMonitoringSupervisor:
             "final_decision": "final_decision_maker"
         }
         
-        # Route to final decision if all analysis phases complete
+        # Supervisor makes final decision directly when all analysis phases complete
         if progress["completed"] >= 5:  # All phases except final_decision
-            logger.info("🎯 ROUTING: All analysis phases complete - proceeding to final decision")
-            logger.info("📋 CHECKLIST STATUS: Ready for final decision making")
+            logger.info("🎯 SUPERVISOR FINAL DECISION: All analysis phases complete - making final decision")
+            logger.info("📋 CHECKLIST STATUS: Supervisor has all information needed for decision")
+            
+            # Extract analysis results for decision making
+            transaction_risk = state.get("transaction_risk_analysis", {})
+            customer_history = state.get("customer_history_analysis", {})
+            policy_compliance = state.get("policy_compliance_check", {})
+            risk_scoring = state.get("risk_scoring_results", {})
+            
+            # Get final risk score
+            final_risk_score = state.get("risk_score", 0.0)
+            
+            # Make final decision based on all available analysis
+            if final_risk_score >= self.thresholds["risk_score_threshold"]:
+                final_decision = "investigation_required"
+                decision_reason = f"High risk score ({final_risk_score:.1f}) requires investigation"
+            elif any("error" in analysis for analysis in [transaction_risk, customer_history, policy_compliance, risk_scoring] if analysis):
+                final_decision = "investigation_required"
+                decision_reason = "System errors during analysis require manual review"
+            elif final_risk_score >= self.thresholds.get("medium_risk_threshold", 40):
+                final_decision = "investigation_required"
+                decision_reason = f"Medium-high risk score ({final_risk_score:.1f}) requires investigation"
+            else:
+                final_decision = "pass"
+                decision_reason = f"Low risk score ({final_risk_score:.1f}) allows transaction to proceed"
+            
+            reasoning = f"SUPERVISOR FINAL DECISION: {final_decision} - {decision_reason}"
+            
+            logger.info(f"✅ SUPERVISOR DECISION: {final_decision} for transaction {state['transaction_id']}")
+            logger.info(f"📊 FINAL STATUS: 6/6 phases completed (100%)")
+            
             return {
-                "assigned_worker": "final_decision_maker",
-                "messages": state["messages"] + [HumanMessage(content="All monitoring analysis complete - making final decision")]
+                "final_decision": final_decision,
+                "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
+                "monitoring_supervisor_task_status": "task_complete",
+                "workflow_status": "completed",
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"SUPERVISOR FINAL DECISION: {reasoning}")]
             }
         
         # Build enhanced context for LLM routing with checklist integration
@@ -371,59 +408,86 @@ class SimpleMonitoringSupervisor:
             context += f"""
         
         🎯 RECOMMENDED ACTION:
-        Route to: {worker_name}
-        Reason: {checklist["phases"][current_phase]["description"]}
+        Assign work to {worker_name} to execute {checklist["phases"][current_phase]["name"]}
+        Task: {checklist["phases"][current_phase]["description"]}
+        
+        Please use the assign_monitoring_worker tool to route this work appropriately.
         """
-        
-        system_msg = """You are a MONITORING SUPERVISOR coordinating transaction analysis.
-
-        YOUR ROLE:
-        - Route monitoring work to specialist workers in logical order
-        - Ensure comprehensive transaction analysis
-        - Provide clear reasoning for worker assignments
-        
-        WORKER SEQUENCE:
-        1. transaction_risk_analyzer: Individual transaction risk flags
-        2. customer_history_analyzer: Historical patterns and velocity
-        3. policy_compliance_checker: KYC policy compliance check
-        4. risk_scoring_engine: Aggregate risk assessment
-        5. final_decision_maker: Final pass/investigation decision
-        
-        Use assign_monitoring_worker tool with appropriate worker and clear reasoning."""
-        
-        human_msg = f"""Route the next monitoring worker:
-
-        {context}
-        
-        Which worker should handle the next analysis phase?"""
-        
-        try:
-            messages = [SystemMessage(content=system_msg), HumanMessage(content=human_msg)]
-            response = await self.llm.ainvoke(messages)
             
-            return {"messages": [response]}
+            # Use LLM with tools for routing decision - LangGraph best practice
+            llm = get_supervisor_llm()
+            llm_with_tools = llm.bind_tools([assign_monitoring_worker])
             
-        except Exception as e:
-            logger.error(f"Supervisor routing failed: {e}")
+            # Create system message for LLM routing context
+            system_message = SystemMessage(content=f"""
+            You are a KYC Monitoring Supervisor routing work to specialist workers.
             
-            # Deterministic fallback based on current phase
-            if current_phase:
-                next_worker = phase_to_worker.get(current_phase, "final_decision_maker")
-                logger.info(f"🔄 FALLBACK ROUTING: Using current phase {current_phase} -> {next_worker}")
-            else:
-                next_worker = "final_decision_maker"
-                logger.info("🔄 FALLBACK ROUTING: No current phase, routing to final decision")
+            Current workflow status: {progress['completed']}/{progress['total']} phases completed
+            Next phase needed: {checklist['phases'][current_phase]['name']}
             
-            return {
-                "assigned_worker": next_worker,
-                "messages": [HumanMessage(content=f"Fallback routing to {next_worker} due to LLM error: {e}")]
-            }
+            Use the assign_monitoring_worker tool to route this work appropriately.
+            """)
+            
+            # Create human message with transaction context
+            routing_message = HumanMessage(content=context)
+            
+            logger.info(f"🤖 SUPERVISOR LLM ROUTING: Requesting assignment for {checklist['phases'][current_phase]['name']}")
+            logger.info(f"💹 HANDOFF CONTEXT: Phase {progress['completed']+1}/{progress['total']} - {worker_name}")
+            
+            try:
+                # Get LLM routing decision with tool call - LangGraph pattern
+                messages_to_llm = [system_message, routing_message]
+                response = await llm_with_tools.ainvoke(messages_to_llm)
+                
+                # Return updated messages for ToolNode processing
+                return {
+                    "messages": (state.get("messages") or []) + messages_to_llm + [response],
+                }
+                
+            except Exception as e:
+                logger.error(f"❌ LLM ROUTING FAILED: {e} - creating fallback tool call")
+                
+                # Create a proper tool call message for fallback - LangGraph best practice
+                from langchain_core.messages import AIMessage
+                fallback_tool_call = {
+                    "name": "assign_monitoring_worker",
+                    "args": {
+                        "worker_name": worker_name,
+                        "task_description": f"Execute {checklist['phases'][current_phase]['name']}",
+                        "reasoning": f"Fallback assignment after LLM error: {e}"
+                    },
+                    "id": f"fallback_{worker_name}_{progress['completed']}"  # LLM normally sets this
+                }
+                
+                fallback_response = AIMessage(
+                    content="Using fallback routing due to LLM error",
+                    tool_calls=[fallback_tool_call]
+                )
+                
+                logger.info(f"🔄 FALLBACK ROUTING: Created tool call for {worker_name}")
+                return {
+                    "messages": (state.get("messages") or []) + [system_message, routing_message, fallback_response],
+                }
+        
+        # If no current phase, something went wrong - route to final decision
+        logger.warning("⚠️ No current phase detected - routing to final decision maker")
+        return {
+            "assigned_worker": "final_decision_maker",
+            "messages": (state.get("messages") or []) + [HumanMessage(content="No clear next phase - proceeding to final decision")]
+        }
     
     # ==================== WORKER NODES ====================
     
     async def transaction_risk_analyzer_worker(self, state: MonitoringState) -> Dict[str, Any]:
-        """Analyze individual transaction for risk flags"""
+        """Analyze individual transaction for risk flags with handoff tracking"""
         logger.info("=== WORKER: Transaction Risk Analyzer ===")
+        
+        # Log handoff context from supervisor
+        transaction_id = state.get("transaction_id", "unknown")
+        checklist = self._generate_monitoring_checklist(state)
+        logger.info(f"🔄 HANDOFF RECEIVED: Transaction Risk Analysis for {transaction_id}")
+        logger.info(f"📊 CHECKLIST CONTEXT: Phase 1/6 - Analyzing individual transaction risk patterns")
+        logger.info(f"🎯 WORKER OBJECTIVE: {checklist['phases']['transaction_risk']['description']}")
         
         try:
             transaction = state.get("transaction_data", {})
@@ -470,10 +534,14 @@ class SimpleMonitoringSupervisor:
             
             reasoning = f"Transaction risk analysis: {len(risk_indicators)} risk indicators, score: {risk_score}"
             
+            # Log completion with handoff context
+            logger.info(f"✅ WORKER COMPLETE: Transaction Risk Analysis finished - {len(risk_indicators)} indicators, score {risk_score}")
+            logger.info(f"🔄 HANDOFF BACK: Returning to supervisor with transaction analysis results")
+            
             return {
                 "transaction_risk_analysis": analysis_result,
-                "decision_reasoning": state.get("decision_reasoning", []) + [reasoning],
-                "messages": state["messages"] + [HumanMessage(content=f"TRANSACTION RISK ANALYZER COMPLETE: {reasoning}")]
+                "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"TRANSACTION RISK ANALYZER COMPLETE: {reasoning}")]
             }
             
         except Exception as e:
@@ -483,8 +551,8 @@ class SimpleMonitoringSupervisor:
             
             return {
                 "transaction_risk_analysis": error_result,
-                "decision_reasoning": state.get("decision_reasoning", []) + [error_reasoning],
-                "messages": state["messages"] + [HumanMessage(content=f"TRANSACTION RISK ANALYZER ERROR: {error_reasoning}")]
+                "decision_reasoning": (state.get("decision_reasoning") or []) + [error_reasoning],
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"TRANSACTION RISK ANALYZER ERROR: {error_reasoning}")]
             }
     
     async def customer_history_analyzer_worker(self, state: MonitoringState) -> Dict[str, Any]:
@@ -544,8 +612,8 @@ class SimpleMonitoringSupervisor:
             
             return {
                 "customer_history_analysis": analysis_result,
-                "decision_reasoning": state.get("decision_reasoning", []) + [reasoning],
-                "messages": state["messages"] + [HumanMessage(content=f"CUSTOMER HISTORY ANALYZER COMPLETE: {reasoning}")]
+                "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"CUSTOMER HISTORY ANALYZER COMPLETE: {reasoning}")]
             }
             
         except Exception as e:
@@ -555,8 +623,8 @@ class SimpleMonitoringSupervisor:
             
             return {
                 "customer_history_analysis": error_result,
-                "decision_reasoning": state.get("decision_reasoning", []) + [error_reasoning],
-                "messages": state["messages"] + [HumanMessage(content=f"CUSTOMER HISTORY ANALYZER ERROR: {error_reasoning}")]
+                "decision_reasoning": (state.get("decision_reasoning") or []) + [error_reasoning],
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"CUSTOMER HISTORY ANALYZER ERROR: {error_reasoning}")]
             }
     
     async def policy_compliance_checker_worker(self, state: MonitoringState) -> Dict[str, Any]:
@@ -574,12 +642,12 @@ class SimpleMonitoringSupervisor:
             policy_query = f"transaction limit compliance customer risk {customer_profile.risk_category.value} amount {transaction_amount}"
             
             try:
-                # Search for relevant policies - bypass @tool decorator
-                search_results = await self.search_util.unified_search(
+                # Search for relevant policies using correct method
+                search_results = await self.search_util.db_search(
                     query=policy_query,
-                    result_limit=5,
-                    include_graph_results=True,
-                    search_type="policy_compliance"
+                    limit=5,
+                    search_mode="term",
+                    agent_type="kyc_compliance"
                 )
                 policy_guidance = search_results.get("summary", "No specific policy guidance found")
             except Exception as search_error:
@@ -626,8 +694,8 @@ class SimpleMonitoringSupervisor:
             
             return {
                 "policy_compliance_check": analysis_result,
-                "decision_reasoning": state.get("decision_reasoning", []) + [reasoning],
-                "messages": state["messages"] + [HumanMessage(content=f"POLICY COMPLIANCE CHECKER COMPLETE: {reasoning}")]
+                "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"POLICY COMPLIANCE CHECKER COMPLETE: {reasoning}")]
             }
             
         except Exception as e:
@@ -637,8 +705,8 @@ class SimpleMonitoringSupervisor:
             
             return {
                 "policy_compliance_check": error_result,
-                "decision_reasoning": state.get("decision_reasoning", []) + [error_reasoning],
-                "messages": state["messages"] + [HumanMessage(content=f"POLICY COMPLIANCE CHECKER ERROR: {error_reasoning}")]
+                "decision_reasoning": (state.get("decision_reasoning") or []) + [error_reasoning],
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"POLICY COMPLIANCE CHECKER ERROR: {error_reasoning}")]
             }
     
     async def risk_scoring_engine_worker(self, state: MonitoringState) -> Dict[str, Any]:
@@ -689,8 +757,8 @@ class SimpleMonitoringSupervisor:
             return {
                 "risk_scoring_results": analysis_result,
                 "risk_score": final_risk_score,
-                "decision_reasoning": state.get("decision_reasoning", []) + [reasoning],
-                "messages": state["messages"] + [HumanMessage(content=f"RISK SCORING ENGINE COMPLETE: {reasoning}")]
+                "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"RISK SCORING ENGINE COMPLETE: {reasoning}")]
             }
             
         except Exception as e:
@@ -701,8 +769,8 @@ class SimpleMonitoringSupervisor:
             return {
                 "risk_scoring_results": error_result,
                 "risk_score": 100.0,
-                "decision_reasoning": state.get("decision_reasoning", []) + [error_reasoning],
-                "messages": state["messages"] + [HumanMessage(content=f"RISK SCORING ENGINE ERROR: {error_reasoning}")]
+                "decision_reasoning": (state.get("decision_reasoning") or []) + [error_reasoning],
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"RISK SCORING ENGINE ERROR: {error_reasoning}")]
             }
     
     async def final_decision_maker_worker(self, state: MonitoringState) -> Dict[str, Any]:
@@ -737,10 +805,10 @@ class SimpleMonitoringSupervisor:
             
             return {
                 "final_decision": final_decision,
-                "decision_reasoning": state.get("decision_reasoning", []) + [reasoning],
+                "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
                 "monitoring_supervisor_task_status": "task_complete",
                 "workflow_status": "completed",
-                "messages": state["messages"] + [HumanMessage(content=f"FINAL DECISION MAKER COMPLETE: {reasoning}")]
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"FINAL DECISION MAKER COMPLETE: {reasoning}")]
             }
             
         except Exception as e:
@@ -749,10 +817,10 @@ class SimpleMonitoringSupervisor:
             
             return {
                 "final_decision": "investigation_required",
-                "decision_reasoning": state.get("decision_reasoning", []) + [error_reasoning],
+                "decision_reasoning": (state.get("decision_reasoning") or []) + [error_reasoning],
                 "monitoring_supervisor_task_status": "failed",
                 "workflow_status": "completed",
-                "messages": state["messages"] + [HumanMessage(content=f"FINAL DECISION MAKER ERROR: {error_reasoning}")]
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"FINAL DECISION MAKER ERROR: {error_reasoning}")]
             }
     
     # ==================== HELPER METHODS ====================
@@ -795,14 +863,51 @@ class SimpleMonitoringSupervisor:
         # Set entry point
         workflow.set_entry_point("monitoring_supervisor")
         
-        # Supervisor routing - uses tools_condition for LLM routing
+        # Supervisor routing - uses tools_condition for LLM tool-based routing
         workflow.add_conditional_edges(
             "monitoring_supervisor",
             tools_condition,
             {"tools": "supervisor_tools", END: END}
         )
         
-        # All workers route back to supervisor
+        # Tool routing - routes to appropriate workers based on tool calls
+        def route_after_tools(state: MonitoringState) -> str:
+            """Route to appropriate worker after tool call following LangGraph best practices"""
+            messages = state.get("messages", [])
+            if not messages:
+                return "final_decision_maker"
+                
+            # Find the most recent ToolMessage (result of tool execution)
+            for message in reversed(messages):
+                if hasattr(message, 'content') and isinstance(message.content, str):
+                    # Check if this is our tool assignment message
+                    if "ASSIGNED to " in message.content:
+                        # Extract worker name from tool response
+                        for worker in ["transaction_risk_analyzer", "customer_history_analyzer", 
+                                      "policy_compliance_checker", "risk_scoring_engine", 
+                                      "final_decision_maker"]:
+                            if worker in message.content:
+                                logger.info(f"🔧 TOOL ROUTING: Directing to {worker} based on tool response")
+                                return worker
+            
+            # Fallback to final decision maker
+            logger.info("🔧 TOOL ROUTING: No clear assignment found, routing to final_decision_maker")
+            return "final_decision_maker"
+        
+        # Route from supervisor tools to workers using LangGraph best practice pattern
+        workflow.add_conditional_edges(
+            "supervisor_tools",
+            route_after_tools,
+            {
+                "transaction_risk_analyzer": "transaction_risk_analyzer",
+                "customer_history_analyzer": "customer_history_analyzer",
+                "policy_compliance_checker": "policy_compliance_checker",
+                "risk_scoring_engine": "risk_scoring_engine", 
+                "final_decision_maker": "final_decision_maker"
+            }
+        )
+        
+        # All workers route back to supervisor for next phase determination
         workflow.add_edge("transaction_risk_analyzer", "monitoring_supervisor")
         workflow.add_edge("customer_history_analyzer", "monitoring_supervisor")
         workflow.add_edge("policy_compliance_checker", "monitoring_supervisor")
