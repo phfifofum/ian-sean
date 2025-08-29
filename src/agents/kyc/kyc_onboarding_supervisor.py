@@ -169,15 +169,17 @@ DELEGATION RULES:
 • Only proceed when previous stage shows "Completed"
 
 COMPLETION DETECTION:
-When ALL three stages show "Completed" status:
+When ALL three stages show "Completed" status, check the risk_evaluation result:
 
-📋 STANDARD COMPLETION (normal KYC passed):
-- Response: "ONBOARDING_SUPERVISOR TASK COMPLETE"
+📋 STANDARD COMPLETION (LOW or MEDIUM risk):
+- overall_risk_level = "LOW" OR "MEDIUM" → Response: "ONBOARDING_SUPERVISOR TASK COMPLETE"
 - Do NOT use any tools
 
-⚠️ INVESTIGATION REQUIRED (high risk detected):
-- Response: "ONBOARDING_SUPERVISOR INVESTIGATION REQUIRED" 
+⚠️ INVESTIGATION REQUIRED (HIGH risk only):
+- overall_risk_level = "HIGH" → Response: "ONBOARDING_SUPERVISOR INVESTIGATION REQUIRED"
 - Do NOT use any tools
+
+CRITICAL: Only HIGH risk customers require investigation. LOW and MEDIUM risk customers get standard completion.
 
 You are a SUPERVISOR - delegate tasks and monitor completion. Do not perform worker tasks yourself."""
     
@@ -211,18 +213,47 @@ SUPERVISOR DECISION REQUIRED:
             for tool_call in response.tool_calls:
                 logger.info(f"🔧 Tool Call: {tool_call['name']} with args: {tool_call['args']}")
         
-        # Check if supervisor indicates task completion or investigation
+        # DETERMINISTIC RISK-BASED ROUTING - Parse risk evaluation directly
         task_status = "processing"  # Default status
         updated_request_type = request_type  # Default to current request type
         
-        if hasattr(response, 'content') and isinstance(response.content, str):
-            if "ONBOARDING_SUPERVISOR TASK COMPLETE" in response.content:
+        # Check if all stages are complete first
+        all_stages_complete = (
+            assessment_result and 
+            sumsub_verification and 
+            risk_evaluation
+        )
+        
+        if all_stages_complete:
+            # Parse risk level directly from risk_evaluation state
+            risk_level = risk_evaluation.get("overall_risk_level", "UNKNOWN")
+            
+            if risk_level == "HIGH":
                 task_status = "task_complete"
-                logger.info("✅ Detected onboarding supervisor task completion")
-            elif "ONBOARDING_SUPERVISOR INVESTIGATION REQUIRED" in response.content:
-                task_status = "task_complete"  # Task complete, but requires investigation
                 updated_request_type = "investigation"
-                logger.info("🚨 Detected onboarding supervisor requires investigation")
+                logger.info("🚨 HIGH RISK CUSTOMER DETECTED - TRIGGERING INVESTIGATION")
+                logger.info(f"   🎯 Risk Level: {risk_level}")
+                logger.info(f"   📋 Risk Factors: {risk_evaluation.get('risk_factors', [])}")
+            elif risk_level in ["LOW", "MEDIUM"]:
+                task_status = "task_complete"
+                # Keep original request_type (no investigation needed)
+                logger.info(f"✅ {risk_level} RISK CUSTOMER - STANDARD ONBOARDING COMPLETE")
+                logger.info(f"   🎯 Risk Level: {risk_level}")
+                logger.info(f"   📋 Recommendation: {risk_evaluation.get('recommendation', 'N/A')}")
+            else:
+                logger.warning(f"⚠️ UNKNOWN RISK LEVEL: {risk_level} - defaulting to investigation")
+                task_status = "task_complete"
+                updated_request_type = "investigation"
+        else:
+            # Not all stages complete - check LLM response for routing
+            if hasattr(response, 'content') and isinstance(response.content, str):
+                if "ONBOARDING_SUPERVISOR TASK COMPLETE" in response.content:
+                    task_status = "task_complete"
+                    logger.info("✅ Detected onboarding supervisor task completion via LLM")
+                elif "ONBOARDING_SUPERVISOR INVESTIGATION REQUIRED" in response.content:
+                    task_status = "task_complete"  # Task complete, but requires investigation
+                    updated_request_type = "investigation"
+                    logger.info("🚨 Detected onboarding supervisor requires investigation via LLM")
         
         # The LLM response should contain tool calls that will be handled by the supervisor_tools node
         # The handoff_to_worker tool will return a Command that routes to the appropriate worker
@@ -547,48 +578,255 @@ async def third_party_kyc_worker(state: SimpleOnboardingState) -> Dict[str, Any]
 # ==================== TWO-WORKER RISK EVALUATION ====================
 # Worker 1: Use centralized search tool
 async def search_kyc_policies_worker(state: SimpleOnboardingState) -> Dict[str, Any]:
-    """Use centralized search tool for policy search"""
+    """Use centralized search utility directly (non-tool version)"""
     customer_data = state.get("customer_data", {})
     customer_type = customer_data.get("customer_type", "individual")
     country = customer_data.get("country", "GBR")
     
-    # Use the centralized search tool
-    search_result = await search_compliance_policies_expanded(
-        query=f"{customer_type} customer risk assessment",
-        customer_type=customer_type,
-        jurisdiction=country,
-        num_queries=3
-    )
+    logger.info(f"🔍 Searching policies for {customer_type} customer in {country}")
     
-    # Parse the JSON result and add to state
-    import json
-    search_data = json.loads(search_result)
-    
-    return {
-        **state,
-        "search_results": search_data
-    }
+    try:
+        # Import and use the search utility directly (bypass @tool decorator)
+        from utils.elastic_and_neo_search import ElasticAndNeoSearch
+        from agents.kyc.kyc_query_expander import KYCQueryExpander
+        
+        # Initialize unified search utility with KYC-specific configuration
+        search_util = ElasticAndNeoSearch(
+            elasticsearch_index="kyc_knowledge_base",
+            neo4j_domain_config={
+                'name': 'kyc_compliance',
+                'entity_types': ['policy', 'regulation', 'requirement'],
+                'relationship_types': ['APPLIES_TO', 'REQUIRES', 'REFERENCES']
+            }
+        )
+        
+        # Initialize KYC-specific query expander
+        kyc_expander = KYCQueryExpander()
+        
+        # Use LLM-expanded search directly
+        search_results = await search_util.llm_expanded_search(
+            base_query=f"{customer_type} customer risk assessment",
+            query_expander=kyc_expander,
+            agent_type="kyc",
+            num_queries=3,
+            limit_per_query=3,
+            total_limit=15,
+            search_mode="match"
+        )
+        
+        if search_results.get('success', False):
+            articles = search_results.get('final_total_results', [])
+            
+            # Process articles into policy results  
+            policy_documents = []
+            for article in articles:
+                policy_documents.append({
+                    "title": article.get('title', 'Untitled Policy'),
+                    "content_excerpt": article.get('content', '')[:1000] + ("..." if len(article.get('content', '')) > 1000 else ""),
+                    "source": article.get('source', 'Internal Policy'),
+                    "relevance_score": article.get('_score', 0),
+                    "search_type": article.get('match_type_label', 'Standard')
+                })
+            
+            # Create response in same format as @tool version
+            search_data = {
+                "success": True,
+                "query": f"{customer_type} customer risk assessment",
+                "found_policies": len(policy_documents),
+                "policies": policy_documents,
+                "search_method": "direct_utility_call"
+            }
+        else:
+            search_data = {"success": False, "found_policies": 0, "policies": [], "error": "Search utility returned no results"}
+        
+        logger.info(f"🔍 Policy search successful: {search_data.get('found_policies', 0)} policies found")
+        
+        return {
+            **state,
+            "search_results": search_data
+        }
+        
+    except Exception as e:
+        logger.error(f"🔍 Policy search failed: {e}")
+        
+        # Fallback empty results
+        fallback_data = {"success": False, "found_policies": 0, "policies": [], "error": str(e)}
+        
+        return {
+            **state,
+            "search_results": fallback_data
+        }
 
 # Worker 2: Simple risk evaluation for onboarding
 async def assimilate_kyc_results_worker(state: SimpleOnboardingState) -> Dict[str, Any]:
-    """Simple risk assimilation for onboarding workflow"""
+    """Policy-driven risk assimilation using search results from compliance policies"""
     customer_data = state.get("customer_data", {})
     search_results = state.get("search_results", {})
     
-    # Basic risk evaluation for onboarding based on search results
-    risk_result = {
-        "overall_risk_level": "MEDIUM",
-        "numerical_risk_score": 55,
-        "recommendation": "APPROVE_WITH_MONITORING", 
-        "enhanced_due_diligence_required": False,
-        "confidence_score": 0.8,
-        "policy_basis": f"Based on {search_results.get('found_policies', 0)} relevant policies"
-    }
+    # Create LLM for structured risk assessment using policy search results
+    llm = get_worker_llm()
     
-    return {
-        "risk_evaluation": risk_result,
-        "messages": [HumanMessage(content=f"Risk assessment completed: {risk_result['overall_risk_level']} risk")]
-    }
+    # Build comprehensive context for policy-driven risk assessment
+    customer_id = state.get('customer_id', customer_data.get('customer_id', 'Unknown'))
+    customer_summary = f"""
+    Customer Profile:
+    - ID: {customer_id}
+    - Name: {customer_data.get('first_name', '')} {customer_data.get('last_name', '')}
+    - Country: {customer_data.get('country', 'Unknown')}
+    - Nationality: {customer_data.get('nationality', 'Unknown')}
+    - Customer Type: {customer_data.get('customer_type', 'individual')}
+    - Occupation: {customer_data.get('occupation', 'Not specified')}
+    - Employment Status: {customer_data.get('employment_status', 'Not specified')}
+    - Annual Income Range: {customer_data.get('annual_income_range', 'Not specified')}
+    - Net Worth Range: {customer_data.get('net_worth_range', 'Not specified')}
+    - Expected Monthly Volume: {customer_data.get('expected_monthly_volume', 0):,}
+    - PEP Status: {customer_data.get('is_pep', False)}
+    - PEP Category: {customer_data.get('pep_category', 'None')}
+    - Source of Wealth: {customer_data.get('source_of_wealth', 'Not specified')[:200]}...
+    - Source of Funds: {customer_data.get('source_of_funds', 'Not specified')[:200]}...
+    - Risk Tolerance: {customer_data.get('risk_tolerance', 'Not specified')}
+    - Trading Experience: {customer_data.get('trading_experience', 'Not specified')}
+    """
+    
+    # Extract policy guidance from search results
+    policy_guidance = ""
+    if search_results and search_results.get('success') and search_results.get('found_policies', 0) > 0:
+        policies = search_results.get('policies', [])
+        policy_guidance = f"""
+        Compliance Policy Guidance ({len(policies)} relevant policies found):
+        """
+        
+        for i, policy in enumerate(policies[:5]):  # Use top 5 most relevant policies
+            title = policy.get('title', 'Untitled Policy')
+            content = policy.get('content_excerpt', 'No content')
+            score = policy.get('relevance_score', 0)
+            policy_guidance += f"""
+        
+        Policy {i+1}: {title} (Relevance: {score})
+        Content: {content[:500]}...
+        """
+    else:
+        policy_guidance = "No specific compliance policies found for this customer profile."
+    
+    # Create risk assessment prompt based on policies
+    risk_assessment_prompt = f"""You are a compliance risk assessment specialist. Analyze this customer profile against the compliance policies provided and determine their risk level.
+
+{customer_summary}
+
+{policy_guidance}
+
+Based ONLY on the compliance policies provided above and the customer profile, determine:
+
+1. RISK LEVEL: Must be exactly one of: LOW, MEDIUM, or HIGH
+2. RISK FACTORS: Specific factors from policies that influence the risk level
+3. RECOMMENDATION: Appropriate action based on risk level
+4. POLICY BASIS: Which specific policies informed your decision
+
+Risk Level Guidelines based on compliance policies:
+- HIGH: Customer triggers any high-risk criteria mentioned in the policies (investigation required)
+- MEDIUM: Customer has elevated risk factors but not high-risk triggers (enhanced monitoring)
+- LOW: Standard customer profile with no significant risk factors (standard processing)
+
+Respond in this exact format:
+
+RISK_LEVEL: [LOW/MEDIUM/HIGH]
+RISK_FACTORS: [List the specific risk factors found]
+RECOMMENDATION: [Specific recommendation based on policies]
+POLICY_BASIS: [Which policies were most relevant]
+ENHANCED_DUE_DILIGENCE: [true/false - only true for HIGH risk]
+
+Focus on what the policies actually say about risk factors, thresholds, and requirements. Do not make assumptions beyond what's stated in the policies."""
+
+    try:
+        logger.info(f"🔍 POLICY-DRIVEN RISK ASSESSMENT for {customer_data.get('customer_id', 'Unknown')}")
+        logger.info(f"   📋 Using {search_results.get('found_policies', 0)} compliance policies")
+        
+        # Get LLM risk assessment based on policies
+        llm_response = await llm.ainvoke([HumanMessage(content=risk_assessment_prompt)])
+        assessment_text = llm_response.content if hasattr(llm_response, 'content') else str(llm_response)
+        
+        logger.info(f"🧠 LLM Risk Assessment Response: {assessment_text[:300]}...")
+        
+        # Parse the structured response
+        risk_level = "MEDIUM"  # Default fallback
+        risk_factors = []
+        recommendation = "APPROVE_WITH_MONITORING"
+        policy_basis = "Fallback assessment"
+        enhanced_due_diligence = False
+        
+        for line in assessment_text.split('\n'):
+            line = line.strip()
+            if line.startswith('RISK_LEVEL:'):
+                risk_level = line.split(':', 1)[1].strip().upper()
+            elif line.startswith('RISK_FACTORS:'):
+                factors_text = line.split(':', 1)[1].strip()
+                risk_factors = [f.strip() for f in factors_text.split(',') if f.strip()]
+            elif line.startswith('RECOMMENDATION:'):
+                recommendation = line.split(':', 1)[1].strip()
+            elif line.startswith('POLICY_BASIS:'):
+                policy_basis = line.split(':', 1)[1].strip()
+            elif line.startswith('ENHANCED_DUE_DILIGENCE:'):
+                edd_text = line.split(':', 1)[1].strip().lower()
+                enhanced_due_diligence = edd_text == 'true'
+        
+        # Validate risk level
+        if risk_level not in ["LOW", "MEDIUM", "HIGH"]:
+            logger.warning(f"⚠️ Invalid risk level '{risk_level}' - defaulting to MEDIUM")
+            risk_level = "MEDIUM"
+            
+        # Map recommendations based on risk level
+        if risk_level == "HIGH":
+            recommendation = "INVESTIGATION_REQUIRED"
+            enhanced_due_diligence = True
+        elif risk_level == "MEDIUM":
+            recommendation = "APPROVE_WITH_ENHANCED_MONITORING"
+            enhanced_due_diligence = False
+        else:  # LOW
+            recommendation = "APPROVE_STANDARD"
+            enhanced_due_diligence = False
+        
+        logger.info(f"🎯 POLICY-BASED RISK ASSESSMENT RESULTS:")
+        logger.info(f"   🏷️  Risk Level: {risk_level}")
+        logger.info(f"   📋 Recommendation: {recommendation}")
+        logger.info(f"   🔍 EDD Required: {enhanced_due_diligence}")
+        logger.info(f"   ⚠️  Risk Factors ({len(risk_factors)}): {risk_factors}")
+        logger.info(f"   📜 Policy Basis: {policy_basis[:100]}...")
+        
+        risk_result = {
+            "overall_risk_level": risk_level,
+            "recommendation": recommendation,
+            "enhanced_due_diligence_required": enhanced_due_diligence,
+            "risk_factors": risk_factors,
+            "confidence_score": 0.9,
+            "policy_basis": policy_basis,
+            "policies_used": search_results.get('found_policies', 0),
+            "assessment_method": "policy_driven_llm"
+        }
+        
+        return {
+            "risk_evaluation": risk_result,
+            "messages": [HumanMessage(content=f"RISK_ASSESSMENT_COMPLETE: LEVEL={risk_level} RECOMMENDATION={recommendation} FACTORS={len(risk_factors)}")]
+        }
+        
+    except Exception as e:
+        logger.error(f"❌ Policy-driven risk assessment failed: {e}")
+        
+        # Fallback to basic assessment if LLM fails
+        fallback_result = {
+            "overall_risk_level": "MEDIUM",
+            "recommendation": "MANUAL_REVIEW_REQUIRED",
+            "enhanced_due_diligence_required": False,
+            "risk_factors": ["Risk assessment system error - manual review required"],
+            "confidence_score": 0.3,
+            "policy_basis": f"Fallback assessment due to system error: {str(e)}",
+            "policies_used": search_results.get('found_policies', 0),
+            "assessment_method": "fallback_error"
+        }
+        
+        return {
+            "risk_evaluation": fallback_result,
+            "messages": [HumanMessage(content="RISK_ASSESSMENT_COMPLETE: LEVEL=MEDIUM RECOMMENDATION=MANUAL_REVIEW_REQUIRED FACTORS=1")]
+        }
 
 async def risk_evaluation_worker(state: SimpleOnboardingState) -> Dict[str, Any]:
     """
