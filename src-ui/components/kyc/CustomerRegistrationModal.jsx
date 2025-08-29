@@ -53,6 +53,8 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
   const [step, setStep] = useState(1);
   const [generatingData, setGeneratingData] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [selectedRiskLevel, setSelectedRiskLevel] = useState('medium');
+  const [showRiskSelector, setShowRiskSelector] = useState(false);
 
   const tradingExperienceOptions = [
     { value: 'novice', label: 'Novice (0-1 years)' },
@@ -320,15 +322,21 @@ The customer has been added to the database and the KYC onboarding workflow has 
     }
   };
 
-  const handleGenerateTestData = async () => {
-    console.log('🎲 CustomerModal: Starting test data generation...');
+  const handleRiskLevelSelect = async (riskLevel) => {
+    setSelectedRiskLevel(riskLevel);
+    setShowRiskSelector(false);
+    await handleGenerateTestData(riskLevel);
+  };
+
+  const handleGenerateTestData = async (riskLevel = selectedRiskLevel) => {
+    console.log(`🎲 CustomerModal: Starting test data generation for ${riskLevel} risk level...`);
     setGeneratingData(true);
     setErrors({});
     
     try {
       const requestData = {
         customer_type: 'individual',
-        risk_profile: 'medium',
+        risk_profile: riskLevel,
         country: 'GB',
         existing_emails: []
       };
@@ -398,11 +406,13 @@ The customer has been added to the database and the KYC onboarding workflow has 
         setFormData(newFormData);
         
         console.log('✅ CustomerModal: Form data updated successfully');
-        console.log('🔍 CustomerModal: Checking key fields:');
+        console.log('🔍 CustomerModal: Checking key fields for', riskLevel, 'risk profile:');
         console.log('  - employer_name:', newFormData.employer_name);
         console.log('  - annual_income_range:', newFormData.annual_income_range);
         console.log('  - source_of_wealth:', newFormData.source_of_wealth);
         console.log('  - expected_monthly_volume:', newFormData.expected_monthly_volume);
+        console.log('  - is_pep:', newFormData.is_pep);
+        console.log('  - trading_experience:', newFormData.trading_experience);
       } else {
         console.error('❌ CustomerModal: Generate data response invalid:', response.data);
       }
@@ -422,24 +432,27 @@ The customer has been added to the database and the KYC onboarding workflow has 
   if (!isOpen) return null;
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-content">
+    <>
+      <div className="modal-overlay">
+        <div className="modal-content">
         <div className="modal-header">
           <h2>📝 New Customer Registration</h2>
           <div className="header-buttons">
             <button 
               type="button"
               className="generate-data-btn" 
-              onClick={handleGenerateTestData}
+              onClick={() => setShowRiskSelector(true)}
               disabled={loading || generatingData}
             >
               {generatingData ? (
                 <>
-                  <span className="spinner"></span>
+                  <span className="spinner-small"></span>
                   Generating...
                 </>
               ) : (
-                '🎲 Generate Test Data'
+                <>
+                  🎲 Generate Test Data
+                </>
               )}
             </button>
             <button type="button" className="close-btn" onClick={handleClose} disabled={loading || generatingData}>✕</button>
@@ -1297,6 +1310,17 @@ The customer has been added to the database and the KYC onboarding workflow has 
           animation: spin 1s linear infinite;
         }
 
+        .spinner-small {
+          width: 12px;
+          height: 12px;
+          border: 2px solid transparent;
+          border-top: 2px solid currentColor;
+          border-radius: 50%;
+          animation: spin 1s linear infinite;
+          display: inline-block;
+          margin-right: 6px;
+        }
+
         @keyframes spin {
           0% { transform: rotate(0deg); }
           100% { transform: rotate(360deg); }
@@ -1317,7 +1341,278 @@ The customer has been added to the database and the KYC onboarding workflow has 
           }
         }
       `}</style>
-    </div>
+      </div>
+
+      {showRiskSelector && (
+        <div className="risk-selector-overlay">
+          <div className="risk-selector-popup">
+            <div className="risk-selector-header">
+              <h3>🎯 Select Risk Level for Test Data</h3>
+              <button 
+                type="button" 
+                className="risk-close-btn" 
+                onClick={() => setShowRiskSelector(false)}
+                disabled={generatingData}
+              >
+                ✕
+              </button>
+            </div>
+            
+            <div className="risk-options">
+              <div 
+                className="risk-option low"
+                onClick={() => !generatingData && handleRiskLevelSelect('low')}
+              >
+                <div className="risk-icon">🟢</div>
+                <div className="risk-details">
+                  <h4>Low Risk Customer</h4>
+                  <p>Standard employment, modest income (£25K-£65K)</p>
+                  <p>Trading volume: £1K-£5K monthly</p>
+                  <p>Workflow: Standard onboarding only</p>
+                  <small>Examples: Teacher, Nurse, IT Support</small>
+                </div>
+              </div>
+              
+              <div 
+                className="risk-option medium"
+                onClick={() => !generatingData && handleRiskLevelSelect('medium')}
+              >
+                <div className="risk-icon">🟡</div>
+                <div className="risk-details">
+                  <h4>Medium Risk Customer</h4>
+                  <p>Professional career, good income (£65K-£150K)</p>
+                  <p>Trading volume: £5K-£25K monthly</p>
+                  <p>Workflow: Enhanced due diligence</p>
+                  <small>Examples: Manager, Doctor, Lawyer</small>
+                </div>
+              </div>
+              
+              <div 
+                className="risk-option high"
+                onClick={() => !generatingData && handleRiskLevelSelect('high')}
+              >
+                <div className="risk-icon">🔴</div>
+                <div className="risk-details">
+                  <h4>High Risk Customer</h4>
+                  <p>Senior positions, high income (£150K+)</p>
+                  <p>Trading volume: £25K-£500K+ monthly</p>
+                  <p>Workflow: Full investigation required</p>
+                  <small>Examples: Government Official, Senior Executive</small>
+                </div>
+              </div>
+            </div>
+            
+            {generatingData && (
+              <div className="generating-overlay">
+                <div className="generating-message">
+                  <span className="spinner"></span>
+                  <p>Generating customer data...</p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <style>{`
+            .risk-selector-overlay {
+              position: fixed;
+              top: 0;
+              left: 0;
+              right: 0;
+              bottom: 0;
+              background: rgba(0, 0, 0, 0.8);
+              display: flex;
+              justify-content: center;
+              align-items: center;
+              z-index: 2000;
+              padding: 20px;
+            }
+
+            .risk-selector-popup {
+              background: white;
+              border-radius: 16px;
+              width: 100%;
+              max-width: 800px;
+              max-height: 90vh;
+              overflow-y: auto;
+              box-shadow: 0 25px 80px rgba(0, 0, 0, 0.4);
+              position: relative;
+            }
+
+            .risk-selector-header {
+              display: flex;
+              justify-content: space-between;
+              align-items: center;
+              padding: 24px;
+              border-bottom: 2px solid #e9ecef;
+              background: #f8f9fa;
+              border-radius: 16px 16px 0 0;
+            }
+
+            .risk-selector-header h3 {
+              margin: 0;
+              color: #333;
+              font-size: 20px;
+              font-weight: 700;
+            }
+
+            .risk-close-btn {
+              background: #dc3545;
+              color: white;
+              border: none;
+              border-radius: 50%;
+              width: 32px;
+              height: 32px;
+              cursor: pointer;
+              font-size: 16px;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              transition: all 0.3s ease;
+            }
+
+            .risk-close-btn:hover:not(:disabled) {
+              background: #c82333;
+              transform: scale(1.1);
+            }
+
+            .risk-close-btn:disabled {
+              opacity: 0.5;
+              cursor: not-allowed;
+              transform: none;
+            }
+
+            .risk-options {
+              padding: 24px;
+              display: flex;
+              flex-direction: column;
+              gap: 16px;
+            }
+
+            .risk-option {
+              display: flex;
+              align-items: flex-start;
+              gap: 16px;
+              padding: 20px;
+              border: 3px solid transparent;
+              border-radius: 12px;
+              cursor: pointer;
+              transition: all 0.3s ease;
+              background: #f8f9fa;
+            }
+
+            .risk-option:hover {
+              transform: translateY(-2px);
+              box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
+            }
+
+            .risk-option.low {
+              border-color: #28a745;
+            }
+
+            .risk-option.low:hover {
+              background: rgba(40, 167, 69, 0.05);
+              border-color: #1e7e34;
+            }
+
+            .risk-option.medium {
+              border-color: #ffc107;
+            }
+
+            .risk-option.medium:hover {
+              background: rgba(255, 193, 7, 0.05);
+              border-color: #e0a800;
+            }
+
+            .risk-option.high {
+              border-color: #dc3545;
+            }
+
+            .risk-option.high:hover {
+              background: rgba(220, 53, 69, 0.05);
+              border-color: #c82333;
+            }
+
+            .risk-icon {
+              font-size: 2rem;
+              flex-shrink: 0;
+              margin-top: 4px;
+            }
+
+            .risk-details h4 {
+              margin: 0 0 8px 0;
+              font-size: 18px;
+              font-weight: 700;
+              color: #333;
+            }
+
+            .risk-details p {
+              margin: 4px 0;
+              font-size: 14px;
+              color: #495057;
+              line-height: 1.4;
+            }
+
+            .risk-details small {
+              color: #6c757d;
+              font-style: italic;
+              font-size: 12px;
+            }
+
+            .generating-overlay {
+              position: absolute;
+              top: 0;
+              left: 0;
+              right: 0;
+              bottom: 0;
+              background: rgba(255, 255, 255, 0.95);
+              display: flex;
+              justify-content: center;
+              align-items: center;
+              border-radius: 16px;
+            }
+
+            .generating-message {
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              gap: 16px;
+            }
+
+            .generating-message .spinner {
+              width: 40px;
+              height: 40px;
+              border: 4px solid transparent;
+              border-top: 4px solid #990F3D;
+              border-radius: 50%;
+              animation: spin 1s linear infinite;
+            }
+
+            .generating-message p {
+              font-size: 18px;
+              font-weight: 600;
+              color: #333;
+              margin: 0;
+            }
+
+            @media (max-width: 768px) {
+              .risk-selector-popup {
+                margin: 10px;
+                max-height: calc(100vh - 20px);
+              }
+
+              .risk-option {
+                flex-direction: column;
+                text-align: center;
+              }
+
+              .risk-icon {
+                margin-top: 0;
+              }
+            }
+          `}</style>
+        </div>
+      )}
+    </>
   );
 };
 
