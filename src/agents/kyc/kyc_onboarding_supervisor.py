@@ -551,6 +551,64 @@ search_kyc_policies_worker = search_kyc_policies
 # Worker 2: Analyze policy results  
 assimilate_kyc_results_worker = assimilate_kyc_results
 
+async def risk_evaluation_worker(state: SimpleOnboardingState) -> Dict[str, Any]:
+    """
+    Unified risk evaluation wrapper that orchestrates the two-step process:
+    1. Search KYC policies for customer risk factors
+    2. Assimilate search results into comprehensive risk assessment
+    
+    This maintains the clean supervisor interface while preserving the
+    internal two-worker architecture (search → assimilate).
+    """
+    logger.info("=" * 60)
+    logger.info("⚖️ RISK EVALUATION WORKER (UNIFIED) STARTING")
+    logger.info("=" * 60)
+    
+    customer_id = state.get("customer_id")
+    customer_data = state.get("customer_data", {})
+    
+    try:
+        # Step 1: Search KYC policies 
+        logger.info("🔍 Step 1: Searching KYC policies for risk factors")
+        search_result = await search_kyc_policies_worker(state)
+        
+        # Update state with search results
+        updated_state = {**state, **search_result}
+        
+        # Step 2: Assimilate search results into risk assessment
+        logger.info("🧠 Step 2: Assimilating search results into risk assessment")
+        final_result = await assimilate_kyc_results_worker(updated_state)
+        
+        logger.info("✅ Risk evaluation workflow completed successfully")
+        logger.info("=" * 60)
+        
+        return final_result
+        
+    except Exception as e:
+        logger.error(f"❌ Risk evaluation workflow failed: {e}")
+        
+        # Create fallback risk assessment
+        fallback_assessment = {
+            "overall_risk_level": "MEDIUM",
+            "numerical_risk_score": 75,
+            "recommendation": "MANUAL_REVIEW_REQUIRED",
+            "enhanced_due_diligence_required": True,
+            "human_review_required": True,
+            "confidence_score": 0.3,
+            "risk_factors": [
+                "Technical error in risk evaluation workflow",
+                "Unable to complete automated risk assessment",
+                "Manual review required due to system failure"
+            ],
+            "policy_analysis": "Risk evaluation system encountered technical difficulties",
+            "workflow_error": str(e)
+        }
+        
+        return {
+            "risk_evaluation": fallback_assessment,
+            "messages": [HumanMessage(content=f"Risk evaluation completed with fallback assessment due to technical issue")]
+        }
+
 # ==================== GRAPH BUILDER ====================
 
 def determine_worker_return_path(state: SimpleOnboardingState) -> str:
@@ -594,7 +652,10 @@ def create_simple_onboarding_graph():
     workflow.add_node("document_assessment_worker", document_assessment_worker)
     workflow.add_node("third_party_kyc_worker", third_party_kyc_worker)
     
-    # Two-worker risk evaluation architecture
+    # Unified risk evaluation worker (wraps the two-worker architecture)
+    workflow.add_node("risk_evaluation_worker", risk_evaluation_worker)
+    
+    # Two-worker risk evaluation architecture (kept for internal use by wrapper)
     workflow.add_node("search_kyc_policies_worker", search_kyc_policies_worker)
     workflow.add_node("assimilate_kyc_results_worker", assimilate_kyc_results_worker)
     
@@ -633,6 +694,9 @@ def create_simple_onboarding_graph():
     
     # Third party KYC worker doesn't use tools - direct to supervisor
     workflow.add_edge("third_party_kyc_worker", "supervisor")
+    
+    # Risk evaluation worker (unified wrapper) doesn't use tools - direct to supervisor
+    workflow.add_edge("risk_evaluation_worker", "supervisor")
     
     # No fixed edges FROM supervisor TO workers - only via Command tool calls
     # No direct edges between workers
