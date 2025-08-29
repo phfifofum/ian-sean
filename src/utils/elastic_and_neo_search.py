@@ -175,7 +175,26 @@ class ElasticAndNeoSearch:
             # Step 6: Combine all results
             all_articles = local_articles + deduplicated_graph_results
             
-            # Step 7: Return results (no complex post-processing)
+            # Step 7: Log final summary with clear counts and article titles
+            logger.info(f"📊 UNIFIED SEARCH SUMMARY:")
+            logger.info(f"   📝 Elasticsearch articles: {len(local_articles)}")
+            for i, article in enumerate(local_articles, 1):
+                title = article.get('title', 'No title')[:60] + ('...' if len(article.get('title', '')) > 60 else '')
+                logger.info(f"      {i}. [ES] {title}")
+            
+            logger.info(f"   🕸️ Graph RAG articles found: {len(graph_results)}")
+            for i, article in enumerate(graph_results, 1):
+                title = article.get('title', 'No title')[:60] + ('...' if len(article.get('title', '')) > 60 else '')
+                logger.info(f"      {i}. [RAG] {title}")
+            
+            logger.info(f"   🔄 Duplicates removed: {len(duplicates_removed)}")
+            for i, dup in enumerate(duplicates_removed, 1):
+                title = dup.get('title', 'No title')[:60] + ('...' if len(dup.get('title', '')) > 60 else '')
+                logger.info(f"      {i}. [DUP] {title}")
+            
+            logger.info(f"   ✅ Final unique articles: {len(all_articles)}")
+            
+            # Step 8: Return results (no complex post-processing)
             processed_results = all_articles
             
             return {

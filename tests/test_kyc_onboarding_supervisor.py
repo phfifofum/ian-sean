@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """
-KYC Onboarding Supervisor Unit Test
-===================================
+KYC Onboarding Supervisor Policy Search Unit Test
+=================================================
 
-Comprehensive unit test for the KYC onboarding supervisor that tests:
-- Complete onboarding workflow
-- Document assessment worker
-- Third-party KYC worker  
-- Risk evaluation workers (search + assimilate)
-- Supervisor routing decisions
-- State management throughout workflow
+Focused unit test for the KYC onboarding supervisor policy search functionality:
+- Risk evaluation worker policy search (search_kyc_policies)
+- Policy analysis and assimilation (assimilate_kyc_results) 
+- Unified search system integration (Elasticsearch + Neo4j Graph RAG)
+- Risk assessment with Claude Sonnet 4 LLM analysis
+- Error handling and fallback mechanisms
 """
 
 import asyncio
@@ -17,6 +16,7 @@ import sys
 import os
 import logging
 from typing import Dict, Any
+from unittest.mock import AsyncMock, MagicMock, patch
 import json
 
 # Add project root to path for imports

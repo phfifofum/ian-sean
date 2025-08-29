@@ -280,12 +280,26 @@ class Neo4jGraphSearch:
             
             # Strategy: Find articles connected to entities that match the search query
             # This is domain-agnostic - works with any entity types (KYC, news, etc.)
-            # Normalize search term: replace spaces with underscores to match entity naming convention
-            normalized_search_term = query.replace(' ', '_')
             
+            # Decompose query into keywords, removing stop words
+            stop_words = {'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'has', 'he', 
+                         'in', 'is', 'it', 'its', 'of', 'on', 'that', 'the', 'to', 'was', 'will', 'with',
+                         'this', 'these', 'they', 'them', 'their', 'there', 'where', 'when', 'what', 'how'}
+            
+            # Split query into words and filter out stop words
+            keywords = [word.strip().lower() for word in query.split() 
+                       if word.strip().lower() not in stop_words and len(word.strip()) > 2]
+            
+            logger.info(f"Query decomposed: '{query}' → keywords: {keywords}")
+            
+            if not keywords:
+                # Fallback to original query if no keywords remain
+                keywords = [query.lower()]
+            
+            # Build dynamic query to match any of the keywords
             cypher_query = """
             MATCH (article:Article)-[r]->(entity)
-            WHERE toLower(entity.name) CONTAINS toLower($search_term)
+            WHERE ANY(keyword IN $keywords WHERE toLower(entity.name) CONTAINS keyword)
             RETURN DISTINCT article.id as article_id, 
                    article.title as title,
                    article.domain as domain,
@@ -301,7 +315,7 @@ class Neo4jGraphSearch:
             """
             
             async with self.driver.session() as session:
-                neo_result = await session.run(cypher_query, search_term=normalized_search_term, result_limit=limit)
+                neo_result = await session.run(cypher_query, keywords=keywords, result_limit=limit)
                 
                 async for record in neo_result:
                     article_id = record["article_id"]
