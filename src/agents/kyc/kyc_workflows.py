@@ -86,6 +86,17 @@ class KYCMasterState(TypedDict):
     query_type: Optional[str]  # From communication supervisor
     confidence_score: Optional[float]  # From communication supervisor
     
+    # MONITORING SUPERVISOR RESULTS
+    transaction_id: Optional[str]  # Transaction ID for monitoring
+    transaction_data: Optional[Dict[str, Any]]  # Transaction details
+    transaction_risk_analysis: Optional[Dict[str, Any]]  # From monitoring supervisor
+    customer_history_analysis: Optional[Dict[str, Any]]  # From monitoring supervisor
+    policy_compliance_check: Optional[Dict[str, Any]]  # From monitoring supervisor
+    risk_scoring_results: Optional[Dict[str, Any]]  # From monitoring supervisor
+    final_decision: Optional[str]  # From monitoring supervisor ("pass" or "investigation_required")
+    decision_reasoning: Optional[List[str]]  # From monitoring supervisor
+    risk_level: Optional[str]  # From monitoring supervisor ("LOW", "MEDIUM", "HIGH")
+    
     # Master completion
     final_result: Optional[Dict[str, Any]]
     error_details: Optional[str]
@@ -193,19 +204,23 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
                 completion_message = "Standard onboarding workflow completed"
                 
     elif request_type == "monitoring":
-        if monitoring_status == "task_complete":
+        # Check monitoring task status from the state - this is set by the monitoring subgraph
+        if monitoring_status == "task_complete" or state.get("final_decision"):
             # Check if monitoring triggered investigation
-            current_request_type = state.get("request_type", request_type)
-            if current_request_type == "investigation":
+            final_decision = state.get("final_decision")
+            if final_decision == "investigation_required":
                 logger.info("🔄 Monitoring complete - investigation phase required")
                 if investigation_status == "task_complete":
                     workflow_complete = True
                     completion_message = "Monitoring + Investigation workflow completed"
                 else:
+                    # Update request type to investigation to route to investigation supervisor
+                    if state.get("request_type") != "investigation":
+                        logger.info("⚡ Updating request type from monitoring to investigation")
                     logger.info("⏳ Waiting for investigation supervisor to complete")
             else:
                 workflow_complete = True
-                completion_message = "Monitoring workflow completed"
+                completion_message = f"Monitoring workflow completed - Decision: {final_decision or 'pass'}"
                 
     elif request_type == "investigation":
         if investigation_status == "task_complete":
@@ -215,10 +230,34 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     # Return completed workflow if all required phases are done
     if workflow_complete:
         logger.info(f"✅ WORKFLOW COMPLETE: {completion_message}")
-        return {
-            "workflow_status": "completed",
-            "messages": [HumanMessage(content=completion_message)]
-        }
+        # For completed workflows, we need to trigger the END node via handoff tool
+        llm = get_supervisor_llm(tools=[handoff_to_subgraph])
+        
+        system_msg = f"""You are completing a KYC workflow. The workflow is complete with the following result:
+        
+        {completion_message}
+        
+        Use the handoff_to_subgraph tool to end the workflow by routing to "END"."""
+        
+        human_msg = f"""Complete this workflow: {completion_message}"""
+        
+        try:
+            response = await llm.ainvoke([
+                SystemMessage(content=system_msg),
+                HumanMessage(content=human_msg)
+            ])
+            
+            return {
+                "workflow_status": "completed",
+                "messages": [response]
+            }
+        except Exception as e:
+            logger.error(f"Failed to complete workflow: {e}")
+            # Fallback - still mark as completed
+            return {
+                "workflow_status": "completed",
+                "messages": [HumanMessage(content=f"WORKFLOW COMPLETE: {completion_message}")]
+            }
     
     
     # Create LLM for supervisor routing decisions
@@ -355,55 +394,7 @@ Which specialized supervisor should handle this request? Use the handoff_to_subg
             "messages": [HumanMessage(content=f"Fallback routing to {fallback_subgraph} due to routing error")]
         }
 
-# Monitoring supervisor node that uses the official swarm
-async def monitoring_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
-    """Monitoring supervisor that uses the official KYC monitoring swarm"""
-    logger.info("🔍 Monitoring supervisor processing transaction...")
-    
-    try:
-        from .kyc_monitoring_official_swarm import create_kyc_monitoring_official_swarm
-        
-        # Get transaction ID from the request (you may need to adapt this based on your data flow)
-        customer_id = state.get("customer_id")
-        transaction_id = state.get("user_query", "unknown_transaction")  # Adapt as needed
-        
-        # Create and use the monitoring swarm
-        swarm = create_kyc_monitoring_official_swarm()
-        result = await swarm.monitor_transaction(transaction_id)
-        
-        # Format result for master supervisor
-        monitoring_result = {
-            "supervisor": "monitoring_supervisor",
-            "status": "completed",
-            "summary": f"Transaction monitoring completed - Decision: {result.get('decision', 'unknown')}",
-            "decision": result.get("decision"),
-            "risk_score": result.get("overall_risk_score", 0.0),
-            "reasoning": result.get("reasoning", []),
-            "swarm_result": result,
-            "confidence_score": 0.95
-        }
-        
-        return {
-            "final_result": monitoring_result,
-            "workflow_status": "completed",
-            "messages": [HumanMessage(content=f"MONITORING_SUPERVISOR TASK COMPLETE: {monitoring_result['summary']}")]
-        }
-        
-    except Exception as e:
-        logger.error(f"❌ Monitoring supervisor failed: {e}")
-        
-        fallback_result = {
-            "supervisor": "monitoring_supervisor",
-            "status": "error", 
-            "summary": f"Monitoring failed: {str(e)}",
-            "error": str(e)
-        }
-        
-        return {
-            "final_result": fallback_result,
-            "workflow_status": "completed",
-            "messages": [HumanMessage(content=f"MONITORING_SUPERVISOR TASK COMPLETE: Monitoring failed due to error")]
-        }
+# Note: Monitoring supervisor now uses compiled subgraph - no separate node function needed
 
 # Investigation supervisor using the real implementation
 
@@ -548,15 +539,17 @@ def create_kyc_master_workflow():
     from .kyc_onboarding_supervisor import SimpleOnboardingSupervisor
     from .kyc_communication_supervisor import CommunicationSupervisor
     from .kyc_investigation_supervisor import create_simple_investigation_graph
+    from .kyc_monitoring_supervisor import create_simple_monitoring_graph
     
     onboarding_subgraph = SimpleOnboardingSupervisor.create_compiled_subgraph()
     communication_subgraph = CommunicationSupervisor.create_compiled_subgraph()
-    investigation_subgraph = create_simple_investigation_graph()  # Compile investigation as subgraph
+    investigation_subgraph = create_simple_investigation_graph()
+    monitoring_subgraph = create_simple_monitoring_graph()  # Now using compiled subgraph!
     
     workflow.add_node("onboarding_supervisor", onboarding_subgraph)
     workflow.add_node("communication_supervisor", communication_subgraph)
-    workflow.add_node("monitoring_supervisor", monitoring_supervisor_node)
-    workflow.add_node("investigation_supervisor", investigation_subgraph)  # Now using compiled subgraph!
+    workflow.add_node("monitoring_supervisor", monitoring_subgraph)  # Using compiled subgraph
+    workflow.add_node("investigation_supervisor", investigation_subgraph)
     
     # Set entry point
     workflow.set_entry_point("master_supervisor")
@@ -628,6 +621,16 @@ def create_kyc_request(
         search_references=None,
         query_type=None,
         confidence_score=None,
+        # Monitoring supervisor fields
+        transaction_id=user_query,  # Use user_query as transaction_id for monitoring requests
+        transaction_data=None,
+        transaction_risk_analysis=None,
+        customer_history_analysis=None,
+        policy_compliance_check=None,
+        risk_scoring_results=None,
+        final_decision=None,
+        decision_reasoning=None,
+        risk_score=None,
         # Master completion
         final_result=None,
         error_details=None

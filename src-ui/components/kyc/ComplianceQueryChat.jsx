@@ -276,68 +276,68 @@ Please try again with a different question or check if the compliance service is
     console.log('  🔄 Next Actions: ✅ (workflow status, manual interventions)');
     console.log('='.repeat(80));
     
-    // Extract KYC workflow results from the response - handle nested structure
+    // Extract KYC workflow results from the response - CORRECTED STRUCTURE
     const kycResult = saleData.kyc_workflow_result || {};
     
-    // The actual decision and status are in final_result and swarm_result
-    const finalResult = kycResult.final_result || {};
-    const swarmResult = finalResult.swarm_result || {};
-    const analyses = swarmResult.analyses || {};
-    const finalDecisionAnalysis = analyses.final_decision || {};
-    const riskScoringAnalysis = analyses.overall_risk_scoring || {};
+    console.log('🔧 === CORRECTED DATA EXTRACTION ===');
+    console.log('  📊 Available KYC Result Keys:', Object.keys(kycResult));
+    console.log('  🎯 Direct final_decision:', kycResult.final_decision);
+    console.log('  📊 Direct risk_level:', kycResult.risk_level);
+    console.log('  📋 Direct decision_reasoning:', kycResult.decision_reasoning?.length || 0, 'items');
     
-    // Extract the actual KYC decision and details
-    const kycDecision = finalResult.decision || 
-                       finalDecisionAnalysis.final_decision || 
-                       swarmResult.decision || 
-                       'PENDING';
+    // Extract the actual KYC decision and details - QUALITATIVE ONLY
+    const kycDecision = kycResult.final_decision || 'PENDING';
+    const kycStatus = kycResult.workflow_status || kycResult.monitoring_supervisor_task_status || 'COMPLETED';
+    const riskLevel = kycResult.risk_level;  // Direct qualitative assessment from policies
     
-    const kycStatus = kycResult.workflow_status || 'COMPLETED';
-    
-    const riskScore = finalResult.risk_score || 
-                     riskScoringAnalysis.overall_risk_score || 
-                     swarmResult.overall_risk_score || 
-                     'N/A';
-    
-    const riskLevel = riskScore !== 'N/A' ? 
-                     (riskScore < 30 ? 'Low' : riskScore < 70 ? 'Medium' : 'High') : 'Medium';
-    
-    const decisionReasoning = finalResult.reasoning || 
-                             finalDecisionAnalysis.decision_reasoning || 
-                             swarmResult.reasoning || 
-                             [];
-    
+    const decisionReasoning = kycResult.decision_reasoning || [];
     const confidenceScore = kycResult.confidence_score || 'N/A';
     
-    // Extract detailed analysis information
-    const transactionRiskAnalysis = analyses.transaction_risk || {};
-    const customerHistoryAnalysis = analyses.customer_history || {};
-    const policyComplianceAnalysis = analyses.policy_compliance || {};
-    const riskScoringResults = analyses.overall_risk_scoring || {};
+    console.log('  ✅ Extracted kycDecision:', kycDecision);
+    console.log('  ✅ Extracted riskLevel:', riskLevel);
+    console.log('  ✅ Extracted decisionReasoning:', decisionReasoning.length, 'items');
     
-    // Extract specific checks and policies
+    // Extract detailed analysis information - CORRECT PATH FROM BACKEND RESPONSE
+    const analysisDetails = kycResult.analysis_details || {};
+    const transactionRiskAnalysis = analysisDetails.transaction_risk || {};
+    const customerHistoryAnalysis = analysisDetails.customer_history || {};
+    const policyComplianceAnalysis = analysisDetails.policy_compliance || {};
+    const riskScoringResults = analysisDetails.risk_scoring || {};
+    
+    // Extract specific checks and policies - CORRECTED PATHS
     const checkedPolicies = policyComplianceAnalysis.checked_policies || [];
-    const violations = policyComplianceAnalysis.violations || [];
+    const violations = policyComplianceAnalysis.compliance_violations || [];
+    // Use backend's qualitative risk determinations from policy-based decisions
+    const transactionRiskLevel = transactionRiskAnalysis.risk_level || 
+                                (kycDecision === 'investigation_required' ? 'HIGH' : 
+                                 kycDecision === 'pass' ? 'LOW' : 'MEDIUM');
+    
     const riskFactors = [
-      ...(transactionRiskAnalysis.risk_factors || []),
-      ...(customerHistoryAnalysis.risk_factors || [])
+      ...(transactionRiskAnalysis.risk_indicators || []),
+      ...(customerHistoryAnalysis.velocity_indicators || [])
     ];
+    
+    console.log('  📊 Transaction Risk Analysis Available:', Object.keys(transactionRiskAnalysis).length > 0);
+    console.log('  📈 Customer History Analysis Available:', Object.keys(customerHistoryAnalysis).length > 0);
+    console.log('  📋 Policy Compliance Analysis Available:', Object.keys(policyComplianceAnalysis).length > 0);
+    console.log('  ⚖️ Risk Scoring Results Available:', Object.keys(riskScoringResults).length > 0);
+    console.log('  🔍 Risk Factors Found:', riskFactors.length);
+    console.log('  ⚠️ Violations Found:', violations.length);
     
     console.log('\n🎯 === EXTRACTED KYC ANALYSIS RESULTS ===');
     console.log('  ⚖️ Final KYC Decision:', kycDecision);
     console.log('  📊 KYC Workflow Status:', kycStatus);
     console.log('  🔴 Risk Level Assessment:', riskLevel);
-    console.log('  📊 Risk Score:', riskScore);
     console.log('  🎯 Confidence Score:', confidenceScore);
     console.log('  🔍 Risk Factors Found:', riskFactors.length);
     console.log('  📋 Policies Checked:', checkedPolicies.length);
     console.log('  ⚠️ Policy Violations:', violations.length);
     
     console.log('\n📊 === ANALYSIS COMPONENT BREAKDOWN ===');
-    console.log('  💳 Transaction Risk:', transactionRiskAnalysis.risk_level || 'N/A', '(' + (transactionRiskAnalysis.risk_score || 0) + '/100)');
-    console.log('  📈 Customer History:', customerHistoryAnalysis.risk_level || 'N/A');
-    console.log('  📋 Policy Compliance:', policyComplianceAnalysis.compliance_status || 'N/A');
-    console.log('  ⚖️ Risk Scoring:', riskScoringResults.final_risk_level || 'N/A');
+    console.log('  💳 Transaction Risk Level:', transactionRiskLevel);
+    console.log('  📈 Customer History Indicators:', customerHistoryAnalysis.velocity_indicators?.length || 'N/A');
+    console.log('  📋 Policy Compliance Violations:', policyComplianceAnalysis.compliance_violations?.length || 'N/A');
+    console.log('  ⚖️ Final Risk Level:', riskScoringResults.risk_level || riskLevel);
     
     if (decisionReasoning.length > 0) {
       console.log('\n🧠 === DECISION REASONING ===');
@@ -372,7 +372,6 @@ Please try again with a different question or check if the compliance service is
     console.log('  🔨 Using sale.total_amount:', saleData.sale?.total_amount);
     console.log('  🔨 Using sale.customer_id:', saleData.sale?.customer_id);
     console.log('  🔨 Using kyc decision:', kycDecision);
-    console.log('  🔨 Using risk score:', riskScore);
     console.log('  🔨 Using risk level:', riskLevel);
     console.log('  🔨 Using violations count:', violations.length);
     console.log('  🔨 Using risk factors:', riskFactors.length);
@@ -397,7 +396,7 @@ Please try again with a different question or check if the compliance service is
 • **Final Decision:** ${kycDecision === 'pass' || kycDecision === 'PASS' ? '✅ PASS' : kycDecision === 'investigation_required' ? '⚠️ INVESTIGATION REQUIRED' : kycDecision === 'FAIL' ? '❌ FAIL' : '🔄 PENDING'}
 • **Status:** ${kycStatus.toUpperCase()}
 • **Risk Analysis:** ${riskLevel} Risk Profile ${kycDecision === 'pass' || kycDecision === 'PASS' ? 'Approved' : 'Under Review'}
-• **Risk Score:** ${riskScore !== 'N/A' ? riskScore.toFixed(1) + '/100' : 'N/A'}
+• **Risk Level:** ${riskLevel || 'N/A'}
 • **Confidence Score:** ${confidenceScore !== 'N/A' ? (confidenceScore * 100).toFixed(1) + '%' : 'N/A'}
 • **Compliance Check:** ${kycDecision === 'pass' || kycDecision === 'PASS' ? '✅ All requirements met' : '🔄 In progress'}
 • **AML Screening:** ${kycDecision === 'pass' || kycDecision === 'PASS' ? '✅ Clear - no adverse findings' : '🔄 Processing'}
@@ -408,9 +407,9 @@ ${decisionReasoning.length > 0 ? `• **Decision Reasoning:** ${decisionReasonin
 🔍 **Detailed Transaction Analysis:**
 
 **🏦 Transaction Risk Assessment:**
-• **Risk Level:** ${transactionRiskAnalysis.risk_level || 'N/A'} (${transactionRiskAnalysis.risk_score || 0}/100)
+• **Risk Level:** ${transactionRiskLevel}
 • **Risk Factors:** ${riskFactors.length > 0 ? riskFactors.map(factor => factor.replace(/_/g, ' ')).join(', ') : 'None identified'}
-• **Assessment:** ${transactionRiskAnalysis.risk_level === 'low' ? '✅ Standard transaction with no red flags' : transactionRiskAnalysis.risk_level === 'medium' ? '⚠️ Elevated monitoring required' : '❌ High risk - investigation needed'}
+• **Assessment:** ${transactionRiskLevel === 'LOW' || transactionRiskLevel === 'low' ? '✅ Standard transaction with no red flags' : transactionRiskLevel === 'MEDIUM' || transactionRiskLevel === 'medium' ? '⚠️ Elevated monitoring required' : '❌ High risk - investigation needed'}
 
 **📊 Customer History Analysis:**
 • **Historical Average:** ${customerHistoryAnalysis.historical_average ? '$' + customerHistoryAnalysis.historical_average.toLocaleString() : 'N/A'}

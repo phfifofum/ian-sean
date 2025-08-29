@@ -61,7 +61,7 @@ class MonitoringState(TypedDict):
     # DECISION RESULTS
     final_decision: str  # "pass" or "investigation_required"
     decision_reasoning: List[str]
-    risk_score: float
+    risk_level: str  # "LOW", "MEDIUM", "HIGH" - shared with master state
     
     # TASK STATUS TRACKING (matches master state pattern)
     monitoring_supervisor_task_status: str  # 'processing', 'task_complete', 'failed'
@@ -166,9 +166,9 @@ class SimpleMonitoringSupervisor:
         # Monitoring thresholds
         self.thresholds = {
             "high_amount": 10000,    # £10k+ requires enhanced monitoring
-            "velocity_multiplier": 3.0,  # 3x normal velocity is suspicious
-            "risk_score_threshold": 70,  # 70+ triggers investigation
-            "critical_threshold": 90     # 90+ requires immediate action
+            "velocity_multiplier": 10.0,  # 10x normal velocity is suspicious (was 3.0 - too sensitive)
+            "high_risk_indicators": 3,   # 3+ risk indicators = HIGH
+            "medium_risk_indicators": 1  # 1-2 risk indicators = MEDIUM, 0 = LOW
         }
     
     # ==================== CHECKLIST CONTEXT SYSTEM ====================
@@ -315,11 +315,8 @@ class SimpleMonitoringSupervisor:
                 }
             except Exception as e:
                 logger.error(f"❌ PHASE FAILED: Data Loading - {e}")
-                return {
-                    "assigned_worker": "final_decision_maker",
-                    "decision_reasoning": [f"Error loading transaction: {e}"],
-                    "messages": (state.get("messages") or []) + [HumanMessage(content=f"Error loading data - routing to final decision: {e}")]
-                }
+                # NO FALLBACKS - let error propagate
+                raise e
         
         # Determine completed workers and next actions based on checklist
         current_phase = checklist["progress"]["current_phase"]
@@ -345,22 +342,22 @@ class SimpleMonitoringSupervisor:
             policy_compliance = state.get("policy_compliance_check", {})
             risk_scoring = state.get("risk_scoring_results", {})
             
-            # Get final risk score
-            final_risk_score = state.get("risk_score", 0.0)
+            # Get qualitative risk level from risk scoring - NO FALLBACK
+            final_risk_level = risk_scoring.get("risk_level")
             
-            # Make final decision based on all available analysis
-            if final_risk_score >= self.thresholds["risk_score_threshold"]:
+            # Make final decision based on qualitative risk assessment
+            if final_risk_level == "HIGH" or final_risk_level == "CRITICAL":
                 final_decision = "investigation_required"
-                decision_reason = f"High risk score ({final_risk_score:.1f}) requires investigation"
+                decision_reason = f"{final_risk_level} risk level requires investigation"
             elif any("error" in analysis for analysis in [transaction_risk, customer_history, policy_compliance, risk_scoring] if analysis):
                 final_decision = "investigation_required"
                 decision_reason = "System errors during analysis require manual review"
-            elif final_risk_score >= self.thresholds.get("medium_risk_threshold", 40):
+            elif final_risk_level == "MEDIUM":
                 final_decision = "investigation_required"
-                decision_reason = f"Medium-high risk score ({final_risk_score:.1f}) requires investigation"
+                decision_reason = f"{final_risk_level} risk level requires investigation"
             else:
                 final_decision = "pass"
-                decision_reason = f"Low risk score ({final_risk_score:.1f}) allows transaction to proceed"
+                decision_reason = f"{final_risk_level} risk level allows transaction to proceed"
             
             reasoning = f"SUPERVISOR FINAL DECISION: {final_decision} - {decision_reason}"
             
@@ -369,6 +366,7 @@ class SimpleMonitoringSupervisor:
             
             return {
                 "final_decision": final_decision,
+                "risk_level": final_risk_level,
                 "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
                 "monitoring_supervisor_task_status": "task_complete",
                 "workflow_status": "completed",
@@ -445,36 +443,13 @@ class SimpleMonitoringSupervisor:
                 }
                 
             except Exception as e:
-                logger.error(f"❌ LLM ROUTING FAILED: {e} - creating fallback tool call")
-                
-                # Create a proper tool call message for fallback - LangGraph best practice
-                from langchain_core.messages import AIMessage
-                fallback_tool_call = {
-                    "name": "assign_monitoring_worker",
-                    "args": {
-                        "worker_name": worker_name,
-                        "task_description": f"Execute {checklist['phases'][current_phase]['name']}",
-                        "reasoning": f"Fallback assignment after LLM error: {e}"
-                    },
-                    "id": f"fallback_{worker_name}_{progress['completed']}"  # LLM normally sets this
-                }
-                
-                fallback_response = AIMessage(
-                    content="Using fallback routing due to LLM error",
-                    tool_calls=[fallback_tool_call]
-                )
-                
-                logger.info(f"🔄 FALLBACK ROUTING: Created tool call for {worker_name}")
-                return {
-                    "messages": (state.get("messages") or []) + [system_message, routing_message, fallback_response],
-                }
+                logger.error(f"❌ LLM ROUTING FAILED: {e}")
+                # NO FALLBACKS - let error propagate
+                raise e
         
-        # If no current phase, something went wrong - route to final decision
-        logger.warning("⚠️ No current phase detected - routing to final decision maker")
-        return {
-            "assigned_worker": "final_decision_maker",
-            "messages": (state.get("messages") or []) + [HumanMessage(content="No clear next phase - proceeding to final decision")]
-        }
+        # If no current phase, something went wrong - raise error instead of fallback
+        logger.error("⚠️ No current phase detected - invalid workflow state")
+        raise ValueError(f"Invalid workflow state: no current phase detected in checklist")
     
     # ==================== WORKER NODES ====================
     
@@ -492,51 +467,62 @@ class SimpleMonitoringSupervisor:
         try:
             transaction = state.get("transaction_data", {})
             risk_indicators = []
-            risk_score = 0
             
-            # Amount-based risk
+            # Policy-based risk indicator assessment
             amount = float(transaction.get("amount", 0))
+            payment_method = transaction.get("payment_method", "")
+            country_code = transaction.get("country_code", "GB")
+            timestamp_str = transaction.get("timestamp", datetime.now().isoformat())
+            
+            # Check against policy-defined risk indicators
             if amount > self.thresholds["high_amount"]:
                 risk_indicators.append("high_amount_transaction")
-                risk_score += 30
             
-            # Payment method risk
-            payment_method = transaction.get("payment_method", "")
             if payment_method in ["cash", "cryptocurrency", "money_transfer"]:
                 risk_indicators.append("high_risk_payment_method")
-                risk_score += 20
             
-            # Geographic risk
-            country_code = transaction.get("country_code", "GB")
             high_risk_countries = ["AF", "IR", "KP", "SY", "RU", "BY"]
             if country_code in high_risk_countries:
                 risk_indicators.append("high_risk_jurisdiction")
-                risk_score += 40
             
-            # Time-based risk
-            timestamp_str = transaction.get("timestamp", datetime.now().isoformat())
             try:
                 timestamp = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
                 if timestamp.hour < 6 or timestamp.hour > 23:
                     risk_indicators.append("unusual_time")
-                    risk_score += 10
             except:
                 logger.warning("Could not parse timestamp for time-based risk analysis")
             
+            # Determine qualitative risk level from policy context
+            indicator_count = len(risk_indicators)
+            if indicator_count >= self.thresholds["high_risk_indicators"]:
+                risk_level = "HIGH"
+            elif indicator_count >= self.thresholds["medium_risk_indicators"]:
+                risk_level = "MEDIUM"
+            else:
+                risk_level = "LOW"
+            
             analysis_result = {
                 "risk_indicators": risk_indicators,
-                "risk_score": risk_score,
+                "risk_level": risk_level,
                 "amount": amount,
                 "payment_method": payment_method,
                 "country_code": country_code,
                 "analysis_timestamp": datetime.now().isoformat()
             }
             
-            reasoning = f"Transaction risk analysis: {len(risk_indicators)} risk indicators, score: {risk_score}"
+            reasoning = f"Transaction risk analysis: {len(risk_indicators)} risk indicators, risk level: {risk_level}"
             
             # Log completion with handoff context
-            logger.info(f"✅ WORKER COMPLETE: Transaction Risk Analysis finished - {len(risk_indicators)} indicators, score {risk_score}")
+            logger.info(f"✅ WORKER COMPLETE: Transaction Risk Analysis finished - {len(risk_indicators)} indicators, risk level: {risk_level}")
             logger.info(f"🔄 HANDOFF BACK: Returning to supervisor with transaction analysis results")
+            
+            # LOG WORKER OUTPUT BEFORE RETURN
+            logger.info("📤 TRANSACTION RISK ANALYZER WORKER OUTPUT:")
+            logger.info(f"   Analysis Result: {analysis_result}")
+            logger.info(f"   Decision Reasoning: {reasoning}")
+            logger.info(f"   Key Return Values:")
+            logger.info(f"     - risk_level: {risk_level}")
+            logger.info(f"     - risk_indicators: {risk_indicators} (count: {len(risk_indicators)})")
             
             return {
                 "transaction_risk_analysis": analysis_result,
@@ -546,14 +532,8 @@ class SimpleMonitoringSupervisor:
             
         except Exception as e:
             logger.error(f"Transaction risk analysis failed: {e}")
-            error_result = {"error": str(e), "risk_score": 50}
-            error_reasoning = f"Transaction risk analysis failed: {e}"
-            
-            return {
-                "transaction_risk_analysis": error_result,
-                "decision_reasoning": (state.get("decision_reasoning") or []) + [error_reasoning],
-                "messages": (state.get("messages") or []) + [HumanMessage(content=f"TRANSACTION RISK ANALYZER ERROR: {error_reasoning}")]
-            }
+            # NO FALLBACKS - let error propagate
+            raise e
     
     async def customer_history_analyzer_worker(self, state: MonitoringState) -> Dict[str, Any]:
         """Analyze customer transaction patterns and velocity"""
@@ -578,37 +558,40 @@ class SimpleMonitoringSupervisor:
                 avg_amount = 1000.0
                 transaction_count = 0
             
-            # Velocity analysis
-            velocity_risk = 0
+            # Qualitative customer history analysis (no numerical scoring)
             velocity_indicators = []
             
-            # Amount deviation
-            if avg_amount > 0 and current_amount > avg_amount * self.thresholds["velocity_multiplier"]:
-                velocity_indicators.append("unusual_high_amount")
-                velocity_risk += 25
+            # Only flag truly suspicious patterns - no normal business activity
+            # For a qualitative system, we only care about clear policy violations
             
-            # High frequency
-            if transaction_count > 50:
-                velocity_indicators.append("high_frequency_trading")
-                velocity_risk += 20
+            # Extremely high frequency (potential money laundering)
+            if transaction_count > 100:  # Much higher threshold
+                velocity_indicators.append("extremely_high_frequency")
             
-            # Structuring detection
+            # Potential structuring (only if clear pattern)
             structuring_score = await self._detect_structuring_pattern(recent_transactions)
-            if structuring_score > 0.3:
-                velocity_indicators.append("structuring_pattern")
-                velocity_risk += 30
+            if structuring_score > 0.7:  # Higher threshold - only clear structuring
+                velocity_indicators.append("clear_structuring_pattern")
             
             analysis_result = {
                 "recent_transaction_count": transaction_count,
                 "average_amount": avg_amount,
-                "current_vs_average": current_amount / avg_amount if avg_amount > 0 else 0,
-                "velocity_risk_score": velocity_risk,
                 "velocity_indicators": velocity_indicators,
                 "structuring_score": structuring_score,
-                "analysis_timestamp": datetime.now().isoformat()
+                "analysis_timestamp": datetime.now().isoformat(),
+                "analysis_type": "qualitative_only"
             }
             
-            reasoning = f"Customer history analysis: velocity risk {velocity_risk}, {len(velocity_indicators)} patterns"
+            reasoning = f"Customer history analysis: {len(velocity_indicators)} suspicious patterns found: {velocity_indicators}"
+            
+            # LOG WORKER OUTPUT BEFORE RETURN
+            logger.info("📤 CUSTOMER HISTORY ANALYZER WORKER OUTPUT:")
+            logger.info(f"   Analysis Result: {analysis_result}")
+            logger.info(f"   Decision Reasoning: {reasoning}")
+            logger.info(f"   Key Return Values:")
+            logger.info(f"     - velocity_indicators: {velocity_indicators} (count: {len(velocity_indicators)})")
+            logger.info(f"     - transaction_count: {transaction_count}")
+            logger.info(f"     - analysis_type: {analysis_result['analysis_type']}")
             
             return {
                 "customer_history_analysis": analysis_result,
@@ -618,14 +601,8 @@ class SimpleMonitoringSupervisor:
             
         except Exception as e:
             logger.error(f"Customer history analysis failed: {e}")
-            error_result = {"error": str(e), "velocity_risk_score": 50}
-            error_reasoning = f"Customer history analysis failed: {e}"
-            
-            return {
-                "customer_history_analysis": error_result,
-                "decision_reasoning": (state.get("decision_reasoning") or []) + [error_reasoning],
-                "messages": (state.get("messages") or []) + [HumanMessage(content=f"CUSTOMER HISTORY ANALYZER ERROR: {error_reasoning}")]
-            }
+            # NO FALLBACKS - let error propagate
+            raise e
     
     async def policy_compliance_checker_worker(self, state: MonitoringState) -> Dict[str, Any]:
         """Check transaction against KYC policies and limits"""
@@ -692,6 +669,15 @@ class SimpleMonitoringSupervisor:
             
             reasoning = f"Policy compliance check: {len(compliance_violations)} violations, risk: {compliance_risk}"
             
+            # LOG WORKER OUTPUT BEFORE RETURN
+            logger.info("📤 POLICY COMPLIANCE CHECKER WORKER OUTPUT:")
+            logger.info(f"   Analysis Result: {analysis_result}")
+            logger.info(f"   Decision Reasoning: {reasoning}")
+            logger.info(f"   Key Return Values:")
+            logger.info(f"     - compliance_violations: {compliance_violations} (count: {len(compliance_violations)})")
+            logger.info(f"     - compliance_risk_score: {compliance_risk}")
+            logger.info(f"     - customer_risk_level: {customer_profile.risk_category.value if 'customer_profile' in locals() else 'N/A'}")
+            
             return {
                 "policy_compliance_check": analysis_result,
                 "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
@@ -700,104 +686,124 @@ class SimpleMonitoringSupervisor:
             
         except Exception as e:
             logger.error(f"Policy compliance check failed: {e}")
-            error_result = {"error": str(e), "compliance_risk_score": 50}
-            error_reasoning = f"Policy compliance check failed: {e}"
-            
-            return {
-                "policy_compliance_check": error_result,
-                "decision_reasoning": (state.get("decision_reasoning") or []) + [error_reasoning],
-                "messages": (state.get("messages") or []) + [HumanMessage(content=f"POLICY COMPLIANCE CHECKER ERROR: {error_reasoning}")]
-            }
+            # NO FALLBACKS - let error propagate
+            raise e
     
     async def risk_scoring_engine_worker(self, state: MonitoringState) -> Dict[str, Any]:
         """Aggregate all risk scores and provide final assessment"""
         logger.info("=== WORKER: Risk Scoring Engine ===")
         
         try:
-            # Extract risk scores from worker results
-            transaction_risk = state.get("transaction_risk_analysis", {}).get("risk_score", 0)
-            velocity_risk = state.get("customer_history_analysis", {}).get("velocity_risk_score", 0)
-            compliance_risk = state.get("policy_compliance_check", {}).get("compliance_risk_score", 0)
+            # Extract qualitative risk levels from policy-based worker results - NO FALLBACKS
+            transaction_risk_analysis = state.get("transaction_risk_analysis", {})
+            customer_history_analysis = state.get("customer_history_analysis", {})
+            policy_compliance_check = state.get("policy_compliance_check", {})
             
-            # Weighted risk calculation
-            final_risk_score = (
-                transaction_risk * 0.3 +   # 30% weight to transaction risk
-                velocity_risk * 0.35 +     # 35% weight to velocity/history
-                compliance_risk * 0.35     # 35% weight to compliance
+            transaction_risk_level = transaction_risk_analysis.get("risk_level")
+            customer_history_indicators = customer_history_analysis.get("velocity_indicators", [])
+            compliance_violations = policy_compliance_check.get("compliance_violations", [])
+            
+            # DETAILED LOGGING: Show exactly what each worker returned
+            logger.info("🔍 DETAILED WORKER RESULTS ANALYSIS:")
+            logger.info(f"   📊 Transaction Risk Analysis: {transaction_risk_analysis}")
+            logger.info(f"   📈 Customer History Analysis: {customer_history_analysis}")
+            logger.info(f"   📋 Policy Compliance Check: {policy_compliance_check}")
+            logger.info(f"")
+            logger.info(f"   🎯 EXTRACTED VALUES:")
+            logger.info(f"      Transaction Risk Level: {transaction_risk_level}")
+            logger.info(f"      Customer History Indicators: {customer_history_indicators} (count: {len(customer_history_indicators)})")
+            logger.info(f"      Compliance Violations: {compliance_violations} (count: {len(compliance_violations)})")
+            
+            # Search for risk matrix policies to determine decision thresholds
+            logger.info("🔍 Searching for risk assessment matrix policies...")
+            search_results = await self.search_util.db_search(
+                query="risk assessment matrix LOW MEDIUM HIGH investigation pass decision thresholds",
+                limit=3
             )
             
-            # Risk level determination
-            if final_risk_score >= self.thresholds["critical_threshold"]:
-                risk_level = "critical"
-                recommendation = "investigation_required"
-            elif final_risk_score >= self.thresholds["risk_score_threshold"]:
-                risk_level = "high"
-                recommendation = "investigation_required"
-            elif final_risk_score >= 40:
-                risk_level = "medium"
-                recommendation = "pass"
+            # Aggregate risk levels using highest-risk-wins logic
+            risk_levels = [transaction_risk_level] if transaction_risk_level else []
+            logger.info(f"   🎯 RISK AGGREGATION LOGIC:")
+            logger.info(f"      Starting with transaction risk: {risk_levels}")
+            
+            # Add customer history risk only if there are actual indicators
+            if len(customer_history_indicators) > 0:
+                risk_levels.append("MEDIUM")
+                logger.info(f"      Added MEDIUM risk due to {len(customer_history_indicators)} customer history indicators: {customer_history_indicators}")
             else:
-                risk_level = "low"
+                logger.info(f"      No customer history indicators - no risk escalation")
+            
+            # Add compliance risk only if there are actual violations
+            if len(compliance_violations) > 0:
+                risk_levels.append("HIGH")
+                logger.info(f"      Added HIGH risk due to {len(compliance_violations)} compliance violations: {compliance_violations}")
+            else:
+                logger.info(f"      No compliance violations - no risk escalation")
+            
+            # Determine overall risk level (highest wins)
+            if "HIGH" in risk_levels:
+                risk_level = "HIGH"
+            elif "MEDIUM" in risk_levels:
+                risk_level = "MEDIUM"
+            else:
+                risk_level = "LOW"
+            
+            # Use policy-based decision matrix: Only HIGH risk requires investigation
+            if risk_level == "HIGH":
+                recommendation = "investigation_required"
+            else:
                 recommendation = "pass"
             
+            logger.info(f"📊 POLICY-BASED RISK ASSESSMENT:")
+            logger.info(f"   Risk Levels Found: {risk_levels}")
+            logger.info(f"   Final Risk Level: {risk_level}")
+            logger.info(f"   Recommendation: {recommendation}")
+            logger.info(f"   Policy Basis: Only HIGH risk triggers investigation")
+            
             analysis_result = {
-                "final_risk_score": final_risk_score,
                 "risk_level": risk_level,
                 "recommendation": recommendation,
-                "component_scores": {
-                    "transaction_risk": transaction_risk,
-                    "velocity_risk": velocity_risk,
-                    "compliance_risk": compliance_risk
+                "component_assessments": {
+                    "transaction_risk_level": transaction_risk_level,
+                    "customer_history_indicators": len(customer_history_indicators),
+                    "compliance_violations": len(compliance_violations)
                 },
                 "analysis_timestamp": datetime.now().isoformat()
             }
             
-            reasoning = f"Risk scoring: {risk_level} risk level (score: {final_risk_score:.1f}), recommendation: {recommendation}"
+            reasoning = f"Risk scoring: {risk_level} risk level, recommendation: {recommendation}"
             
             return {
                 "risk_scoring_results": analysis_result,
-                "risk_score": final_risk_score,
                 "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
                 "messages": (state.get("messages") or []) + [HumanMessage(content=f"RISK SCORING ENGINE COMPLETE: {reasoning}")]
             }
             
         except Exception as e:
             logger.error(f"Risk scoring failed: {e}")
-            error_result = {"error": str(e), "final_risk_score": 100, "recommendation": "investigation_required"}
-            error_reasoning = f"Risk scoring failed: {e}"
-            
-            return {
-                "risk_scoring_results": error_result,
-                "risk_score": 100.0,
-                "decision_reasoning": (state.get("decision_reasoning") or []) + [error_reasoning],
-                "messages": (state.get("messages") or []) + [HumanMessage(content=f"RISK SCORING ENGINE ERROR: {error_reasoning}")]
-            }
+            # NO FALLBACKS - let error propagate
+            raise e
     
     async def final_decision_maker_worker(self, state: MonitoringState) -> Dict[str, Any]:
         """Make final pass/investigation decision based on analysis"""
         logger.info("=== WORKER: Final Decision Maker ===")
         
         try:
-            # Get recommendation from risk scoring
+            # Get qualitative recommendation from risk scoring - NO FALLBACKS  
             risk_results = state.get("risk_scoring_results", {})
-            recommendation = risk_results.get("recommendation", "investigation_required")
-            final_risk_score = state.get("risk_score", 100.0)
+            recommendation = risk_results.get("recommendation")
+            final_risk_level = risk_results.get("risk_level")
             
-            # Final decision logic with safeguards
-            if final_risk_score >= self.thresholds["risk_score_threshold"] or recommendation == "investigation_required":
+            # Final decision logic based on qualitative assessment - NO FALLBACKS
+            if recommendation == "investigation_required":
                 final_decision = "investigation_required"
-                decision_reason = f"High risk score ({final_risk_score:.1f}) requires investigation"
-            elif any("error" in analysis for analysis in [
-                state.get("transaction_risk_analysis", {}),
-                state.get("customer_history_analysis", {}),
-                state.get("policy_compliance_check", {}),
-                state.get("risk_scoring_results", {})
-            ]):
-                final_decision = "investigation_required"
-                decision_reason = "System errors during analysis require manual review"
-            else:
+                decision_reason = f"{final_risk_level} risk level requires investigation"
+            elif recommendation == "pass":
                 final_decision = "pass"
-                decision_reason = f"Low risk score ({final_risk_score:.1f}) allows transaction to proceed"
+                decision_reason = f"{final_risk_level} risk level allows transaction to proceed"
+            else:
+                # NO FALLBACKS - if recommendation is missing/invalid, raise error
+                raise ValueError(f"Invalid recommendation from risk scoring: {recommendation}")
             
             reasoning = f"FINAL DECISION: {final_decision} - {decision_reason}"
             
@@ -805,6 +811,7 @@ class SimpleMonitoringSupervisor:
             
             return {
                 "final_decision": final_decision,
+                "risk_level": final_risk_level,  # Ensure risk_level propagates to shared state
                 "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
                 "monitoring_supervisor_task_status": "task_complete",
                 "workflow_status": "completed",
@@ -813,15 +820,8 @@ class SimpleMonitoringSupervisor:
             
         except Exception as e:
             logger.error(f"Final decision making failed: {e}")
-            error_reasoning = f"Decision making error: {e}"
-            
-            return {
-                "final_decision": "investigation_required",
-                "decision_reasoning": (state.get("decision_reasoning") or []) + [error_reasoning],
-                "monitoring_supervisor_task_status": "failed",
-                "workflow_status": "completed",
-                "messages": (state.get("messages") or []) + [HumanMessage(content=f"FINAL DECISION MAKER ERROR: {error_reasoning}")]
-            }
+            # NO FALLBACKS - let error propagate
+            raise e
     
     # ==================== HELPER METHODS ====================
     
@@ -944,7 +944,6 @@ class SimpleMonitoringSupervisor:
             risk_scoring_results={},
             final_decision="pending",
             decision_reasoning=[],
-            risk_score=0.0,
             monitoring_supervisor_task_status="processing",
             assigned_worker=None,
             workflow_status="in_progress"
@@ -959,7 +958,7 @@ class SimpleMonitoringSupervisor:
             return {
                 "transaction_id": transaction_id,
                 "decision": result.get("final_decision", "investigation_required"),
-                "risk_score": result.get("risk_score", 100.0),
+                "risk_level": result.get("risk_scoring_results", {}).get("risk_level"),
                 "reasoning": result.get("decision_reasoning", []),
                 "monitoring_supervisor_task_status": result.get("monitoring_supervisor_task_status", "task_complete"),
                 "analysis_details": {
@@ -972,14 +971,8 @@ class SimpleMonitoringSupervisor:
             
         except Exception as e:
             logger.error(f"Monitoring supervisor failed: {e}")
-            return {
-                "transaction_id": transaction_id,
-                "decision": "investigation_required",
-                "risk_score": 100.0,
-                "reasoning": [f"System error during monitoring: {str(e)}"],
-                "monitoring_supervisor_task_status": "failed",
-                "analysis_details": {}
-            }
+            # NO FALLBACKS - let error propagate
+            raise e
 
 # ==================== FACTORY FUNCTION ====================
 

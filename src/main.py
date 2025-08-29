@@ -628,7 +628,7 @@ async def run_kyc_agent(request: KYCRequest):
         # Execute workflow - NEW MASTER SUPERVISOR
         logger.info("🔄 Executing KYC master supervisor workflow...")
         
-        result = await workflow.ainvoke(kyc_request)
+        result = await workflow.ainvoke(kyc_request, config={"recursion_limit": 50})
         
         # Return ALL graph state keys without filtering - let UI parse what it needs
         response_data = {
@@ -723,7 +723,7 @@ async def create_customer(request: CustomerData):
                 )
                 
                 # Execute KYC workflow
-                kyc_result = await workflow.ainvoke(kyc_request)
+                kyc_result = await workflow.ainvoke(kyc_request, config={"recursion_limit": 50})
                 
                 logger.info(f"✅ KYC workflow completed for customer {created_customer.get('customer_number')}")
                 print(f"🔍 DEBUG: kyc_result type: {type(kyc_result)}")
@@ -883,7 +883,7 @@ async def create_sale(request: SaleData):
                 )
                 
                 # Execute KYC workflow
-                kyc_result = await workflow.ainvoke(kyc_request)
+                kyc_result = await workflow.ainvoke(kyc_request, config={"recursion_limit": 50})
                 
                 logger.info(f"✅ KYC monitoring workflow completed for sale {created_sale.get('sale_reference')}")
                 
