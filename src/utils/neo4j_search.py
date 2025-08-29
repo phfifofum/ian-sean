@@ -78,25 +78,46 @@ class Neo4jGraphSearch:
             return []
     
     async def _entity_based_discovery(self, query: str, limit: int) -> List[Dict]:
-        """Discover articles through entity relationships"""
+        """Discover articles through entity relationships using keyword splitting"""
         # Get node labels from domain config or use defaults
         entity_label = self.domain_config.get('entity_label', 'Entity')
         article_label = self.domain_config.get('article_label', 'Article')
         mentions_relationship = self.domain_config.get('mentions_relationship', 'MENTIONS')
         
-        query_cypher = f"""
-        MATCH (e:{entity_label})
-        WHERE toLower(e.name) CONTAINS toLower($search_term)
-        MATCH (a:{article_label})-[:{mentions_relationship}]->(e:{entity_label})
-        RETURN a.id as id, a.title as title, a.url as url, a.source as source,
-               a.published_date as published_date, a.summary as summary,
-               a.sentiment as sentiment, a.quality_score as quality_score,
-               "entity_match" as discovery_method, e.name as anchor_entity
+        # Decompose query into keywords, removing stop words
+        stop_words = {'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'has', 'he', 
+                     'in', 'is', 'it', 'its', 'of', 'on', 'that', 'the', 'to', 'was', 'will', 'with',
+                     'this', 'these', 'they', 'them', 'their', 'there', 'where', 'when', 'what', 'how'}
+        
+        # Split query into words and filter out stop words
+        keywords = [word.strip().lower() for word in query.split() 
+                   if word.strip().lower() not in stop_words and len(word.strip()) > 2]
+        
+        logger.info(f"Query decomposed: '{query}' → keywords: {keywords}")
+        
+        if not keywords:
+            # Fallback to original query if no keywords remain
+            keywords = [query.lower()]
+        
+        # Match against ANY nodes in the graph
+        query_cypher = """
+        MATCH (article:Article)-[r]->(node)
+        WHERE ANY(keyword IN $keywords WHERE toLower(node.name) CONTAINS keyword)
+        RETURN DISTINCT article.id as id, 
+               article.title as title,
+               article.domain as url,
+               article.source as source,
+               article.published_date as published_date,
+               article.summary as summary,
+               article.sentiment as sentiment,
+               article.quality_score as quality_score,
+               "entity_match" as discovery_method,
+               collect(DISTINCT node.name)[0] as anchor_entity
         LIMIT $result_limit
         """
         
         async with self.driver.session() as session:
-            result = await session.run(query_cypher, search_term=query, result_limit=limit)
+            result = await session.run(query_cypher, keywords=keywords, result_limit=limit)
             articles = []
             async for record in result:
                 article = self._format_graph_result(record, "Entity Match")

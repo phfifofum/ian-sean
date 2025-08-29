@@ -102,11 +102,55 @@ class UniversalDataLoader:
             print(f"   ❌ Error checking/creating index '{index_name}': {e}")
             return False
     
+    def check_existing_documents(self, index_name: str, documents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Check which documents already exist in Elasticsearch by title"""
+        print(f"🔍 Checking for existing documents in '{index_name}'...")
+        
+        existing_titles = set()
+        new_documents = []
+        
+        try:
+            # Get all existing titles from Elasticsearch
+            response = requests.get(f"{self.es_base_url}/{index_name}/_search", 
+                                  json={
+                                      "size": 10000,
+                                      "_source": ["title"],
+                                      "query": {"match_all": {}}
+                                  })
+            
+            if response.status_code == 200:
+                hits = response.json().get('hits', {}).get('hits', [])
+                existing_titles = {hit['_source']['title'] for hit in hits if hit.get('_source', {}).get('title')}
+                print(f"   📊 Found {len(existing_titles)} existing documents")
+            else:
+                print(f"   ⚠️ Could not check existing documents: {response.status_code}")
+                
+        except Exception as e:
+            print(f"   ⚠️ Error checking existing documents: {e}")
+            
+        # Filter out documents that already exist
+        for doc in documents:
+            title = doc.get('title', '')
+            if title and title in existing_titles:
+                print(f"   ⏭️ Skipping existing: {title[:50]}...")
+            else:
+                new_documents.append(doc)
+                
+        print(f"   🆕 {len(new_documents)} new documents to load")
+        return new_documents
+
     def load_to_elasticsearch(self, index_name: str, documents: List[Dict[str, Any]]) -> int:
-        """Load documents to Elasticsearch"""
+        """Load documents to Elasticsearch (skipping duplicates)"""
         print(f"📥 Loading {len(documents)} documents to Elasticsearch index '{index_name}'...")
         
         if not self.create_index_if_not_exists(index_name):
+            return 0
+        
+        # Check for existing documents
+        documents = self.check_existing_documents(index_name, documents)
+        
+        if not documents:
+            print("   ℹ️ No new documents to load")
             return 0
             
         loaded_count = 0
@@ -186,8 +230,39 @@ class UniversalDataLoader:
         print(f"📊 Successfully loaded {loaded_count}/{len(documents)} documents to Neo4j")
         return loaded_count
     
+    def check_existing_neo4j_articles(self, documents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Check which documents already exist in Neo4j by title"""
+        print(f"🔍 Checking for existing articles in Neo4j...")
+        
+        driver = GraphDatabase.driver(self.neo4j_uri, auth=(self.neo4j_user, self.neo4j_password))
+        existing_titles = set()
+        new_documents = []
+        
+        try:
+            with driver.session() as session:
+                # Get all existing article titles from Neo4j
+                result = session.run("MATCH (a:Article) RETURN a.title as title")
+                existing_titles = {record["title"] for record in result if record["title"]}
+                print(f"   📊 Found {len(existing_titles)} existing articles in Neo4j")
+                
+        except Exception as e:
+            print(f"   ⚠️ Error checking existing Neo4j articles: {e}")
+        finally:
+            driver.close()
+            
+        # Filter out documents that already exist
+        for doc in documents:
+            title = doc.get('title', '')
+            if title and title in existing_titles:
+                print(f"   ⏭️ Skipping existing Neo4j article: {title[:50]}...")
+            else:
+                new_documents.append(doc)
+                
+        print(f"   🆕 {len(new_documents)} new articles to process for Neo4j")
+        return new_documents
+
     async def load_to_neo4j_with_llm_extraction(self, documents: List[Dict[str, Any]], domain: str = "kyc") -> int:
-        """Load documents to Neo4j with LLM-powered entity extraction and graph creation"""
+        """Load documents to Neo4j with LLM-powered entity extraction and graph creation (skipping duplicates)"""
         print(f"🧠 Loading {len(documents)} documents to Neo4j with LLM-powered Graph RAG ({domain} domain)...")
         
         # Import here to avoid dependency issues if not using LLM mode
@@ -198,6 +273,13 @@ class UniversalDataLoader:
         except ImportError as e:
             print(f"❌ Could not import LLM extraction modules: {e}")
             print("   Install required dependencies: pip install langchain-anthropic")
+            return 0
+        
+        # Check for existing documents in Neo4j
+        documents = self.check_existing_neo4j_articles(documents)
+        
+        if not documents:
+            print("   ℹ️ No new documents to process for Neo4j")
             return 0
         
         extractor = GraphEntityExtractor()
