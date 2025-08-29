@@ -16,7 +16,7 @@ async def search_compliance_policies_expanded(
     jurisdiction: str = "GBR",
     num_queries: int = 5
 ) -> str:  # Return string for proper ToolMessage handling
-    """Search AML/KYC policies using LLM-powered query expansion and map-reduce for comprehensive results"""
+    """Search AML/KYC policies using KYC-specific query expansion and map-reduce for comprehensive results"""
     try:
         from utils.elastic_and_neo_search import ElasticAndNeoSearch
         
@@ -37,10 +37,14 @@ async def search_compliance_policies_expanded(
             }
         )
         
-        # Use LLM-expanded search with KYC domain context
+        # Initialize KYC-specific query expander
+        from .kyc_query_expander import KYCQueryExpander
+        kyc_expander = KYCQueryExpander()
+        
+        # Use LLM-expanded search with INJECTED KYC expander
         search_results = await search_util.llm_expanded_search(
             base_query=query,
-            domain_context="kyc",
+            query_expander=kyc_expander,  # INJECT KYC domain expander
             agent_type="kyc",
             num_queries=num_queries,
             limit_per_query=3,

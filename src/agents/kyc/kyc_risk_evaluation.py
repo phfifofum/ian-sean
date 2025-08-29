@@ -122,10 +122,13 @@ Expected Business Relationship:
             }
         )
         
-        # Step 5: Execute LLM-expanded search
+        # Step 5: Execute LLM-expanded search with KYC expander
+        from .kyc_query_expander import KYCQueryExpander
+        kyc_expander = KYCQueryExpander()
+        
         search_results = await search_util.llm_expanded_search(
             base_query=base_query,
-            domain_context="kyc",
+            query_expander=kyc_expander,  # INJECT KYC domain expander
             agent_type="kyc",
             num_queries=5,
             limit_per_query=3,

@@ -224,7 +224,7 @@ class ElasticAndNeoSearch:
     async def llm_expanded_search(
         self,
         base_query: str,
-        domain_context: str = "general",
+        query_expander,  # BaseQueryExpander - injected from calling domain
         agent_type: str = "comprehensive", 
         num_queries: int = 5,
         limit_per_query: int = 5,
@@ -233,11 +233,14 @@ class ElasticAndNeoSearch:
         **kwargs
     ) -> Dict[str, Any]:
         """
-        LLM-powered query expansion followed by map-reduce search
+        LLM-powered search with query expansion using INJECTED domain expander.
+        
+        This method is now generic and domain-agnostic. Domain-specific expansion
+        logic is injected via the query_expander parameter.
         
         Args:
             base_query: Original search query to expand
-            domain_context: Domain context for query expansion (kyc, news, finance, etc.)
+            query_expander: Domain-specific expander (injected from calling domain)
             agent_type: Type of agent requesting search
             num_queries: Number of related queries to generate
             limit_per_query: Results per individual query
@@ -248,13 +251,19 @@ class ElasticAndNeoSearch:
         Returns:
             Consolidated, deduplicated search results from expanded queries
         """
-        logger.info(f"🤖 LLM-EXPANDED SEARCH: Expanding '{base_query}' for {domain_context} domain")
+        # Import here to avoid circular imports
+        from utils.query_expansion import BaseQueryExpander
+        
+        if not isinstance(query_expander, BaseQueryExpander):
+            raise ValueError("query_expander must implement BaseQueryExpander interface")
+        
+        domain = query_expander.get_domain_name()
+        logger.info(f"🤖 LLM-EXPANDED SEARCH: Expanding '{base_query}' using {domain} domain expander")
         
         try:
-            # Generate related queries using Claude Sonnet 4
-            expanded_queries = await self._generate_related_queries(
+            # Use the INJECTED expander to generate related queries
+            expanded_queries = await query_expander.expand_queries(
                 base_query=base_query,
-                domain_context=domain_context,
                 num_queries=num_queries
             )
             
@@ -269,7 +278,7 @@ class ElasticAndNeoSearch:
             )
             
         except Exception as e:
-            logger.error(f"❌ LLM-expanded search failed: {e}")
+            logger.error(f"❌ LLM-expanded search with {domain} expander failed: {e}")
             # Fallback to single query search
             logger.info("🔄 Falling back to single query search")
             return await self.db_search(
@@ -279,112 +288,6 @@ class ElasticAndNeoSearch:
                 search_mode=search_mode,
                 **kwargs
             )
-    
-    async def _generate_related_queries(
-        self,
-        base_query: str,
-        domain_context: str,
-        num_queries: int
-    ) -> List[str]:
-        """
-        Use Claude Sonnet 4 to generate related/targeted queries
-        
-        Args:
-            base_query: Original query to expand
-            domain_context: Domain context for targeted expansion
-            num_queries: Number of related queries to generate
-            
-        Returns:
-            List of related queries including the original
-        """
-        logger.info(f"🤖 Generating {num_queries} related queries for '{base_query}' in {domain_context} domain")
-        
-        try:
-            from utils.llm_models import get_worker_llm
-            
-            # Create domain-specific expansion prompts
-            domain_prompts = {
-                "kyc": f"""You are a KYC/AML compliance search specialist. Generate {num_queries-1} related search queries for comprehensive policy coverage.
-
-ORIGINAL QUERY: "{base_query}"
-
-INSTRUCTIONS:
-1. Include the original query as-is
-2. Generate {num_queries-1} related queries that would help find relevant KYC/AML policies:
-   - Risk assessment procedures
-   - Enhanced due diligence triggers  
-   - Regulatory compliance requirements
-   - Customer classification rules
-   - Monitoring thresholds
-   - Documentation standards
-
-Return ONLY a JSON list of strings with {num_queries} queries total.
-Example: ["original query", "related query 1", "related query 2", ...]""",
-
-                "news": f"""You are a news search specialist. Generate {num_queries-1} related search queries for comprehensive news coverage.
-
-ORIGINAL QUERY: "{base_query}"
-
-INSTRUCTIONS:
-1. Include the original query as-is
-2. Generate {num_queries-1} related queries covering different news angles:
-   - Market impact and analysis
-   - Industry reactions and implications  
-   - Regulatory and policy aspects
-   - Economic indicators and trends
-   - Geographic variations and global perspective
-
-Return ONLY a JSON list of strings with {num_queries} queries total.""",
-
-                "general": f"""You are a search query expansion specialist. Generate {num_queries-1} related search queries for comprehensive coverage.
-
-ORIGINAL QUERY: "{base_query}"
-
-INSTRUCTIONS:
-1. Include the original query as-is
-2. Generate {num_queries-1} semantically related queries that would find relevant information from different angles
-3. Consider synonyms, related concepts, and broader/narrower terms
-4. Focus on variations that would return complementary results
-
-Return ONLY a JSON list of strings with {num_queries} queries total."""
-            }
-            
-            prompt = domain_prompts.get(domain_context, domain_prompts["general"])
-            
-            # Generate queries using Claude Sonnet 4
-            llm = get_worker_llm(temperature=0.3)  # Slight creativity for query variation
-            
-            from langchain_core.messages import HumanMessage
-            response = await llm.ainvoke([HumanMessage(content=prompt)])
-            
-            # Parse the JSON response - handle different response formats
-            import json
-            import re
-            
-            response_text = response.content.strip()
-            logger.info(f"🤖 Raw LLM response: {response_text[:200]}...")
-            
-            # Try to extract JSON from response
-            json_match = re.search(r'\[.*\]', response_text, re.DOTALL)
-            if json_match:
-                json_text = json_match.group(0)
-                queries = json.loads(json_text)
-            else:
-                # Fallback: try parsing entire response as JSON
-                queries = json.loads(response_text)
-            
-            if isinstance(queries, list) and len(queries) >= 1:
-                logger.info(f"🤖 Generated {len(queries)} related queries:")
-                for i, query in enumerate(queries):
-                    logger.info(f"   📋 Query #{i+1}: {query}")
-                return queries
-            else:
-                raise ValueError("Invalid query format returned by LLM")
-                
-        except Exception as e:
-            logger.error(f"❌ Query generation failed: {e}")
-            logger.info("🔄 Falling back to original query only")
-            return [base_query]  # Fallback to just the original query
     
     async def map_reduce_search(
         self, 
