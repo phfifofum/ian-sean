@@ -150,11 +150,29 @@ Please try again with a different question or check if the compliance service is
   const handleCustomerCreated = (customerData) => {
     console.log('✅ Customer created successfully:', customerData);
     
-    // Create comprehensive success message with processing details
-    const successMessage = {
-      id: Date.now(),
-      type: 'assistant',
-      content: `🎉 **Customer Successfully Created & Processed!**
+    // DEBUG: Log what ComplianceQueryChat is receiving
+    console.log('🔍 === COMPLIANCEQUERYCHAT - RECEIVED CUSTOMER DATA ===');
+    console.log('📋 customerData keys:', Object.keys(customerData));
+    console.log('📋 enriched_success_message exists:', !!customerData.enriched_success_message);
+    console.log('📋 enriched_success_message type:', typeof customerData.enriched_success_message);
+    if (customerData.enriched_success_message) {
+      console.log('📋 enriched_success_message preview:', customerData.enriched_success_message.substring(0, 100) + '...');
+    }
+    console.log('🔍 === END COMPLIANCEQUERYCHAT DATA DEBUG ===');
+    
+    // Use the rich message from CustomerRegistrationModal if available, otherwise create basic message
+    let messageContent;
+    
+    if (customerData.enriched_success_message) {
+      // Use the enhanced message with investigation details from CustomerRegistrationModal
+      console.log('📨 ComplianceQueryChat: Using enriched message from CustomerRegistrationModal');
+      messageContent = `${customerData.enriched_success_message}
+
+*Ready for your next compliance question or customer processing request!*`;
+    } else {
+      // Fallback to basic message if enriched message not available
+      console.log('📨 ComplianceQueryChat: Using fallback basic message');
+      messageContent = `🎉 **Customer Successfully Created & Processed!**
 
 📋 **Customer Profile:**
 • **Name:** ${customerData.name}
@@ -166,33 +184,13 @@ Please try again with a different question or check if the compliance service is
 • **Progress:** ${customerData.progress_percentage || 0}%
 • **Assigned to:** ${customerData.assigned_supervisor || 'KYC Team'}
 
-🎯 **Generated Data Processed:**
-• **Employer:** ${customerData.generated_data?.employer || 'Not specified'}
-• **Income Range:** ${customerData.generated_data?.income_range || 'Not specified'}
-• **PEP Status:** ${customerData.generated_data?.pep_status ? '⚠️ Yes (Enhanced Due Diligence Required)' : '✅ No'}
-• **Trading Experience:** ${customerData.generated_data?.trading_experience || 'Standard'}
-• **Preferred Metals:** ${customerData.generated_data?.preferred_metals ? customerData.generated_data.preferred_metals.join(', ') : 'None specified'}
-• **Monthly Volume:** ${customerData.generated_data?.monthly_volume ? `£${customerData.generated_data.monthly_volume.toLocaleString()}` : 'Not specified'}
-
-📧 **Customer Communications:**
-${customerData.correspondence_log && customerData.correspondence_log.length > 0 
-  ? customerData.correspondence_log.map(email => 
-      `• **Email Sent:** "${email.subject}"
-  **To:** ${email.to}
-  **Content:** ${email.content || 'Document request for KYC verification'}
-  **Status:** ✅ ${email.status || 'Sent'} at ${new Date(email.timestamp).toLocaleString()}
-  **Awaiting:** Customer document upload response`
-    ).join('\n\n')
-  : '• No correspondence yet'}
-
-📋 **Next Steps:**
-${customerData.next_steps && customerData.next_steps.length > 0 
-  ? customerData.next_steps.map(step => `• ${step}`).join('\n')
-  : '• Customer profile created in database\n• KYC verification workflow initiated\n• Awaiting customer document submission'}
-
-**System Integration Complete:** The customer has been added to our database with full KYC data, workflow automation is active, and compliance processes have been initiated. An email has been sent to the customer requesting required documents.
-
-*Ready for your next compliance question or customer processing request!*`,
+*Ready for your next compliance question or customer processing request!*`;
+    }
+    
+    const successMessage = {
+      id: Date.now(),
+      type: 'assistant',
+      content: messageContent,
       timestamp: new Date()
     };
 

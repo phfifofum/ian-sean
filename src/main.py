@@ -1359,6 +1359,36 @@ async def dev_generate_customer_data(request: GenerateCustomerDataRequest):
         
         existing_emails_text = f"\n\nIMPORTANT: Avoid these existing email addresses: {', '.join(request.existing_emails)}" if request.existing_emails else ""
         
+        # Create risk-specific profile characteristics
+        risk_characteristics = {
+            "low": {
+                "income_range": "£25,000 - £65,000",
+                "monthly_volume": "1,000 - 5,000",
+                "occupation_examples": "Teacher, Nurse, Retail Manager, IT Support, Administrative Assistant",
+                "pep_status": "false",
+                "trading_experience": "novice or intermediate",
+                "risk_indicators": "Standard employment, modest income, UK/EU resident, no PEP connections"
+            },
+            "medium": {
+                "income_range": "£65,000 - £150,000",
+                "monthly_volume": "5,000 - 25,000",
+                "occupation_examples": "Senior Manager, Doctor, Lawyer, Financial Advisor, Business Owner",
+                "pep_status": "false (occasionally true for local government)",
+                "trading_experience": "intermediate or experienced",
+                "risk_indicators": "Professional career, good income, established business relationships"
+            },
+            "high": {
+                "income_range": "£150,000+",
+                "monthly_volume": "25,000 - 500,000+",
+                "occupation_examples": "Government Official, Senior Executive, Diplomat, International Businessman",
+                "pep_status": "true (high probability)",
+                "trading_experience": "experienced or professional",
+                "risk_indicators": "Senior positions, international exposure, potential sanctions jurisdictions, PEP status"
+            }
+        }
+        
+        current_risk = risk_characteristics.get(request.risk_profile, risk_characteristics["medium"])
+        
         # Create comprehensive customer generation prompt
         prompt = f"""Generate a complete, realistic customer profile for KYC/AML testing with ALL required fields populated.
 
@@ -1366,6 +1396,14 @@ Customer Requirements:
 - Type: {request.customer_type}
 - Risk Profile: {request.risk_profile}
 - Country: {request.country}
+
+RISK PROFILE SPECIFICATIONS FOR {request.risk_profile.upper()} RISK:
+- Expected Income: {current_risk['income_range']}
+- Expected Monthly Volume: £{current_risk['monthly_volume']}
+- Occupation Types: {current_risk['occupation_examples']}
+- PEP Status Likelihood: {current_risk['pep_status']}
+- Trading Experience: {current_risk['trading_experience']}
+- Risk Indicators: {current_risk['risk_indicators']}
 
 CRITICAL: You must populate ALL fields in the CustomerData schema. Generate:
 
@@ -1380,26 +1418,33 @@ CONTACT INFORMATION:
 - Complete address (address_line1, address_line2, city, postal_code, country code)
 
 EMPLOYMENT & FINANCIAL:
-- Detailed occupation and employer_name
+- Detailed occupation and employer_name (match risk profile)
 - Employment status (employed/self_employed/retired)
-- Annual income range (e.g., "50000-100000", "100000-250000")
+- Annual income range (match risk specifications above)
 - Net worth range and source descriptions
 - Source of wealth and source of funds (detailed explanations)
 
 TRADING PROFILE:
-- Trading experience level (novice/intermediate/experienced)
+- Trading experience level (match risk specifications)
 - Investment objectives (detailed paragraph)
-- Preferred metals array (select from Gold, Silver, Platinum, Palladium)
+- Preferred metals array (select from gold, silver, platinum, palladium)
 - Storage preferences and risk tolerance
-- Expected trading frequency and monthly volume (realistic £ amount)
+- Expected trading frequency and monthly volume (match risk specifications)
 
-PEP STATUS:
-- Set is_pep appropriately based on risk profile
-- If PEP, include category, position, and country
+PEP STATUS (CRITICAL FOR RISK ROUTING):
+- For LOW risk: is_pep should be false
+- For MEDIUM risk: is_pep occasionally true for local government positions
+- For HIGH risk: is_pep should be true with senior government/international positions
+- If PEP, include appropriate category, position, and country
 
-Make the profile internally consistent and realistic for the {request.risk_profile} risk profile. Higher risk = senior positions, higher income, PEP status. Lower risk = standard employment and income levels.{existing_emails_text}
+IMPORTANT: Ensure the profile will trigger the correct KYC workflow routing:
+- LOW risk → Standard onboarding only
+- MEDIUM risk → Enhanced due diligence
+- HIGH risk → Full investigation workflow (especially if PEP + high volume + sanctions jurisdiction)
 
-Create a detailed, believable customer that would pass KYC validation."""
+Make the profile internally consistent and realistic for {request.risk_profile} risk level.{existing_emails_text}
+
+Create a detailed, believable customer that will properly test the KYC workflow routing."""
         
         # Generate customer data
         customer_data = await structured_llm.ainvoke([HumanMessage(content=prompt)])

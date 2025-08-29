@@ -69,6 +69,16 @@ class KYCMasterState(TypedDict):
     # CORRESPONDENCE TRACKING - shared key for all supervisor levels
     correspondence_log: Annotated[List[Dict[str, Any]], operator.add]
     
+    # INVESTIGATION SUBGRAPH RESULTS
+    case_initialization: Optional[Dict[str, Any]]  # From investigation state
+    evidence_collection: Optional[Dict[str, Any]]  # From investigation state
+    pattern_analysis: Optional[Dict[str, Any]]  # From investigation state
+    network_analysis: Optional[Dict[str, Any]]  # From investigation state
+    risk_assessment: Optional[Dict[str, Any]]  # From investigation state
+    investigation_assimilation: Optional[Dict[str, Any]]  # From investigation state
+    sar_preparation: Optional[Dict[str, Any]]  # From investigation state
+    edd_guidance: Optional[Dict[str, Any]]  # Enhanced Due Diligence guidance for new customers
+    
     # COMMUNICATION SUPERVISOR RESULTS
     query_response: Optional[str]  # From communication supervisor
     search_results: Optional[Dict[str, Any]]  # From communication supervisor
@@ -484,6 +494,16 @@ async def investigation_supervisor_node(state: KYCMasterState) -> Dict[str, Any]
         logger.info(f"📊 Investigation triggers: {len(investigation_triggers)} triggers")
         logger.info(f"🎯 Task status: {task_status}")
         
+        # LOG EDD STATE RECEIVED FROM INVESTIGATION SUBGRAPH
+        received_edd = result.get("edd_guidance")
+        logger.info("🔄 === MASTER SUPERVISOR - INVESTIGATION RESULT RECEIVED ===")
+        logger.info(f"📋 EDD guidance received from subgraph: {type(received_edd)} = {received_edd is not None}")
+        if received_edd:
+            logger.info(f"📋 EDD keys received: {list(received_edd.keys()) if isinstance(received_edd, dict) else 'Not a dict'}")
+            logger.info(f"📋 EDD case_id received: {received_edd.get('case_id', 'No case_id') if isinstance(received_edd, dict) else 'N/A'}")
+        logger.info(f"📋 All investigation result keys: {list(result.keys()) if result else 'No result'}")
+        logger.info("🔄 === END MASTER SUPERVISOR INVESTIGATION RECEIVED ===")
+        
         return {
             "final_result": investigation_result,
             "investigation_supervisor_task_status": task_status,
@@ -527,14 +547,16 @@ def create_kyc_master_workflow():
     # Add subgraph nodes
     from .kyc_onboarding_supervisor import SimpleOnboardingSupervisor
     from .kyc_communication_supervisor import CommunicationSupervisor
+    from .kyc_investigation_supervisor import create_simple_investigation_graph
     
     onboarding_subgraph = SimpleOnboardingSupervisor.create_compiled_subgraph()
     communication_subgraph = CommunicationSupervisor.create_compiled_subgraph()
+    investigation_subgraph = create_simple_investigation_graph()  # Compile investigation as subgraph
     
     workflow.add_node("onboarding_supervisor", onboarding_subgraph)
     workflow.add_node("communication_supervisor", communication_subgraph)
     workflow.add_node("monitoring_supervisor", monitoring_supervisor_node)
-    workflow.add_node("investigation_supervisor", investigation_supervisor_node)
+    workflow.add_node("investigation_supervisor", investigation_subgraph)  # Now using compiled subgraph!
     
     # Set entry point
     workflow.set_entry_point("master_supervisor")
@@ -591,6 +613,15 @@ def create_kyc_request(
         risk_evaluation=None,
         # Correspondence tracking - shared across all supervisor levels
         correspondence_log=[],
+        # Initialize investigation subgraph results
+        case_initialization=None,
+        evidence_collection=None,
+        pattern_analysis=None,
+        network_analysis=None,
+        risk_assessment=None,
+        investigation_assimilation=None,
+        sar_preparation=None,
+        edd_guidance=None,
         # Communication supervisor fields
         query_response=None,
         search_results=None,

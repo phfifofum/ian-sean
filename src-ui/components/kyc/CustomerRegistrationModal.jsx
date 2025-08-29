@@ -245,24 +245,222 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
 
         console.log('📊 CustomerModal: Sending enhanced success data to chat:', successData);
         
-        // Notify parent component with comprehensive data
-        onCustomerCreated(successData);
+        // DON'T call onCustomerCreated yet - we need to create the rich message first!
+        // onCustomerCreated(successData); // MOVED TO AFTER RICH MESSAGE CREATION
         
-        // Show success message with markdown formatting
-        const successMessage = `✅ **Customer Created Successfully!**
+        // Extract comprehensive workflow data
+        const workflowResult = response.data.kyc_workflow_result || {};
+        const investigationData = workflowResult.investigation_assimilation || {};
+        const sarData = workflowResult.sar_preparation || {};
+        const correspondenceData = workflowResult.correspondence_log || [];
+        const requestType = workflowResult.request_type || 'onboarding';
+        
+        // COMPREHENSIVE STATE KEY LOGGING FOR DEBUGGING
+        console.log('🔍 === WORKFLOW RESULT STATE KEYS ANALYSIS ===');
+        console.log('📋 Top-level response.data keys:', Object.keys(response.data));
+        console.log('🎯 workflowResult (kyc_workflow_result) keys:', Object.keys(workflowResult));
+        console.log('📊 All workflowResult key-value summary:');
+        Object.keys(workflowResult).forEach(key => {
+          const value = workflowResult[key];
+          if (value && typeof value === 'object') {
+            console.log(`   ${key}: ${typeof value} with ${Object.keys(value).length} properties`);
+            if (Object.keys(value).length <= 5) {
+              console.log(`     └─ Properties: [${Object.keys(value).join(', ')}]`);
+            }
+          } else {
+            console.log(`   ${key}: ${typeof value} = ${value}`);
+          }
+        });
+        console.log('🔍 === END STATE KEYS ANALYSIS ===');
+        
+        // Determine if investigation was triggered
+        const investigationTriggered = requestType === 'investigation' || workflowResult.assigned_supervisor === 'investigation_supervisor';
+        
+        // Show enhanced success message with investigation details
+        let workflowSection = '';
+        
+        // Debug logging for investigation data
+        console.log('🔍 CustomerModal: Investigation triggered?', investigationTriggered);
+        console.log('🔍 CustomerModal: Investigation data keys:', Object.keys(investigationData));
+        console.log('🔍 CustomerModal: SAR data keys:', Object.keys(sarData));
+        console.log('🔍 CustomerModal: Workflow result keys:', Object.keys(workflowResult));
+        
+        // Check for specific investigation keys in workflow result
+        const investigationKeys = ['case_initialization', 'evidence_collection', 'pattern_analysis', 'network_analysis', 'risk_assessment', 'investigation_assimilation', 'sar_preparation'];
+        const presentKeys = investigationKeys.filter(key => workflowResult[key]);
+        const keyValues = investigationKeys.map(key => `${key}: ${workflowResult[key] ? 'HAS_DATA' : 'NULL/EMPTY'}`);
+        console.log('🔍 CustomerModal: Investigation key values:', keyValues);
+        console.log('🔍 CustomerModal: Present investigation keys:', presentKeys);
+        if (presentKeys.length > 0) {
+          console.log('🔍 CustomerModal: Investigation data found:', presentKeys.map(key => `${key}: ${typeof workflowResult[key]}`));
+        }
+        
+        if (investigationTriggered) {
+          // Check for EDD guidance for new customers first
+          const eddGuidance = workflowResult.edd_guidance;
+          
+          if (eddGuidance) {
+            // New customer - show EDD guidance instead of full investigation
+            workflowSection = `
+📋 **Enhanced Due Diligence (EDD) Guidance:**
+• **Case ID:** ${eddGuidance.case_id || 'Generated'}
+• **Priority:** ${eddGuidance.edd_priority || 'MEDIUM'}
+• **Approval Required:** ${eddGuidance.approval_required ? '⚠️ Yes - Senior management approval needed' : '✅ No - Standard approval'}
+• **Enhanced Monitoring:** ${eddGuidance.enhanced_monitoring ? '⚠️ Required - Ongoing enhanced monitoring' : '✅ Standard monitoring'}
+• **Documentation Required:** ${eddGuidance.documentation_required ? '📄 Additional documents requested' : '✅ Standard documentation'}
 
-📋 **Customer Details:**
+🔍 **EDD Requirements:**
+${eddGuidance.edd_guidance ? eddGuidance.edd_guidance.substring(0, 300) + '...' : 'Comprehensive EDD guidance provided for new customer onboarding'}
+
+`;
+          } else {
+            // Existing customer - check for investigation results  
+            const riskLevel = investigationData.overall_risk_level || workflowResult.risk_assessment?.risk_level || 'Unknown';
+            const riskScore = investigationData.numerical_risk_score || workflowResult.risk_assessment?.overall_risk_score || 'N/A';
+            const recommendation = investigationData.recommendation || workflowResult.risk_assessment?.recommendation || 'Standard processing';
+            const sarRequired = investigationData.sar_required || sarData.sar_required || workflowResult.sar_preparation?.sar_required || false;
+            const keyFindings = investigationData.key_findings || workflowResult.risk_assessment?.key_findings || [];
+            
+            if (riskLevel !== 'Unknown' || sarData.status || workflowResult.risk_assessment) {
+              workflowSection = `
+🔍 **Investigation Results:**
+• **Risk Level:** ${riskLevel} ${riskScore !== 'N/A' ? `(Score: ${riskScore})` : ''}
+• **Recommendation:** ${recommendation}
+• **SAR Status:** ${sarRequired ? '⚠️ Required - Prepared for filing' : '✅ Not required'}
+• **Key Findings:** ${keyFindings.length ? `${keyFindings.length} compliance issues identified` : 'Standard risk profile'}
+• **Investigation Stage:** ${workflowResult.current_stage || 'Completed'}
+
+`;
+            } else {
+              // Investigation was triggered but results not yet available
+              workflowSection = `
+🔄 **Enhanced Investigation Workflow:**
+• **Type:** Full compliance investigation triggered
+• **Status:** ${workflowResult.workflow_status || 'In progress'}
+• **Assigned to:** ${workflowResult.assigned_supervisor || 'investigation_supervisor'}
+• **Current Stage:** ${workflowResult.current_stage || 'Processing'}
+• **Progress:** Investigation complete, results being processed
+
+`;
+            }
+          }
+        } else {
+          // Standard onboarding workflow
+          const onboardingRisk = workflowResult.risk_evaluation || {};
+          workflowSection = `
+🔄 **Standard Onboarding Workflow:**
+• **Status:** ${workflowResult.workflow_status || 'Completed'}
+• **Risk Level:** ${onboardingRisk.overall_risk_level || 'Medium'}
+• **Risk Score:** ${onboardingRisk.numerical_risk_score || 'N/A'}
+• **Recommendation:** ${onboardingRisk.recommendation || 'Approved'}
+• **Assigned to:** ${workflowResult.assigned_supervisor || 'onboarding_supervisor'}
+
+`;
+        }
+
+        // Enhanced correspondence section
+        const correspondenceSection = correspondenceData.length > 0 ? `
+📧 **Customer Communications:**
+${correspondenceData.map((email, index) => 
+  `**${index + 1}.** "${email.subject || 'KYC Document Request'}"
+   → To: ${email.recipient || formData.email}
+   → ${email.content ? email.content.substring(0, 120) + '...' : 'Document collection request'}
+   → Status: ${email.status || '✅ sent'} at ${email.timestamp ? new Date(email.timestamp).toLocaleString() : 'now'}`
+).join('\n\n')}
+
+` : '';
+
+        // Additional investigation details section if available
+        let investigationDetailsSection = '';
+        if (investigationTriggered) {
+          if (workflowResult.edd_guidance) {
+            // EDD guidance details for new customers
+            investigationDetailsSection = `
+📋 **EDD Process Details:**
+• **Case Type:** New Customer Enhanced Due Diligence
+• **Assessment Date:** ${new Date(workflowResult.edd_guidance.created_timestamp || Date.now()).toLocaleDateString()}
+• **Risk Indicators:** ${workflowResult.edd_guidance.risk_indicators?.length || 0} identified
+• **Status:** ${workflowResult.edd_guidance.status || 'Completed'}
+
+`;
+          } else if (workflowResult.case_initialization || workflowResult.evidence_collection) {
+            // Full investigation details for existing customers
+            investigationDetailsSection = `
+🔬 **Investigation Process Details:**
+${workflowResult.case_initialization ? `• **Case Initialized:** ${new Date(workflowResult.case_initialization.created_timestamp || Date.now()).toLocaleDateString()}` : ''}
+${workflowResult.evidence_collection ? `• **Evidence Collected:** ${Object.keys(workflowResult.evidence_collection).length} data points` : ''}
+${workflowResult.pattern_analysis ? `• **Pattern Analysis:** Completed` : ''}
+${workflowResult.network_analysis ? `• **Network Analysis:** Completed` : ''}
+
+`;
+          }
+        }
+
+        // Create state log without messages key
+        const stateLog = {...workflowResult};
+        delete stateLog.messages; // Remove messages array for cleaner display
+        
+        const stateSection = `
+📊 **Workflow State Log:**
+\`\`\`json
+${JSON.stringify(stateLog, null, 2)}
+\`\`\`
+
+`;
+
+        console.log('💬 === CHAT MESSAGE CREATION - KEYS BEING USED ===');
+        console.log('👤 Customer data from formData:', {
+          name: `${formData.first_name} ${formData.last_name}`,
+          email: formData.email
+        });
+        console.log('🆔 Customer ID sources:', {
+          'response.data.customer_id': response.data.customer_id,
+          'response.data.customer?.customer_number': response.data.customer?.customer_number
+        });
+        console.log('🔄 Workflow status keys:', {
+          'workflowResult.workflow_status': workflowResult.workflow_status,
+          'workflowResult.assigned_supervisor': workflowResult.assigned_supervisor,
+          'workflowResult.current_stage': workflowResult.current_stage,
+          'requestType': requestType,
+          'investigationTriggered': investigationTriggered
+        });
+        console.log('📋 EDD and Investigation keys:', {
+          'workflowResult.edd_guidance': !!workflowResult.edd_guidance,
+          'workflowResult.case_initialization': !!workflowResult.case_initialization,
+          'workflowResult.risk_assessment': !!workflowResult.risk_assessment,
+          'investigationData (investigation_assimilation)': !!investigationData && Object.keys(investigationData).length > 0
+        });
+        console.log('💬 === END CHAT MESSAGE KEYS ===');
+
+        const successMessage = `🎉 **Customer Successfully Created & Processed!**
+
+📋 **Customer Profile:**
 • **Name:** ${formData.first_name} ${formData.last_name}
 • **Email:** ${formData.email}
 • **Customer ID:** ${response.data.customer_id || response.data.customer?.customer_number}
-• **KYC Status:** ${response.data.kyc_workflow_result?.workflow_status || 'Initiated'}
 
-🎯 **Next Steps:**
-${response.data.next_steps ? response.data.next_steps.map(step => `• ${step}`).join('\n') : '• KYC workflow in progress'}
+${workflowSection}🎯 **Generated Data Processed:**
+• **Employer:** ${formData.employer_name || 'N/A'}
+• **Income Range:** ${formData.annual_income_range || 'N/A'}
+• **PEP Status:** ${formData.is_pep ? '⚠️ Yes (Enhanced Due Diligence Required)' : '✅ No'}
+• **Trading Experience:** ${formData.trading_experience}
+• **Preferred Metals:** ${formData.preferred_metals.join(', ')}
+• **Monthly Volume:** £${formData.expected_monthly_volume?.toLocaleString() || '0'}
 
-The customer has been added to the database and the KYC onboarding workflow has been initiated. You can now process additional KYC requests or view this customer's progress.`;
+${investigationDetailsSection}${correspondenceSection}${stateSection}📋 **Next Steps:**
+${response.data.next_steps ? response.data.next_steps.map(step => `• ${step}`).join('\n') : '• KYC assessment completed\n• Review results in the workflow panel\n• Customer onboarding complete'}
+
+**System Integration Complete:** The customer has been added to our database with full KYC data, workflow automation is active, and compliance processes have been initiated.${correspondenceData.length > 0 ? ' Email communications have been sent to the customer.' : ''}
+
+Ready for your next compliance question or customer processing request!`;
+
+        // Add the rich success message to successData for ComplianceQueryChat
+        successData.enriched_success_message = successMessage;
 
         console.log('🎉 CustomerModal: Adding success message to parent chat:', successMessage);
+
+        // NOW notify parent component with comprehensive data INCLUDING the rich message!
+        onCustomerCreated(successData);
 
         // Show success state immediately
         setSuccess(true);

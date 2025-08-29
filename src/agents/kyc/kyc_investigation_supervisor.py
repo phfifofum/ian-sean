@@ -94,7 +94,9 @@ class SimpleInvestigationState(TypedDict):
     pattern_analysis: Optional[Dict[str, Any]]
     network_analysis: Optional[Dict[str, Any]]
     risk_assessment: Optional[Dict[str, Any]]
+    investigation_assimilation: Optional[Dict[str, Any]]
     sar_preparation: Optional[Dict[str, Any]]
+    edd_guidance: Optional[Dict[str, Any]]  # Enhanced Due Diligence guidance for new customers
     
     # Correspondence tracking - shared key for all supervisor levels
     correspondence_log: Annotated[List[Dict[str, Any]], operator.add]
@@ -135,6 +137,7 @@ async def supervisor_node(state: SimpleInvestigationState) -> Dict[str, Any]:
     network_analysis = state.get("network_analysis")
     risk_assessment = state.get("risk_assessment")
     sar_preparation = state.get("sar_preparation")
+    edd_guidance = state.get("edd_guidance")
     
     # Create LLM for supervisor decisions using Claude 4 Sonnet
     llm = get_supervisor_llm(tools=[handoff_to_worker])
@@ -158,8 +161,84 @@ async def supervisor_node(state: SimpleInvestigationState) -> Dict[str, Any]:
     Priority: {state.get('investigation_priority', 'Medium')}
     """
     
-    # Create supervisor decision prompt
-    system_msg = """You are a KYC INVESTIGATION SUPERVISOR managing formal compliance investigations. Your role:
+    # Check if customer has any transaction history via direct SQL queries
+    customer_uuid = customer_data.get("id") or customer_data.get("customer_id")
+    has_transactions = False
+    
+    if customer_uuid:
+        try:
+            import sqlite3
+            import os
+            
+            logger.info(f"🔍 Checking transaction history for customer {customer_uuid}")
+            
+            # Check sales table
+            sales_count = 0
+            purchases_count = 0
+            
+            # For SQLite database queries - in production would be PostgreSQL
+            db_path = os.path.join("data", "customers.db")  # Assuming customer transactions are in customers.db
+            
+            if os.path.exists(db_path):
+                with sqlite3.connect(db_path) as conn:
+                    cursor = conn.cursor()
+                    
+                    # Check for sales
+                    try:
+                        cursor.execute("SELECT COUNT(*) FROM sales WHERE customer_id = ?", (customer_uuid,))
+                        sales_count = cursor.fetchone()[0]
+                    except sqlite3.OperationalError:
+                        logger.info("📊 Sales table does not exist - no sales data")
+                    
+                    # Check for purchases  
+                    try:
+                        cursor.execute("SELECT COUNT(*) FROM purchases WHERE customer_id = ?", (customer_uuid,))
+                        purchases_count = cursor.fetchone()[0]
+                    except sqlite3.OperationalError:
+                        logger.info("📊 Purchases table does not exist - no purchases data")
+            
+            has_transactions = sales_count > 0 or purchases_count > 0
+            logger.info(f"📊 Customer transaction summary:")
+            logger.info(f"   Sales: {sales_count}")
+            logger.info(f"   Purchases: {purchases_count}")
+            logger.info(f"   Has transaction history: {has_transactions}")
+            
+        except Exception as e:
+            logger.warning(f"⚠️ Could not check transaction history: {e}")
+            has_transactions = False
+    
+    # Create appropriate supervisor decision prompt based on transaction history
+    if not has_transactions:
+        # Simplified workflow for customers with no transaction history
+        system_msg = """You are a KYC INVESTIGATION SUPERVISOR managing NEW CUSTOMER compliance assessments. 
+
+FOR NEW CUSTOMERS (NO TRANSACTION HISTORY):
+Your role is simplified - only provide Enhanced Due Diligence (EDD) guidance.
+
+AVAILABLE WORKERS FOR NEW CUSTOMERS:
+- edd_guidance_worker: Generate comprehensive EDD guidance for preventative risk management
+
+NEW CUSTOMER WORKFLOW:
+1. Route to edd_guidance_worker ONCE
+2. When EDD guidance shows "Completed" → DECLARE COMPLETION
+
+COMPLETION DETECTION FOR NEW CUSTOMERS:
+When EDD guidance shows "Completed":
+- Response: "INVESTIGATION_SUPERVISOR TASK COMPLETE - NEW CUSTOMER EDD GUIDANCE PROVIDED"
+- Do NOT use any tools
+
+NEW CUSTOMERS do not need full investigations:
+- Evidence collection (no transactions to analyze)
+- Pattern analysis (no patterns without transactions)  
+- Network analysis (no counterparties without transactions)
+- SAR preparation (no suspicious transactions)
+
+Instead they need EDD GUIDANCE for preventative risk management.
+
+You are a SUPERVISOR - delegate to edd_guidance_worker and monitor completion."""
+    else:
+        # Full investigation workflow for customers with transaction history
+        system_msg = """You are a KYC INVESTIGATION SUPERVISOR managing formal compliance investigations. Your role:
 
 1. DELEGATE tasks to specialized investigation workers (never do work yourself)
 2. MONITOR completion status of all investigation stages
@@ -212,12 +291,21 @@ SUPERVISOR DECISION REQUIRED:
     logger.info("💬 Investigation Supervisor Analysis:")
     logger.info(f"   Customer: {customer_id}")
     logger.info(f"   Current Stage: {current_stage}")
-    logger.info(f"   Case Init: {'✅' if case_init else '❌'}")
-    logger.info(f"   Evidence: {'✅' if evidence_collection else '❌'}")
-    logger.info(f"   Patterns: {'✅' if pattern_analysis else '❌'}")
-    logger.info(f"   Network: {'✅' if network_analysis else '❌'}")
-    logger.info(f"   Risk: {'✅' if risk_assessment else '❌'}")
-    logger.info(f"   SAR: {'✅' if sar_preparation else '❌'}")
+    logger.info(f"   Has Transactions: {'✅' if has_transactions else '❌'}")
+    
+    if not has_transactions:
+        # New customer - show EDD status
+        logger.info("🆕 ROUTE: NEW CUSTOMER - EDD GUIDANCE ONLY")
+        logger.info(f"   EDD Guidance: {'✅' if edd_guidance else '❌'}")
+    else:
+        # Existing customer - show full investigation status
+        logger.info("🔍 ROUTE: EXISTING CUSTOMER - FULL INVESTIGATION WORKFLOW")
+        logger.info(f"   Case Init: {'✅' if case_init else '❌'}")
+        logger.info(f"   Evidence: {'✅' if evidence_collection else '❌'}")
+        logger.info(f"   Patterns: {'✅' if pattern_analysis else '❌'}")
+        logger.info(f"   Network: {'✅' if network_analysis else '❌'}")
+        logger.info(f"   Risk: {'✅' if risk_assessment else '❌'}")
+        logger.info(f"   SAR: {'✅' if sar_preparation else '❌'}")
     
     try:
         # Get supervisor decision
@@ -250,6 +338,28 @@ SUPERVISOR DECISION REQUIRED:
         if "INVESTIGATION_SUPERVISOR TASK COMPLETE" in response_text:
             task_status = "task_complete"
             logger.info("✅ Detected investigation supervisor task completion")
+        elif "NEW CUSTOMER EDD GUIDANCE PROVIDED" in response_text:
+            task_status = "task_complete"
+            logger.info("✅ Detected new customer EDD guidance completed")
+            
+            # LOG FINAL EDD STATE BEFORE COMPLETION
+            final_edd = state.get("edd_guidance")
+            logger.info("🏁 === INVESTIGATION SUPERVISOR COMPLETION - EDD STATE ===")
+            logger.info(f"📋 Final EDD guidance state: {type(final_edd)} = {final_edd is not None}")
+            if final_edd:
+                logger.info(f"📋 EDD keys available: {list(final_edd.keys()) if isinstance(final_edd, dict) else 'Not a dict'}")
+                logger.info(f"📋 EDD case_id: {final_edd.get('case_id', 'No case_id') if isinstance(final_edd, dict) else 'N/A'}")
+            logger.info("🏁 === END INVESTIGATION COMPLETION EDD STATE ===")
+            
+        elif "INVESTIGATION_SUPERVISOR TASK COMPLETE" in response_text:
+            task_status = "task_complete"
+            logger.info("✅ Detected investigation supervisor task completion")
+            
+            # LOG FINAL INVESTIGATION STATE BEFORE COMPLETION
+            final_edd = state.get("edd_guidance")
+            logger.info("🏁 === INVESTIGATION SUPERVISOR COMPLETION - FULL INVESTIGATION ===")
+            logger.info(f"📋 Final EDD guidance state: {type(final_edd)} = {final_edd is not None}")
+            logger.info("🏁 === END INVESTIGATION COMPLETION ===")
         elif "INVESTIGATION_SUPERVISOR SAR FILING REQUIRED" in response_text:
             task_status = "task_complete"  # Task complete, but SAR required
             logger.info("🚨 Detected investigation supervisor requires SAR filing")
@@ -265,8 +375,23 @@ SUPERVISOR DECISION REQUIRED:
     except Exception as e:
         logger.error(f"❌ Investigation supervisor decision failed: {e}")
         
-        # Fallback logic - basic stage checking
-        if not case_init:
+        # Fallback logic - basic stage checking based on transaction history
+        if not has_transactions:
+            # New customer workflow
+            edd_guidance = state.get("edd_guidance")
+            if not edd_guidance:
+                logger.info("🔄 Fallback: Routing to EDD guidance worker")
+                return {
+                    "investigation_supervisor_task_status": "failed",
+                    "messages": [HumanMessage(content="Routing to edd_guidance_worker")]
+                }
+            else:
+                logger.info("🔄 Fallback: New customer EDD guidance complete")
+                return {
+                    "investigation_supervisor_task_status": "task_complete",
+                    "messages": [HumanMessage(content="New customer EDD guidance provided - workflow complete")]
+                }
+        elif not case_init:
             logger.info("🔄 Fallback: Routing to case initialization")
             return {
                 "investigation_supervisor_task_status": "failed",
@@ -422,26 +547,30 @@ Collect evidence systematically to build a comprehensive investigation foundatio
                 "messages": [llm_response]
             }
         
-        # No tool calls - create fallback evidence collection
-        fallback_evidence = {
-            "evidence_items": [
-                {
-                    "evidence_type": "transaction_evidence",
-                    "title": "Transaction monitoring baseline - policy search unavailable",
-                    "findings": ["Standard transaction monitoring procedures apply"],
-                    "relevance_score": 0.5
-                }
-            ],
-            "collection_status": "partial_evidence",
-            "total_evidence_items": 1,
-            "completion_percentage": 30.0,
-            "notes": "Evidence collection completed with limited policy guidance"
+        # New customer - no transaction history available, proceed with profile-based assessment
+        customer_data = state.get("customer_data", {})
+        is_pep = customer_data.get("is_pep", False)
+        high_volume = customer_data.get("expected_monthly_volume", 0) > 50000
+        
+        new_customer_evidence = {
+            "evidence_items": [],
+            "collection_status": "new_customer_profile_based",
+            "total_evidence_items": 0,
+            "completion_percentage": 100.0,
+            "notes": f"New customer - no transaction history. Risk assessment based on customer profile.",
+            "profile_based_assessment": True,
+            "customer_risk_indicators": {
+                "pep_status": is_pep,
+                "high_volume_expected": high_volume,
+                "government_role": "treasury" in customer_data.get("employer_name", "").lower() or "parliament" in customer_data.get("employer_name", "").lower(),
+                "high_net_worth": "million" in customer_data.get("net_worth_range", "").lower()
+            }
         }
         
         return {
-            "current_stage": "pattern_analysis",
-            "evidence_collection": fallback_evidence,
-            "messages": [HumanMessage(content="Evidence collection completed with basic findings")]
+            "current_stage": "risk_assessment",  # Skip pattern/network analysis for new customers
+            "evidence_collection": new_customer_evidence,
+            "messages": [HumanMessage(content="New customer profile assessed - proceeding directly to risk evaluation")]
         }
         
     except Exception as e:
@@ -555,14 +684,17 @@ async def pattern_analysis_worker(state: SimpleInvestigationState) -> Dict[str, 
     
     try:
         if not evidence_items:
-            logger.warning("⚠️ No evidence items available for pattern analysis")
-            pattern_result = {
-                "patterns_identified": [],
-                "red_flags": ["No evidence available for analysis"],
-                "analysis_status": "incomplete",
-                "completion_percentage": 50.0,
-                "risk_indicators": ["Insufficient evidence for pattern analysis"]
-            }
+            # Check if this is a new customer profile-based assessment
+            evidence_collection = state.get("evidence_collection", {})
+            if evidence_collection.get("profile_based_assessment"):
+                logger.info("✅ New customer - skipping pattern analysis, no transaction history")
+                return {
+                    "current_stage": "risk_assessment",
+                    "messages": [HumanMessage(content="New customer - pattern analysis skipped, proceeding to profile-based risk assessment")]
+                }
+            else:
+                logger.error("❌ No evidence items available for pattern analysis on existing customer")
+                raise ValueError("Pattern analysis requires evidence data for existing customers")
         else:
             # Analyze patterns from evidence
             patterns_identified = []
@@ -618,19 +750,7 @@ async def pattern_analysis_worker(state: SimpleInvestigationState) -> Dict[str, 
         
     except Exception as e:
         logger.error(f"❌ Pattern analysis failed: {e}")
-        
-        error_analysis = {
-            "patterns_identified": [],
-            "red_flags": ["Pattern analysis system failure"],
-            "analysis_status": "failed",
-            "completion_percentage": 0.0,
-            "error": str(e)
-        }
-        
-        return {
-            "pattern_analysis": error_analysis,
-            "messages": [HumanMessage(content=f"Pattern analysis failed: {e}")]
-        }
+        raise  # Don't use fallback data - let the error propagate for proper handling
 
 async def network_analysis_worker(state: SimpleInvestigationState) -> Dict[str, Any]:
     """Perform network relationship analysis"""
@@ -645,7 +765,16 @@ async def network_analysis_worker(state: SimpleInvestigationState) -> Dict[str, 
     logger.info(f"🔍 Network analysis for customer {customer_id} in case {case_id}")
     
     try:
-        # Mock network analysis - in production would connect to graph databases
+        # Check if this is a new customer profile-based assessment
+        evidence_collection = state.get("evidence_collection", {})
+        if evidence_collection.get("profile_based_assessment"):
+            logger.info("✅ New customer - skipping network analysis, no transaction history")
+            return {
+                "current_stage": "risk_assessment",
+                "messages": [HumanMessage(content="New customer - network analysis skipped, proceeding to profile-based risk assessment")]
+            }
+        
+        # Network analysis for existing customers with transaction data
         network_connections = []
         risk_clusters = []
         suspicious_patterns = []
@@ -706,21 +835,7 @@ async def network_analysis_worker(state: SimpleInvestigationState) -> Dict[str, 
         
     except Exception as e:
         logger.error(f"❌ Network analysis failed: {e}")
-        
-        error_network = {
-            "network_connections": [],
-            "risk_clusters": [],
-            "suspicious_patterns": ["Network analysis system failure"],
-            "network_risk_score": 50.0,  # Default medium risk
-            "analysis_summary": f"Network analysis failed: {str(e)}",
-            "completion_percentage": 0.0,
-            "error": str(e)
-        }
-        
-        return {
-            "network_analysis": error_network,
-            "messages": [HumanMessage(content=f"Network analysis failed: {e}")]
-        }
+        raise  # Don't use fallback data - let the error propagate for proper handling
 
 async def risk_assessment_worker(state: SimpleInvestigationState) -> Dict[str, Any]:
     """Assess overall investigation risk and determine if SAR is required"""
@@ -772,17 +887,65 @@ Use the policy documents to determine proper risk scoring, thresholds, and SAR r
         
         logger.info(f"🧠 Risk Assessment LLM Response received")
         
-        # Extract risk assessment (simplified - would parse LLM response properly)
-        # For now, provide structured assessment based on evidence
+        # Check if this is a new customer profile-based assessment
+        evidence_collection = state.get("evidence_collection", {})
+        customer_data = state.get("customer_data", {})
         
-        evidence_count = len(evidence_collection.get("evidence_items", []))
-        patterns_count = len(pattern_analysis.get("patterns_identified", []))
-        network_score = network_analysis.get("network_risk_score", 50)
+        if evidence_collection.get("profile_based_assessment"):
+            # Profile-based risk assessment for new customers
+            logger.info("🔍 Performing profile-based risk assessment for new customer")
+            
+            risk_indicators = evidence_collection.get("customer_risk_indicators", {})
+            
+            # Calculate risk score based on customer profile
+            profile_risk_score = 30  # Base score
+            
+            if risk_indicators.get("pep_status"):
+                profile_risk_score += 40  # PEP status adds significant risk
+                
+            if risk_indicators.get("high_volume_expected"):
+                profile_risk_score += 20  # High expected volume adds risk
+                
+            if risk_indicators.get("government_role"):
+                profile_risk_score += 15  # Government role adds risk
+                
+            if risk_indicators.get("high_net_worth"):
+                profile_risk_score += 10  # High net worth adds some risk
+                
+            overall_risk_score = min(100, profile_risk_score)
+            
+            # Calculate component scores for new customer
+            evidence_risk = 0  # No transaction evidence
+            pattern_risk = 0   # No patterns to analyze
+            network_risk = 0   # No network analysis for new customer
+        else:
+            # Transaction-based risk assessment for existing customers
+            evidence_count = len(evidence_collection.get("evidence_items", []))
+            patterns_count = len(pattern_analysis.get("patterns_identified", []))
+            network_score = network_analysis.get("network_risk_score", 50)
+            
+            # Calculate component risk scores
+            evidence_risk = min(100, evidence_count * 20)  # Max 5 evidence items = 100
+            pattern_risk = min(100, patterns_count * 30)   # Max 3-4 patterns = 100  
+            network_risk = network_score
+            
+            # Calculate overall risk score
+            overall_risk_score = (evidence_risk + pattern_risk + network_risk) / 3
         
-        # Policy-informed risk assessment
-        if evidence_count >= 3 and patterns_count >= 2 and network_score >= 80:
+        # Risk level determination based on score
+        if overall_risk_score >= 80:
+            risk_level = "HIGH"
+            required_actions = ["enhanced_due_diligence", "senior_approval_required", "ongoing_monitoring"]
+            sar_required = False  # No SAR for new customers without suspicious transactions
+            sar_priority = "none"
+        elif overall_risk_score >= 60:
+            risk_level = "MEDIUM" 
+            required_actions = ["enhanced_due_diligence", "additional_documentation", "enhanced_monitoring"]
+            sar_required = False
+            sar_priority = "none"
+        else:
             risk_level = "LOW"
-            required_actions = ["baseline_monitoring", "annual_review"]
+            required_actions = ["standard_documentation", "baseline_monitoring"]
             sar_required = False
             sar_priority = "none"
         
@@ -821,8 +984,8 @@ Use the policy documents to determine proper risk scoring, thresholds, and SAR r
             "completion_percentage": 90.0,
             "recommendations": required_actions[:3],  # Top 3 recommendations
             "quality_indicators": {
-                "evidence_quality": "high" if len(evidence_items) >= 3 else "medium",
-                "analysis_completeness": "comprehensive",
+                "evidence_quality": "profile_based" if evidence_collection.get("profile_based_assessment") else ("high" if evidence_collection.get("total_evidence_items", 0) >= 3 else "medium"),
+                "analysis_completeness": "profile_assessment" if evidence_collection.get("profile_based_assessment") else "comprehensive",
                 "confidence_level": min(1.0, overall_risk_score / 100)
             }
         }
@@ -844,26 +1007,7 @@ Use the policy documents to determine proper risk scoring, thresholds, and SAR r
         
     except Exception as e:
         logger.error(f"❌ Risk assessment failed: {e}")
-        
-        # Fallback risk assessment
-        fallback_risk = {
-            "overall_risk_score": 75.0,  # Conservative high risk
-            "risk_level": "HIGH",
-            "component_risks": {"evidence_risk": 0, "pattern_risk": 0, "network_risk": 0},
-            "required_actions": ["manual_review_required"],
-            "sar_required": True,  # Conservative approach
-            "sar_priority": "high",
-            "sar_triggers": ["system_failure"],
-            "risk_summary": f"Risk assessment system failure - manual review required",
-            "completion_percentage": 0.0,
-            "error": str(e)
-        }
-        
-        return {
-            "current_stage": "sar_preparation",  # Conservative - assume SAR needed
-            "risk_assessment": fallback_risk,
-            "messages": [HumanMessage(content=f"Risk assessment failed: {e}. Manual review required.")]
-        }
+        raise  # Don't use fallback data - let the error propagate for proper handling
 
 async def assimilate_kyc_results(state: SimpleInvestigationState) -> Dict[str, Any]:
     """
@@ -1097,7 +1241,7 @@ async def sar_preparation_worker(state: SimpleInvestigationState) -> Dict[str, A
             },
             "preparation_timestamp": datetime.now().isoformat(),
             "requires_human_review": True,
-            "filing_deadline": (datetime.now() + {"urgent": 1, "high": 3, "standard": 14}[risk_assessment.get("sar_priority", "standard")]),
+            "filing_deadline": (datetime.now() + timedelta(days={"urgent": 1, "high": 3, "standard": 14}[risk_assessment.get("sar_priority", "standard")])).isoformat(),
             "status": "prepared_for_review",
             "completion_percentage": 95.0
         }
@@ -1117,19 +1261,130 @@ async def sar_preparation_worker(state: SimpleInvestigationState) -> Dict[str, A
     except Exception as e:
         logger.error(f"❌ SAR preparation failed: {e}")
         
-        # Create error SAR preparation result
-        error_sar = {
-            "sar_required": True,
-            "status": "preparation_failed", 
-            "error": str(e),
-            "completion_percentage": 0.0,
-            "manual_preparation_required": True
+        logger.error(f"❌ SAR preparation failed: {e}")
+        raise  # Don't use fallback data - let the error propagate for proper handling
+
+async def edd_guidance_worker(state: SimpleInvestigationState) -> Dict[str, Any]:
+    """Provide Enhanced Due Diligence guidance for new customers with no transaction history"""
+    logger.info("=" * 60)
+    logger.info("📋 EDD GUIDANCE WORKER STARTING")
+    logger.info("=" * 60)
+    
+    customer_id = state.get("customer_id")
+    customer_data = state.get("customer_data", {})
+    investigation_triggers = state.get("investigation_triggers", [])
+    
+    logger.info(f"🔍 Generating EDD guidance for new customer {customer_id}")
+    logger.info(f"🚨 Risk indicators: {investigation_triggers}")
+    
+    try:
+        # Create case ID for tracking
+        case_id = f"EDD_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{customer_id}"
+        
+        # Generate EDD guidance using LLM without tool calls
+        is_pep = customer_data.get('is_pep', False)
+        country = customer_data.get('country', 'Unknown')
+        expected_volume = customer_data.get('expected_monthly_volume', 0)
+        
+        edd_prompt = f"""You are an Enhanced Due Diligence (EDD) Specialist providing comprehensive guidance for a new customer with no transaction history.
+
+CUSTOMER PROFILE:
+- Customer ID: {customer_id}
+- Name: {customer_data.get('first_name', '')} {customer_data.get('last_name', '')}
+- Type: {customer_data.get('customer_type', 'individual')}
+- Country: {country}
+- PEP Status: {'YES - Politically Exposed Person' if is_pep else 'NO'}
+- Employer: {customer_data.get('employer_name', 'Not provided')}
+- Expected Monthly Volume: £{expected_volume:,}
+
+RISK INDICATORS:
+{', '.join(investigation_triggers) if investigation_triggers else 'Standard onboarding assessment'}
+
+PROVIDE COMPREHENSIVE EDD GUIDANCE:
+
+**1. DOCUMENT REQUIREMENTS**
+List specific additional documents needed beyond standard KYC.
+
+**2. VERIFICATION PROCEDURES** 
+Detail enhanced verification steps to be performed.
+
+**3. MONITORING REQUIREMENTS**
+Specify ongoing monitoring and review frequencies.
+
+**4. RISK MITIGATION MEASURES**
+Outline specific controls to implement.
+
+**5. APPROVAL REQUIREMENTS**
+State what approvals are needed from management.
+
+**6. TRANSACTION LIMITS**
+Recommend initial transaction limits if applicable.
+
+Provide detailed, actionable guidance for staff to implement immediately."""
+
+        # Use LLM without tools to get direct guidance
+        llm = get_worker_llm()
+        
+        edd_response = await llm.ainvoke([HumanMessage(content=edd_prompt)])
+        
+        # Extract EDD guidance from response - handle both string and structured content
+        if hasattr(edd_response, 'content'):
+            if isinstance(edd_response.content, str):
+                edd_content = edd_response.content
+            elif isinstance(edd_response.content, list):
+                # Extract text from content blocks
+                edd_content = ""
+                for block in edd_response.content:
+                    if hasattr(block, 'text'):
+                        edd_content += block.text
+                    elif isinstance(block, dict) and 'text' in block:
+                        edd_content += block['text']
+            else:
+                edd_content = str(edd_response.content)
+        else:
+            edd_content = str(edd_response)
+        
+        # Create structured EDD result
+        edd_result = {
+            "case_id": case_id,
+            "customer_id": customer_id,
+            "edd_guidance": edd_content,
+            "risk_indicators": investigation_triggers,
+            "customer_profile_summary": f"{customer_data.get('first_name', '')} {customer_data.get('last_name', '')} - {customer_data.get('customer_type', 'individual')} from {customer_data.get('country', 'Unknown')}",
+            "edd_priority": "HIGH" if customer_data.get('is_pep') or 'pep_status' in investigation_triggers else "MEDIUM",
+            "documentation_required": True,
+            "enhanced_monitoring": True,
+            "approval_required": customer_data.get('is_pep') or any(trigger in ["pep_status", "high_risk_jurisdiction"] for trigger in investigation_triggers),
+            "completion_percentage": 100.0,
+            "status": "completed",
+            "created_timestamp": datetime.now().isoformat()
         }
         
+        logger.info(f"✅ EDD guidance generated:")
+        logger.info(f"   Case ID: {case_id}")
+        logger.info(f"   Priority: {edd_result['edd_priority']}")
+        logger.info(f"   Approval Required: {edd_result['approval_required']}")
+        logger.info(f"   Enhanced Monitoring: {edd_result['enhanced_monitoring']}")
+        
+        # LOG EDD KEY UPDATE - BEFORE AND AFTER
+        current_edd = state.get("edd_guidance")
+        logger.info("🔄 === EDD GUIDANCE STATE UPDATE ===")
+        logger.info(f"📋 EDD guidance BEFORE update: {type(current_edd)} = {current_edd is not None}")
+        logger.info(f"📋 EDD guidance AFTER update will be: {type(edd_result)} with keys: {list(edd_result.keys())}")
+        logger.info(f"📋 EDD content preview: {str(edd_result.get('edd_guidance', ''))[:100]}...")
+        logger.info("🔄 === END EDD STATE UPDATE ===")
+        
         return {
-            "sar_preparation": error_sar,
-            "messages": [HumanMessage(content=f"SAR preparation failed: {e}. Manual preparation required.")]
+            "current_stage": "edd_complete",
+            "case_id": case_id,
+            "case_initialization": edd_result,  # Store in case_initialization for master supervisor compatibility
+            "edd_guidance": edd_result,  # Also store in dedicated EDD key
+            "messages": [HumanMessage(content=f"EDD guidance provided for new customer {customer_id}. Case ID: {case_id}")]
         }
+        
+    except Exception as e:
+        logger.error(f"❌ EDD guidance generation failed: {e}")
+        raise  # Don't use fallback data - let the error propagate for proper handling
 
 # ==================== GRAPH BUILDER ====================
 
@@ -1152,6 +1407,7 @@ def create_simple_investigation_graph():
     workflow.add_node("risk_assessment_worker", risk_assessment_worker)
     workflow.add_node("assimilation_worker", assimilate_kyc_results)
     workflow.add_node("sar_preparation_worker", sar_preparation_worker)
+    workflow.add_node("edd_guidance_worker", edd_guidance_worker)
     
     # Evidence collection tools - import from kyc_search_tools
     from .kyc_search_tools import search_investigation_evidence
@@ -1184,6 +1440,7 @@ def create_simple_investigation_graph():
     workflow.add_edge("risk_assessment_worker", "supervisor")
     workflow.add_edge("assimilation_worker", "supervisor")
     workflow.add_edge("sar_preparation_worker", "supervisor")
+    workflow.add_edge("edd_guidance_worker", "supervisor")
     
     # Evidence collection worker routing - uses tools for evidence search
     workflow.add_conditional_edges(
@@ -1220,6 +1477,7 @@ def create_simple_investigation_state(
         pattern_analysis=None,
         network_analysis=None,
         risk_assessment=None,
+        investigation_assimilation=None,
         sar_preparation=None,
         correspondence_log=[],
         investigation_supervisor_task_status="processing"
