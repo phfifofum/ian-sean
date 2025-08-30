@@ -130,6 +130,13 @@ async def supervisor_node(state: SimpleInvestigationState) -> Dict[str, Any]:
     customer_data = state.get("customer_data", {})
     current_stage = state.get("current_stage", "case_initialization")
     
+    # Debug logging for customer ID mismatch
+    logger.info(f"🔍 INVESTIGATION DEBUG:")
+    logger.info(f"   state customer_id: {customer_id}")
+    logger.info(f"   customer_data keys: {list(customer_data.keys()) if customer_data else 'None'}")
+    logger.info(f"   customer_data.id: {customer_data.get('id') if customer_data else 'None'}")
+    logger.info(f"   customer_data.customer_id: {customer_data.get('customer_id') if customer_data else 'None'}")
+    
     # Get current investigation status
     case_init = state.get("case_initialization")
     evidence_collection = state.get("evidence_collection") 
@@ -162,46 +169,66 @@ async def supervisor_node(state: SimpleInvestigationState) -> Dict[str, Any]:
     """
     
     # Check if customer has any transaction history via direct SQL queries
-    customer_uuid = customer_data.get("id") or customer_data.get("customer_id")
+    # Use customer_id from state (primary) or customer_data (fallback)
+    customer_uuid = customer_id or customer_data.get("id") or customer_data.get("customer_id")
+    logger.info(f"🔍 Using customer_uuid for transaction check: {customer_uuid}")
     has_transactions = False
     
     if customer_uuid:
         try:
-            import sqlite3
+            # Import and use the same database service as monitoring supervisor
+            from services.kyc.kyc_database_service import KYCDatabaseService
             import os
+            import uuid
             
-            logger.info(f"🔍 Checking transaction history for customer {customer_uuid}")
+            logger.info(f"🔍 Checking transaction history for customer {customer_uuid} (PostgreSQL)")
             
-            # Check sales table
+            # Initialize database service with PostgreSQL connection
+            db_service = KYCDatabaseService(
+                postgres_dsn=os.getenv('POSTGRES_URL', "postgresql://saas_user:devpassword@localhost:5432/saas_agents"),
+                elasticsearch_url=os.getenv('ELASTICSEARCH_URL', "http://localhost:9200"),
+                neo4j_uri=os.getenv('NEO4J_URI', "bolt://localhost:7687"),
+                neo4j_user=os.getenv('NEO4J_USER', "neo4j"),
+                neo4j_password=os.getenv('NEO4J_PASSWORD', "devpassword")
+            )
+            await db_service.initialize()
+            
+            # Convert customer_id to UUID for PostgreSQL query
+            logger.info(f"🔍 Original customer_uuid: {customer_uuid} (type: {type(customer_uuid)})")
+            customer_uuid_obj = uuid.UUID(customer_uuid) if isinstance(customer_uuid, str) else customer_uuid
+            logger.info(f"🔍 Converted to UUID: {customer_uuid_obj} (type: {type(customer_uuid_obj)})")
             sales_count = 0
             purchases_count = 0
             
-            # For SQLite database queries - in production would be PostgreSQL
-            db_path = os.path.join("data", "customers.db")  # Assuming customer transactions are in customers.db
-            
-            if os.path.exists(db_path):
-                with sqlite3.connect(db_path) as conn:
-                    cursor = conn.cursor()
-                    
-                    # Check for sales
-                    try:
-                        cursor.execute("SELECT COUNT(*) FROM sales WHERE customer_id = ?", (customer_uuid,))
-                        sales_count = cursor.fetchone()[0]
-                    except sqlite3.OperationalError:
-                        logger.info("📊 Sales table does not exist - no sales data")
-                    
-                    # Check for purchases  
-                    try:
-                        cursor.execute("SELECT COUNT(*) FROM purchases WHERE customer_id = ?", (customer_uuid,))
-                        purchases_count = cursor.fetchone()[0]
-                    except sqlite3.OperationalError:
-                        logger.info("📊 Purchases table does not exist - no purchases data")
+            # Check for sales in PostgreSQL
+            async with db_service.get_postgres_connection() as conn:
+                # Check sales table
+                sales_result = await conn.fetchval(
+                    "SELECT COUNT(*) FROM sales WHERE customer_id = $1",
+                    customer_uuid_obj
+                )
+                logger.info(f"🔍 SQL query result: {sales_result}")
+                sales_count = sales_result or 0
+                
+                # Note: purchases table may not exist, but check if needed
+                try:
+                    purchases_result = await conn.fetchval(
+                        "SELECT COUNT(*) FROM purchases WHERE customer_id = $1",
+                        customer_uuid_obj
+                    )
+                    purchases_count = purchases_result or 0
+                except Exception:
+                    logger.info("📊 Purchases table does not exist - no purchases data")
+                    purchases_count = 0
             
             has_transactions = sales_count > 0 or purchases_count > 0
-            logger.info(f"📊 Customer transaction summary:")
+            logger.info(f"📊 Customer transaction summary (PostgreSQL):")
             logger.info(f"   Sales: {sales_count}")
             logger.info(f"   Purchases: {purchases_count}")
             logger.info(f"   Has transaction history: {has_transactions}")
+            
+            # Close database service
+            await db_service.close()
             
         except Exception as e:
             logger.warning(f"⚠️ Could not check transaction history: {e}")
