@@ -135,8 +135,8 @@ class CustomerDatabaseService:
     async def initialize(self) -> bool:
         """Initialize database connection pool"""
         if not asyncpg:
-            logger.warning("asyncpg not available, using mock database service")
-            return False
+            logger.error("asyncpg not available - database connection required")
+            raise ImportError("asyncpg is required for database operations")
             
         try:
             self.pool = await asyncpg.create_pool(
@@ -149,7 +149,7 @@ class CustomerDatabaseService:
             return True
         except Exception as e:
             logger.error(f"Failed to initialize database pool: {e}")
-            return False
+            raise
     
     async def close(self):
         """Close database connection pool"""
@@ -160,10 +160,8 @@ class CustomerDatabaseService:
     async def create_customer(self, customer_data: Dict[str, Any]) -> Optional[str]:
         """Create new customer record"""
         if not self.pool:
-            logger.warning("Database not available, using mock customer creation")
-            customer_id = str(uuid.uuid4())
-            logger.info(f"Mock customer created: {customer_id}")
-            return customer_id
+            logger.error("Database pool not initialized - cannot create customer")
+            raise ConnectionError("Database connection not available")
         
         try:
             async with self.pool.acquire() as conn:
@@ -266,15 +264,8 @@ class CustomerDatabaseService:
     async def get_customer_by_id(self, customer_id: str) -> Optional[Dict[str, Any]]:
         """Retrieve customer by ID"""
         if not self.pool:
-            logger.warning("Database not available, returning mock customer")
-            return {
-                "id": customer_id,
-                "customer_number": "CU00000001",
-                "email": "mock@example.com",
-                "first_name": "Mock",
-                "last_name": "Customer",
-                "kyc_status": "pending"
-            }
+            logger.error("Database pool not initialized - cannot get customer")
+            raise ConnectionError("Database connection not available")
         
         try:
             async with self.pool.acquire() as conn:
@@ -299,8 +290,8 @@ class CustomerDatabaseService:
     async def get_customer_by_email(self, email: str) -> Optional[Dict[str, Any]]:
         """Retrieve customer by email address"""
         if not self.pool:
-            logger.warning("Database not available, returning None")
-            return None
+            logger.error("Database pool not initialized - cannot get customer")
+            raise ConnectionError("Database connection not available")
         
         try:
             async with self.pool.acquire() as conn:
@@ -318,9 +309,8 @@ class CustomerDatabaseService:
     async def update_customer(self, customer_id: str, update_data: Dict[str, Any]) -> bool:
         """Update customer record"""
         if not self.pool:
-            logger.warning("Database not available, simulating update")
-            logger.info(f"Mock update customer {customer_id}: {update_data}")
-            return True
+            logger.error("Database pool not initialized - cannot update customer")
+            raise ConnectionError("Database connection not available")
         
         try:
             async with self.pool.acquire() as conn:
@@ -404,8 +394,8 @@ class CustomerDatabaseService:
     async def search_customers(self, filters: Dict[str, Any], limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
         """Search customers with filters"""
         if not self.pool:
-            logger.warning("Database not available, returning empty results")
-            return []
+            logger.error("Database pool not initialized - cannot search customers")
+            raise ConnectionError("Database connection not available")
         
         try:
             async with self.pool.acquire() as conn:
@@ -448,7 +438,8 @@ class CustomerDatabaseService:
     async def get_customers_requiring_review(self) -> List[Dict[str, Any]]:
         """Get customers requiring periodic review"""
         if not self.pool:
-            return []
+            logger.error("Database pool not initialized - cannot get customer list")
+            raise ConnectionError("Database connection not available")
         
         try:
             async with self.pool.acquire() as conn:
@@ -535,7 +526,8 @@ class CustomerDatabaseService:
     async def _has_kyc_started(self, customer_id: str) -> bool:
         """Check if KYC process has already started"""
         if not self.pool:
-            return False
+            logger.error("Database pool not initialized - cannot perform operation")
+            raise ConnectionError("Database connection not available")
         
         try:
             async with self.pool.acquire() as conn:

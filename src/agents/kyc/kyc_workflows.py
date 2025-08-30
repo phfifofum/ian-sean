@@ -66,6 +66,16 @@ class KYCMasterState(TypedDict):
     sumsub_verification: Optional[Dict[str, Any]]  # From onboarding state  
     risk_evaluation: Optional[Dict[str, Any]]  # From onboarding state
     
+    # MONITORING SUBGRAPH RESULTS - from monitoring supervisor
+    final_decision: Optional[str]  # 'pass', 'investigation_required', 'reject'
+    risk_level: Optional[str]  # 'LOW', 'MEDIUM', 'HIGH', 'VERY_HIGH'
+    decision_reasoning: Optional[List[str]]  # List of decision reasoning steps
+    final_decision_analysis: Optional[Dict[str, Any]]  # Complete final decision analysis
+    transaction_risk_analysis: Optional[Dict[str, Any]]  # Transaction risk worker results
+    customer_history_analysis: Optional[Dict[str, Any]]  # Customer history worker results
+    policy_compliance_check: Optional[Dict[str, Any]]  # Policy compliance worker results
+    risk_scoring_results: Optional[Dict[str, Any]]  # Risk scoring engine results
+    
     # CORRESPONDENCE TRACKING - shared key for all supervisor levels
     correspondence_log: Annotated[List[Dict[str, Any]], operator.add]
     

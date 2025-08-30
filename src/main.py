@@ -1562,7 +1562,7 @@ Sale Requirements:
 CRITICAL: You must populate ALL fields in the SaleData schema. Generate:
 
 SALE DETAILS:
-- Unique sale_reference (format: TXN-YYYYMMDD-XXXXX)
+- Unique sale_reference (format: TXN-YYYYMMDD-XXXXX-UNIX where UNIX is unix timestamp)
 - Use provided customer_id: {final_customer_id}
 - Use provided product_id: {final_product_id}
 - Set sale_date to current date/time in format: YYYY-MM-DD HH:MM:SS (NO timezone info)
@@ -1570,9 +1570,9 @@ SALE DETAILS:
 
 QUANTITY AND PRICING (based on {request.amount_range} range):
 - small: $1,000-$5,000 total
-- medium: $5,000-$25,000 total  
-- large: $25,000-$100,000 total
-- suspicious: $100,000+ total (potential structuring/unusual patterns)
+- medium: $15,000-$50,000 total  
+- large: $500,000-$2,000,000 total (EXTREME HIGH-VALUE TRANSACTIONS)
+- suspicious: $3,000,000+ total (EXTREMELY SUSPICIOUS - potential money laundering)
 
 Calculate realistic:
 - Quantity (ounces for gold/silver, smaller amounts for platinum/palladium)
@@ -1582,20 +1582,22 @@ Calculate realistic:
 - All costs and fees (shipping, insurance, handling based on amount/delivery)
 
 PAYMENT AND DELIVERY:
-- Payment method appropriate for amount (larger = wire transfer, smaller = bank transfer/card)
-- Delivery method based on amount and customer preference
-- Payment status and delivery details
+- Low risk: bank_transfer, credit_card, check
+- Medium risk: wire_transfer, bank_transfer
+- High risk: cryptocurrency, cash, multiple_wire_transfers, offshore_account
+- Payment method MUST match risk profile extremeness
 
 COMPLIANCE FLAGS (based on {request.risk_profile} risk profile):
-- High risk: Set AML flags, large transaction reporting
-- Medium risk: Some verification requirements
-- Low risk: Standard processing
+- Low risk: Standard processing, no special flags
+- Medium risk: Enhanced verification, source of funds documentation
+- High risk: EXTREME RED FLAGS - cryptocurrency payments, offshore accounts, politically exposed persons, suspicious jurisdictions, structuring patterns, unexplained wealth
 
-SUSPICIOUS PATTERNS (if amount_range is 'suspicious'):
-- Multiple transactions near reporting thresholds
-- Unusual payment methods for amount
-- Complex delivery arrangements
-- Inconsistent customer profile vs transaction size
+EXTREME HIGH-RISK PATTERNS (for high risk profile):
+- Payment methods: cryptocurrency, multiple cash deposits, offshore wire transfers
+- Jurisdictions: transactions from/to high-risk countries (Afghanistan, Iran, North Korea, etc.)
+- Customer patterns: PEP status, sanctions list matches, unexplained wealth sources
+- Transaction patterns: just under reporting thresholds, rapid successive transactions
+- Special notes indicating: money laundering suspicion, terrorist financing risk, sanctions evasion
 
 Make all calculations mathematically consistent:
 total_product_value = quantity × unit_price_usd

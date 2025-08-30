@@ -13,7 +13,7 @@ Key Components:
 - kyc_onboarding_supervisor.py: Customer onboarding automation
 - kyc_monitoring_supervisor.py: Transaction monitoring and alerts
 - kyc_investigation_supervisor.py: Formal investigations and SAR preparation
-- kyc_swarm_agents.py: Specialized task agents
+- (kyc_swarm_agents.py removed - was redundant)
 - kyc_state_schemas.py: Comprehensive state management
 """
 
@@ -21,7 +21,7 @@ from .kyc_workflows import create_master_supervisor_workflow, create_kyc_request
 from .kyc_onboarding_supervisor import SimpleOnboardingSupervisor
 from .kyc_monitoring_supervisor import SimpleMonitoringSupervisor
 from .kyc_investigation_supervisor import SimpleInvestigationSupervisor
-from .kyc_swarm_agents import KYCSwarmCoordinator
+# from .kyc_swarm_agents import KYCSwarmCoordinator  # DEPRECATED - contained mock data
 from .kyc_state_schemas import KYCAgentState, RequestType, WorkflowStatus
 
 __all__ = [
@@ -30,7 +30,7 @@ __all__ = [
     'SimpleOnboardingSupervisor',
     'SimpleMonitoringSupervisor', 
     'SimpleInvestigationSupervisor',
-    'KYCSwarmCoordinator',
+    # 'KYCSwarmCoordinator',  # DEPRECATED
     'KYCAgentState',
     'RequestType',
     'WorkflowStatus'

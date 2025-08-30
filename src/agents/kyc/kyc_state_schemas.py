@@ -469,7 +469,7 @@ class TransactionData(BaseModel):
 
 class KYCVerificationResult(BaseModel):
     """Enhanced results from third-party KYC verification with unified schema support"""
-    provider: str  # "sumsub", "onfido", "mock"
+    provider: str  # "sumsub", "onfido" (no mock allowed)
     verification_id: str
     applicant_id: Optional[str] = None  # Provider-specific applicant ID
     status: str

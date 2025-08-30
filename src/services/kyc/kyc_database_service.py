@@ -73,19 +73,21 @@ class KYCDatabaseService:
         """Get comprehensive customer profile for agent analysis"""
         
         async with self.get_postgres_connection() as conn:
-            # Get customer basic data
-            customer_row = await conn.fetchrow(
-                """
-                SELECT c.*, k.kyc_status, k.overall_risk_score, k.risk_category,
-                       k.pep_screening_result, k.sanctions_screening_result, 
-                       k.adverse_media_screening_result, k.edd_required,
-                       k.next_review_date, k.last_review_date
-                FROM customers c
-                LEFT JOIN kyc k ON c.id = k.customer_id
-                WHERE c.id = $1 OR c.customer_number = $1
-                """,
-                customer_id
-            )
+            # Get customer basic data (KYC info is already in customers table)
+            # Try to parse as UUID first, otherwise search by customer_number
+            try:
+                import uuid
+                uuid_obj = uuid.UUID(customer_id)
+                customer_row = await conn.fetchrow(
+                    "SELECT c.* FROM customers c WHERE c.id = $1",
+                    uuid_obj
+                )
+            except (ValueError, TypeError):
+                # Not a valid UUID, search by customer_number
+                customer_row = await conn.fetchrow(
+                    "SELECT c.* FROM customers c WHERE c.customer_number = $1",
+                    customer_id
+                )
             
             if not customer_row:
                 return None
@@ -108,7 +110,7 @@ class KYCDatabaseService:
             return CustomerProfile(
                 customer_id=str(customer_row['id']),
                 customer_type=CustomerType(customer_row['customer_type']),
-                risk_category=RiskLevel(customer_row['risk_category'] or 'medium'),
+                risk_category=RiskLevel(customer_row['risk_level'] or 'medium'),
                 kyc_status=customer_row['kyc_status'] or 'pending',
                 name=f"{customer_row['first_name'] or ''} {customer_row['last_name'] or ''}".strip() 
                       or customer_row['company_name'] or 'Unknown',
@@ -130,8 +132,8 @@ class KYCDatabaseService:
                 sanctions_matches=[customer_row['sanctions_screening_result']] if customer_row['sanctions_screening_result'] and customer_row['sanctions_screening_result'] != 'clear' else [],
                 adverse_media_matches=[customer_row['adverse_media_screening_result']] if customer_row['adverse_media_screening_result'] and customer_row['adverse_media_screening_result'] != 'clear' else [],
                 high_risk_jurisdiction=customer_row['country'] in ['AF', 'IR', 'KP'],  # Example high-risk countries
-                declared_source_of_wealth=customer_row.get('source_of_wealth_declared'),
-                declared_source_of_funds=customer_row.get('source_of_funds_declared'), 
+                declared_source_of_wealth=customer_row.get('source_of_wealth'),
+                declared_source_of_funds=customer_row.get('source_of_funds'), 
                 investment_objectives=customer_row['investment_objectives'],
                 preferred_metals=json.loads(customer_row['preferred_metals']) if customer_row['preferred_metals'] else [],
                 trading_experience=customer_row['trading_experience'],
@@ -161,7 +163,7 @@ class KYCDatabaseService:
                 ORDER BY week DESC
                 LIMIT 12
                 """,
-                customer_id,
+                uuid.UUID(customer_id) if isinstance(customer_id, str) else customer_id,
                 datetime.now() - timedelta(days=days)
             )
             
@@ -213,16 +215,15 @@ class KYCDatabaseService:
                 f"""
                 SELECT c.id, c.customer_number, c.first_name, c.last_name, c.company_name,
                        c.customer_type, c.trading_experience,
-                       k.risk_category, k.overall_risk_score, k.kyc_status,
+                       c.risk_level, c.risk_score, c.kyc_status,
                        COUNT(s.id) as transaction_count,
                        COALESCE(AVG(s.total_amount), 0) as avg_transaction_size
                 FROM customers c
-                LEFT JOIN kyc k ON c.id = k.customer_id
                 LEFT JOIN sales s ON c.id = s.customer_id AND s.sale_date > $1
                 {where_clause}
                 GROUP BY c.id, c.customer_number, c.first_name, c.last_name, c.company_name,
-                         c.customer_type, c.trading_experience, k.risk_category, k.overall_risk_score, k.kyc_status
-                ORDER BY k.overall_risk_score, transaction_count DESC
+                         c.customer_type, c.trading_experience, c.risk_level, c.risk_score, c.kyc_status
+                ORDER BY c.risk_score DESC NULLS LAST, transaction_count DESC
                 LIMIT 10
                 """,
                 datetime.now() - timedelta(days=90),
@@ -236,8 +237,8 @@ class KYCDatabaseService:
                     "name": f"{row['first_name'] or ''} {row['last_name'] or ''}".strip() or row['company_name'],
                     "similarity_score": self._calculate_similarity_score(customer_profile, dict(row)),
                     "risk_comparison": {
-                        "risk_category": row['risk_category'],
-                        "risk_score": row['overall_risk_score'],
+                        "risk_level": row['risk_level'],
+                        "risk_score": row['risk_score'],
                         "kyc_status": row['kyc_status']
                     },
                     "activity_comparison": {
@@ -255,6 +256,17 @@ class KYCDatabaseService:
         
         async with self.get_postgres_connection() as conn:
             try:
+                # Check for existing sale with same reference to prevent duplicates
+                sale_reference = sale_data.get('sale_reference')
+                if sale_reference:
+                    existing_sale = await conn.fetchrow(
+                        "SELECT id FROM sales WHERE sale_reference = $1", 
+                        sale_reference
+                    )
+                    if existing_sale:
+                        logger.warning(f"Sale with reference {sale_reference} already exists: {existing_sale['id']}")
+                        return str(existing_sale['id'])  # Return existing sale ID instead of creating duplicate
+                
                 # Generate sale ID
                 sale_id = str(uuid.uuid4())
                 

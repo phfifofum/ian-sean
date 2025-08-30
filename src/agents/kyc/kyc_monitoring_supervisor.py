@@ -47,6 +47,7 @@ class MonitoringState(TypedDict):
     messages: Annotated[List[BaseMessage], add_messages]
     customer_id: str
     request_type: str  # Should be "monitoring"
+    customer_data: Dict[str, Any]  # CRITICAL: Contains sale/transaction data from master state
     
     # TRANSACTION CONTEXT
     transaction_id: str
@@ -62,6 +63,10 @@ class MonitoringState(TypedDict):
     final_decision: str  # "pass" or "investigation_required"
     decision_reasoning: List[str]
     risk_level: str  # "LOW", "MEDIUM", "HIGH" - shared with master state
+    
+    # COMBINED RISK INDICATORS (shared across workers)
+    combined_risk_indicators: List[str]  # All risk indicators from all workers combined
+    all_risk_factors: List[str]  # Detailed risk factors with source attribution
     
     # TASK STATUS TRACKING (matches master state pattern)
     monitoring_supervisor_task_status: str  # 'processing', 'task_complete', 'failed'
@@ -90,50 +95,8 @@ def assign_monitoring_worker(
     """
     return f"ASSIGNED to {worker_name}: {task_description}. Reasoning: {reasoning}"
 
-# ==================== MOCK SERVICES ====================
-
-class MockMonitoringDatabase:
-    """Mock database service for transaction monitoring"""
-    
-    async def get_transaction_details(self, transaction_id: str) -> Dict[str, Any]:
-        return {
-            "transaction_id": transaction_id,
-            "customer_id": "customer_123",
-            "amount": 5000.00,
-            "currency": "GBP",
-            "transaction_type": "transfer",
-            "timestamp": "2024-01-15T10:30:00",
-            "country_code": "GB",
-            "payment_method": "bank_transfer",
-            "counterparty_id": "cp_456",
-            "counterparty_name": "ABC Limited"
-        }
-    
-    async def get_customer_profile(self, customer_id: str) -> CustomerProfile:
-        from .kyc_state_schemas import CustomerType
-        return CustomerProfile(
-            customer_id=customer_id,
-            customer_type=CustomerType.INDIVIDUAL,
-            risk_category=RiskLevel.MEDIUM,
-            kyc_status="approved",
-            country_code="GB",
-            pep_status=False,
-            is_pep=False,
-            risk_factors=["new_customer"]
-        )
-    
-    async def get_customer_transactions(self, customer_id: str, start_time=None, end_time=None) -> List[Dict[str, Any]]:
-        return [
-            {
-                "transaction_id": f"txn_{i}", 
-                "amount": 1000 + i*100, 
-                "timestamp": "2024-01-15T10:30:00", 
-                "country_code": "GB", 
-                "counterparty_id": f"cp_{i}", 
-                "counterparty_name": f"Company {i}"
-            }
-            for i in range(10)
-        ]
+# ==================== REAL DATABASE INTEGRATION ====================
+# Using real KYCDatabaseService instead of mock data
 
 # ==================== SUPERVISOR CLASS ====================
 
@@ -150,8 +113,16 @@ class SimpleMonitoringSupervisor:
     def __init__(self):
         self.llm = get_supervisor_llm(tools=[assign_monitoring_worker])
         
-        # Mock service for now - will be replaced with real services
-        self.database_service = MockMonitoringDatabase()
+        # Use real KYC database service instead of mock
+        from services.kyc.kyc_database_service import KYCDatabaseService
+        import os
+        self.database_service = KYCDatabaseService(
+            postgres_dsn=os.getenv('POSTGRES_URL', "postgresql://saas_user:devpassword@localhost:5432/saas_agents"),
+            elasticsearch_url=os.getenv('ELASTICSEARCH_URL', "http://localhost:9200"),
+            neo4j_uri=os.getenv('NEO4J_URI', "bolt://localhost:7687"),
+            neo4j_user=os.getenv('NEO4J_USER', "neo4j"),
+            neo4j_password=os.getenv('NEO4J_PASSWORD', "devpassword")
+        )
         
         # Search service for policy compliance
         self.search_util = ElasticAndNeoSearch(
@@ -294,29 +265,99 @@ class SimpleMonitoringSupervisor:
             final_checklist = self._generate_monitoring_checklist(state)
             logger.info(f"📊 FINAL STATUS: {final_checklist['progress']['completed']}/{final_checklist['progress']['total']} phases completed")
             
+            # Only mark workflow as completed if no investigation is required
+            current_decision = state.get('final_decision')
+            if current_decision == "investigation_required":
+                workflow_status = "processing"  # More work needed - investigation required
+            else:
+                workflow_status = "completed"   # Monitoring workflow can end here
+            
             return {
                 "monitoring_supervisor_task_status": "task_complete",
-                "workflow_status": "completed",
-                "messages": (state.get("messages") or []) + [HumanMessage(content=f"MONITORING SUPERVISOR COMPLETE: Decision {state.get('final_decision')}")]
+                "workflow_status": workflow_status,
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"MONITORING SUPERVISOR COMPLETE: Decision {current_decision}")]
             }
         
         # Check if we need to load transaction data first
         if not state.get("transaction_data") or not state.get("customer_id"):
             logger.info("🔄 PHASE: Data Loading & Initialization - Loading transaction data...")
             try:
-                # Use the transaction_id from state or fallback to customer_id as transaction reference
-                txn_id = transaction_id if transaction_id != "unknown" else f"txn_{state.get('customer_id', 'unknown')}"
-                transaction = await self.database_service.get_transaction_details(txn_id)
-                logger.info(f"✅ PHASE COMPLETE: Data Loading - Transaction data loaded for {txn_id}")
-                return {
-                    "transaction_data": transaction,
-                    "customer_id": transaction.get("customer_id", state.get("customer_id", "")),
-                    "messages": (state.get("messages") or []) + [HumanMessage(content=f"Transaction data loaded for {txn_id} - ready for monitoring analysis")]
-                }
+                # Initialize database service
+                await self.database_service.initialize()
+                
+                # For monitoring workflow, we usually have sale/transaction data passed from the sale creation
+                # If no transaction_data in state, try to load from sale reference
+                if not state.get("transaction_data"):
+                    # The transaction_id might be a sale_reference, try to load sale data
+                    if transaction_id and transaction_id != "unknown":
+                        # Try to get sale by reference (not by ID)
+                        query = "SELECT * FROM sales WHERE sale_reference = $1"
+                        result = await self.database_service.postgres_pool.fetchrow(query, transaction_id)
+                        if result:
+                            # Convert row to dict
+                            transaction_data = dict(result)
+                            # Map sale data to transaction format
+                            transaction = {
+                                "transaction_id": transaction_data.get("sale_reference", transaction_id),
+                                "customer_id": transaction_data.get("customer_id", ""),
+                                "amount": float(transaction_data.get("total_amount", 0)),
+                                "currency": transaction_data.get("currency", "USD"),
+                                "transaction_type": "precious_metals_purchase",
+                                "timestamp": str(transaction_data.get("sale_date", "")),
+                                "country_code": "US",  # Default, could be extracted from customer profile
+                                "payment_method": transaction_data.get("payment_method", ""),
+                                "counterparty_id": transaction_data.get("customer_id", ""),
+                                "counterparty_name": "Precious Metals Purchase",
+                                "sale_data": transaction_data  # Keep original sale data
+                            }
+                            logger.info(f"✅ PHASE COMPLETE: Data Loading - Sale data loaded for {transaction_id}")
+                            logger.info(f"   Amount: {transaction['currency']}{transaction['amount']:,.2f}")
+                            logger.info(f"   Payment Method: {transaction['payment_method']}")
+                            return {
+                                "transaction_data": transaction,
+                                "customer_id": transaction.get("customer_id", state.get("customer_id", "")),
+                                "messages": (state.get("messages") or []) + [HumanMessage(content=f"Transaction data loaded for {transaction_id} - ready for monitoring analysis")]
+                            }
+                
+                # Fallback: use existing customer_data if available (from API call)
+                customer_data = state.get("customer_data", {})
+                if customer_data and isinstance(customer_data, dict):
+                    # Map customer_data (which might be sale data) to transaction format
+                    transaction = {
+                        "transaction_id": customer_data.get("sale_reference", transaction_id),
+                        "customer_id": customer_data.get("customer_id", state.get("customer_id", "")),
+                        "amount": float(customer_data.get("total_amount", 0)),
+                        "currency": customer_data.get("currency", "USD"),
+                        "transaction_type": "precious_metals_purchase", 
+                        "timestamp": str(customer_data.get("sale_date", "")),
+                        "country_code": "US",  # Default
+                        "payment_method": customer_data.get("payment_method", ""),
+                        "counterparty_id": customer_data.get("customer_id", ""),
+                        "counterparty_name": "Precious Metals Purchase",
+                        "sale_data": customer_data
+                    }
+                    logger.info(f"✅ PHASE COMPLETE: Data Loading - Used customer_data for {transaction_id}")
+                    logger.info(f"   Amount: {transaction['currency']}{transaction['amount']:,.2f}")
+                    logger.info(f"   Payment Method: {transaction['payment_method']}")
+                    return {
+                        "transaction_data": transaction,
+                        "customer_id": transaction.get("customer_id", state.get("customer_id", "")),
+                        "messages": (state.get("messages") or []) + [HumanMessage(content=f"Transaction data loaded from customer_data for {transaction_id}")]
+                    }
+                
+                # If we get here, we couldn't load transaction data
+                raise ValueError(f"Could not load transaction data for {transaction_id}")
+                
             except Exception as e:
                 logger.error(f"❌ PHASE FAILED: Data Loading - {e}")
                 # NO FALLBACKS - let error propagate
                 raise e
+            finally:
+                # Close database connection
+                try:
+                    await self.database_service.close()
+                except:
+                    pass
         
         # Determine completed workers and next actions based on checklist
         current_phase = checklist["progress"]["current_phase"]
@@ -364,12 +405,18 @@ class SimpleMonitoringSupervisor:
             logger.info(f"✅ SUPERVISOR DECISION: {final_decision} for transaction {state['transaction_id']}")
             logger.info(f"📊 FINAL STATUS: 6/6 phases completed (100%)")
             
+            # Set appropriate workflow status based on decision
+            if final_decision == "investigation_required":
+                workflow_status = "processing"  # More work needed - investigation required
+            else:
+                workflow_status = "completed"   # Monitoring workflow can end here
+            
             return {
                 "final_decision": final_decision,
                 "risk_level": final_risk_level,
                 "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
                 "monitoring_supervisor_task_status": "task_complete",
-                "workflow_status": "completed",
+                "workflow_status": workflow_status,
                 "messages": (state.get("messages") or []) + [HumanMessage(content=f"SUPERVISOR FINAL DECISION: {reasoning}")]
             }
         
@@ -454,66 +501,69 @@ class SimpleMonitoringSupervisor:
     # ==================== WORKER NODES ====================
     
     async def transaction_risk_analyzer_worker(self, state: MonitoringState) -> Dict[str, Any]:
-        """Analyze individual transaction for risk flags with handoff tracking"""
+        """Analyze transaction-specific risk factors (amount, payment method, addresses)"""
         logger.info("=== WORKER: Transaction Risk Analyzer ===")
         
         # Log handoff context from supervisor
         transaction_id = state.get("transaction_id", "unknown")
         checklist = self._generate_monitoring_checklist(state)
         logger.info(f"🔄 HANDOFF RECEIVED: Transaction Risk Analysis for {transaction_id}")
-        logger.info(f"📊 CHECKLIST CONTEXT: Phase 1/6 - Analyzing individual transaction risk patterns")
+        logger.info(f"📊 CHECKLIST CONTEXT: Phase 1/6 - Analyzing transaction-specific risk factors")
         logger.info(f"🎯 WORKER OBJECTIVE: {checklist['phases']['transaction_risk']['description']}")
         
         try:
             transaction = state.get("transaction_data", {})
             risk_indicators = []
             
-            # Policy-based risk indicator assessment
+            # Extract transaction-specific data
             amount = float(transaction.get("amount", 0))
             payment_method = transaction.get("payment_method", "")
             country_code = transaction.get("country_code", "GB")
-            timestamp_str = transaction.get("timestamp", datetime.now().isoformat())
+            timestamp_str = str(transaction.get("timestamp", datetime.now().isoformat()))
             
-            # Check against policy-defined risk indicators
+            logger.info(f"💰 Transaction Details:")
+            logger.info(f"   Amount: £{amount:,.2f}")
+            logger.info(f"   Payment Method: {payment_method}")
+            logger.info(f"   Country: {country_code}")
+            
+            # Transaction amount risk assessment
             if amount > self.thresholds["high_amount"]:
                 risk_indicators.append("high_amount_transaction")
+                logger.info(f"⚠️ High amount transaction: £{amount:,.2f} > £{self.thresholds['high_amount']:,.2f}")
             
+            # Payment method risk assessment
             if payment_method in ["cash", "cryptocurrency", "money_transfer"]:
                 risk_indicators.append("high_risk_payment_method")
+                logger.info(f"⚠️ High-risk payment method: {payment_method}")
             
+            # Transaction country risk (from transaction location, not customer profile)
             high_risk_countries = ["AF", "IR", "KP", "SY", "RU", "BY"]
             if country_code in high_risk_countries:
-                risk_indicators.append("high_risk_jurisdiction")
+                risk_indicators.append("high_risk_transaction_jurisdiction")
+                logger.info(f"⚠️ Transaction from high-risk jurisdiction: {country_code}")
             
+            # Transaction timing analysis (if timestamp available)
             try:
                 timestamp = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
                 if timestamp.hour < 6 or timestamp.hour > 23:
-                    risk_indicators.append("unusual_time")
+                    risk_indicators.append("unusual_transaction_time")
+                    logger.info(f"⚠️ Transaction at unusual time: {timestamp.hour}:00")
             except:
-                logger.warning("Could not parse timestamp for time-based risk analysis")
+                logger.warning("Could not parse timestamp for timing analysis")
             
-            # Determine qualitative risk level from policy context
-            indicator_count = len(risk_indicators)
-            if indicator_count >= self.thresholds["high_risk_indicators"]:
-                risk_level = "HIGH"
-            elif indicator_count >= self.thresholds["medium_risk_indicators"]:
-                risk_level = "MEDIUM"
-            else:
-                risk_level = "LOW"
-            
+            # Note: No risk level determination here - will be done in risk scoring engine
             analysis_result = {
                 "risk_indicators": risk_indicators,
-                "risk_level": risk_level,
                 "amount": amount,
                 "payment_method": payment_method,
                 "country_code": country_code,
                 "analysis_timestamp": datetime.now().isoformat()
             }
             
-            reasoning = f"Transaction risk analysis: {len(risk_indicators)} risk indicators, risk level: {risk_level}"
+            reasoning = f"Transaction analysis: {len(risk_indicators)} risk indicators from transaction data: {risk_indicators}"
             
-            # Log completion with handoff context
-            logger.info(f"✅ WORKER COMPLETE: Transaction Risk Analysis finished - {len(risk_indicators)} indicators, risk level: {risk_level}")
+            # Log completion
+            logger.info(f"✅ WORKER COMPLETE: Transaction Risk Analysis finished - {len(risk_indicators)} indicators")
             logger.info(f"🔄 HANDOFF BACK: Returning to supervisor with transaction analysis results")
             
             # LOG WORKER OUTPUT BEFORE RETURN
@@ -521,13 +571,15 @@ class SimpleMonitoringSupervisor:
             logger.info(f"   Analysis Result: {analysis_result}")
             logger.info(f"   Decision Reasoning: {reasoning}")
             logger.info(f"   Key Return Values:")
-            logger.info(f"     - risk_level: {risk_level}")
             logger.info(f"     - risk_indicators: {risk_indicators} (count: {len(risk_indicators)})")
             
             return {
                 "transaction_risk_analysis": analysis_result,
                 "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
-                "messages": (state.get("messages") or []) + [HumanMessage(content=f"TRANSACTION RISK ANALYZER COMPLETE: {reasoning}")]
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"TRANSACTION RISK ANALYZER COMPLETE: {reasoning}")],
+                # Shared keys for combining across workers
+                "combined_risk_indicators": (state.get("combined_risk_indicators") or []) + risk_indicators,
+                "all_risk_factors": (state.get("all_risk_factors") or []) + [f"Transaction: {indicator}" for indicator in risk_indicators]
             }
             
         except Exception as e:
@@ -536,138 +588,483 @@ class SimpleMonitoringSupervisor:
             raise e
     
     async def customer_history_analyzer_worker(self, state: MonitoringState) -> Dict[str, Any]:
-        """Analyze customer transaction patterns and velocity"""
+        """Analyze customer profile and trading history for risk assessment"""
         logger.info("=== WORKER: Customer History Analyzer ===")
         
         try:
-            customer_id = state.get("customer_id", "")
+            customer_id = str(state.get("customer_id", ""))  # Ensure customer_id is always a string
             current_amount = float(state.get("transaction_data", {}).get("amount", 0))
             
-            # Get recent transactions
-            recent_transactions = await self.database_service.get_customer_transactions(
-                customer_id,
-                start_time=datetime.now() - timedelta(days=30),
-                end_time=datetime.now()
-            )
+            logger.info(f"🔍 Processing customer_id: {customer_id} (type: {type(customer_id)})")
+            logger.info(f"🔍 Transaction amount: {current_amount}")
+            logger.info(f"🔍 State keys: {list(state.keys())}")
             
-            # Calculate baseline metrics
-            if recent_transactions:
-                avg_amount = sum(float(t["amount"]) for t in recent_transactions) / len(recent_transactions)
-                transaction_count = len(recent_transactions)
-            else:
-                avg_amount = 1000.0
-                transaction_count = 0
+            # Initialize database and get comprehensive customer profile
+            await self.database_service.initialize()
+            logger.info(f"🔍 About to call get_customer_profile with customer_id: {customer_id}")
+            customer_profile = await self.database_service.get_customer_profile(customer_id)
+            logger.info(f"🔍 Customer profile result: {type(customer_profile)} - {customer_profile is not None}")
+            customer_risk_indicators = []
             
-            # Qualitative customer history analysis (no numerical scoring)
-            velocity_indicators = []
+            logger.info(f"👤 Customer Profile Analysis:")
             
-            # Only flag truly suspicious patterns - no normal business activity
-            # For a qualitative system, we only care about clear policy violations
+            # Check if customer profile exists
+            if customer_profile is None:
+                logger.error(f"❌ Customer profile not found for customer_id: {customer_id}")
+                # Return error analysis indicating customer not found
+                return {
+                    "customer_profile_analysis": {
+                        "error": "customer_not_found",
+                        "customer_id": customer_id,
+                        "risk_indicators": ["customer_profile_not_found"],
+                        "message": f"Customer profile not found in database for ID: {customer_id}"
+                    }
+                }
             
-            # Extremely high frequency (potential money laundering)
-            if transaction_count > 100:  # Much higher threshold
-                velocity_indicators.append("extremely_high_frequency")
+            # PEP (Politically Exposed Person) Status
+            if getattr(customer_profile, 'is_pep', False):
+                customer_risk_indicators.append("politically_exposed_person")
+                logger.info(f"⚠️ Customer is PEP: {getattr(customer_profile, 'pep_category', 'N/A')}")
             
-            # Potential structuring (only if clear pattern)
-            structuring_score = await self._detect_structuring_pattern(recent_transactions)
-            if structuring_score > 0.7:  # Higher threshold - only clear structuring
-                velocity_indicators.append("clear_structuring_pattern")
+            # Risk Level from customer profile
+            risk_level_value = getattr(customer_profile, 'risk_level', 'medium')
+            customer_risk_level = (risk_level_value or 'medium').upper()
+            if customer_risk_level == 'HIGH':
+                customer_risk_indicators.append("high_risk_customer_profile")
+                logger.info(f"⚠️ Customer has HIGH risk profile")
+            elif customer_risk_level == 'VERY_HIGH':
+                customer_risk_indicators.append("very_high_risk_customer_profile")
+                logger.info(f"⚠️ Customer has VERY HIGH risk profile")
+            
+            # Enhanced Due Diligence (EDD) Requirements
+            if getattr(customer_profile, 'edd_required', False):
+                customer_risk_indicators.append("enhanced_due_diligence_required")
+                logger.info(f"⚠️ Customer requires Enhanced Due Diligence")
+            
+            # Sanctions Screening Results
+            if getattr(customer_profile, 'sanctions_match_found', False):
+                customer_risk_indicators.append("sanctions_match_found")
+                logger.info(f"⚠️ Customer has sanctions screening matches")
+            
+            # Country Risk (from customer profile)
+            customer_country = getattr(customer_profile, 'country', 'GB')
+            high_risk_countries = ["AF", "IR", "KP", "SY", "RU", "BY"]
+            if customer_country in high_risk_countries:
+                customer_risk_indicators.append("high_risk_jurisdiction_customer")
+                logger.info(f"⚠️ Customer from high-risk jurisdiction: {customer_country}")
+            
+            # Identity Verification Status
+            if not getattr(customer_profile, 'identity_verified', False):
+                customer_risk_indicators.append("identity_not_verified")
+                logger.info(f"⚠️ Customer identity not fully verified")
+            
+            # Address Verification Status  
+            if not getattr(customer_profile, 'address_verified', False):
+                customer_risk_indicators.append("address_not_verified")
+                logger.info(f"⚠️ Customer address not verified")
+            
+            # Account Status Issues
+            account_status = getattr(customer_profile, 'account_status', 'active')
+            if account_status in ['suspended', 'restricted']:
+                customer_risk_indicators.append("restricted_account_status")
+                logger.info(f"⚠️ Customer account status: {account_status}")
+            
+            # Compliance Status
+            compliance_status = getattr(customer_profile, 'compliance_status', 'compliant')
+            if compliance_status != 'compliant':
+                customer_risk_indicators.append("non_compliant_status")
+                logger.info(f"⚠️ Customer compliance status: {compliance_status}")
+            
+            # Source of Wealth/Funds Issues
+            if not getattr(customer_profile, 'source_of_wealth', ''):
+                customer_risk_indicators.append("undeclared_source_of_wealth")
+                logger.info(f"⚠️ Customer has not declared source of wealth")
+                
+            if getattr(customer_profile, 'source_verification_status', 'pending') != 'verified':
+                customer_risk_indicators.append("unverified_source_of_funds")
+                logger.info(f"⚠️ Customer source of funds not verified")
+            
+            # TRADING VOLUME & FREQUENCY ANALYSIS (customer profile limits vs transaction history)
+            logger.info(f"📈 Trading Volume Analysis:")
+            try:
+                # Get customer's declared trading limits from profile
+                expected_monthly_volume = getattr(customer_profile, 'expected_monthly_volume', 0) or 0
+                annual_trading_limit = getattr(customer_profile, 'annual_trading_limit', 0) or 0
+                single_transaction_limit = getattr(customer_profile, 'single_transaction_limit', 0) or 0
+                
+                logger.info(f"   Expected Monthly Volume: £{expected_monthly_volume:,.2f}")
+                logger.info(f"   Annual Trading Limit: £{annual_trading_limit:,.2f}")
+                logger.info(f"   Single Transaction Limit: £{single_transaction_limit:,.2f}")
+                
+                # Get customer's actual transaction history using available method
+                logger.info(f"🔍 About to call get_customer_transaction_patterns with customer_id: {customer_id} (type: {type(customer_id)})")
+                transaction_patterns = await self.database_service.get_customer_transaction_patterns(customer_id, days=30)
+                logger.info(f"🔍 Transaction patterns result: {type(transaction_patterns)}")
+                transaction_history = {
+                    'current_month_total': transaction_patterns.get('monthly_total', 0),
+                    'current_year_total': transaction_patterns.get('yearly_total', 0),
+                    'last_7_days': transaction_patterns.get('recent_transactions', [])[:10],  # Last 7 days approximation
+                    'last_48_hours': transaction_patterns.get('recent_transactions', [])[:2],  # Last 48 hours approximation
+                    'current_month_count': len(transaction_patterns.get('recent_transactions', []))
+                }
+                current_month_total = transaction_history.get('current_month_total', 0)
+                current_year_total = transaction_history.get('current_year_total', 0)
+                
+                logger.info(f"   Current Month Total: £{current_month_total:,.2f}")
+                logger.info(f"   Current Year Total: £{current_year_total:,.2f}")
+                
+                # Check single transaction limits
+                if single_transaction_limit > 0 and current_amount > single_transaction_limit:
+                    customer_risk_indicators.append("exceeds_single_transaction_limit")
+                    logger.info(f"⚠️ Transaction exceeds single transaction limit (£{current_amount:,.2f} > £{single_transaction_limit:,.2f})")
+                
+                # Check cumulative monthly limits
+                if expected_monthly_volume > 0:
+                    projected_month_total = current_month_total + current_amount
+                    if projected_month_total > expected_monthly_volume:
+                        customer_risk_indicators.append("exceeds_monthly_volume_limit")
+                        logger.info(f"⚠️ Transaction would exceed monthly volume limit (£{projected_month_total:,.2f} > £{expected_monthly_volume:,.2f})")
+                        
+                    # Flag if single transaction is disproportionately large
+                    if current_amount > (expected_monthly_volume * 0.5):  
+                        customer_risk_indicators.append("large_proportion_of_monthly_volume")
+                        logger.info(f"⚠️ Single transaction >50% of monthly volume (£{current_amount:,.2f} vs £{expected_monthly_volume:,.2f})")
+                
+                # Check cumulative annual limits
+                if annual_trading_limit > 0:
+                    projected_year_total = current_year_total + current_amount
+                    if projected_year_total > annual_trading_limit:
+                        customer_risk_indicators.append("exceeds_annual_trading_limit")
+                        logger.info(f"⚠️ Transaction would exceed annual trading limit (£{projected_year_total:,.2f} > £{annual_trading_limit:,.2f})")
+                
+                # Check velocity patterns - rapid succession of transactions
+                recent_transactions = transaction_history.get('last_7_days', [])
+                if len(recent_transactions) > 10:  
+                    customer_risk_indicators.append("high_transaction_velocity")
+                    logger.info(f"⚠️ High transaction velocity: {len(recent_transactions)} transactions in last 7 days")
+                
+                # Check for multiple purchases in 48 hours
+                transactions_48h = transaction_history.get('last_48_hours', [])
+                if len(transactions_48h) >= 1:  
+                    customer_risk_indicators.append("multiple_purchases_48_hours")
+                    logger.info(f"⚠️ Multiple purchases within 48 hours: {len(transactions_48h) + 1} transactions (including current)")
+                
+                # Check for more than 5 transactions in current month
+                transactions_current_month = transaction_history.get('current_month_count', 0)
+                if transactions_current_month >= 5:  
+                    customer_risk_indicators.append("excessive_monthly_transaction_frequency")
+                    logger.info(f"⚠️ Excessive monthly frequency: {transactions_current_month + 1} transactions this month (including current)")
+                    
+            except Exception as volume_error:
+                logger.warning(f"Could not complete trading volume analysis: {volume_error}")
             
             analysis_result = {
-                "recent_transaction_count": transaction_count,
-                "average_amount": avg_amount,
-                "velocity_indicators": velocity_indicators,
-                "structuring_score": structuring_score,
-                "analysis_timestamp": datetime.now().isoformat(),
-                "analysis_type": "qualitative_only"
+                "customer_risk_indicators": customer_risk_indicators,
+                "customer_risk_level": customer_risk_level,
+                "is_pep": getattr(customer_profile, 'is_pep', False),
+                "country": customer_country,
+                "identity_verified": getattr(customer_profile, 'identity_verified', False),
+                "address_verified": getattr(customer_profile, 'address_verified', False),
+                "edd_required": getattr(customer_profile, 'edd_required', False),
+                "sanctions_match": getattr(customer_profile, 'sanctions_match_found', False),
+                "analysis_timestamp": datetime.now().isoformat()
             }
             
-            reasoning = f"Customer history analysis: {len(velocity_indicators)} suspicious patterns found: {velocity_indicators}"
+            reasoning = f"Customer profile analysis: {len(customer_risk_indicators)} risk indicators from customer profile and trading history: {customer_risk_indicators}"
             
             # LOG WORKER OUTPUT BEFORE RETURN
             logger.info("📤 CUSTOMER HISTORY ANALYZER WORKER OUTPUT:")
             logger.info(f"   Analysis Result: {analysis_result}")
             logger.info(f"   Decision Reasoning: {reasoning}")
             logger.info(f"   Key Return Values:")
-            logger.info(f"     - velocity_indicators: {velocity_indicators} (count: {len(velocity_indicators)})")
-            logger.info(f"     - transaction_count: {transaction_count}")
-            logger.info(f"     - analysis_type: {analysis_result['analysis_type']}")
+            logger.info(f"     - customer_risk_indicators: {customer_risk_indicators} (count: {len(customer_risk_indicators)})")
+            logger.info(f"     - customer_risk_level: {customer_risk_level}")
+            logger.info(f"     - is_pep: {getattr(customer_profile, 'is_pep', False)}")
             
             return {
                 "customer_history_analysis": analysis_result,
                 "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
-                "messages": (state.get("messages") or []) + [HumanMessage(content=f"CUSTOMER HISTORY ANALYZER COMPLETE: {reasoning}")]
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"CUSTOMER HISTORY ANALYZER COMPLETE: {reasoning}")],
+                # Shared keys for combining across workers
+                "combined_risk_indicators": (state.get("combined_risk_indicators") or []) + customer_risk_indicators,
+                "all_risk_factors": (state.get("all_risk_factors") or []) + [f"Customer Profile: {indicator}" for indicator in customer_risk_indicators]
             }
             
         except Exception as e:
             logger.error(f"Customer history analysis failed: {e}")
             # NO FALLBACKS - let error propagate
             raise e
+        finally:
+            # Close database connection
+            try:
+                await self.database_service.close()
+            except:
+                pass
     
     async def policy_compliance_checker_worker(self, state: MonitoringState) -> Dict[str, Any]:
-        """Check transaction against KYC policies and limits"""
+        """Check policy compliance using thresholds from risk matrices and KYC status"""
         logger.info("=== WORKER: Policy Compliance Checker ===")
         
         try:
-            customer_id = state.get("customer_id", "")
-            transaction_amount = float(state.get("transaction_data", {}).get("amount", 0))
+            # Get data from previous workers
+            transaction_analysis = state.get("transaction_risk_analysis", {})
+            customer_analysis = state.get("customer_history_analysis", {})
+            customer_id = str(state.get("customer_id", ""))  # Ensure customer_id is always a string
             
-            # Get customer profile
-            customer_profile = await self.database_service.get_customer_profile(customer_id)
+            logger.info("📋 Policy Compliance Analysis:")
+            logger.info(f"   Transaction Analysis: {transaction_analysis}")
+            logger.info(f"   Customer Analysis: {customer_analysis}")
             
-            # Policy compliance check using search utility
-            policy_query = f"transaction limit compliance customer risk {customer_profile.risk_category.value} amount {transaction_amount}"
+            # Extract key data
+            transaction_amount = transaction_analysis.get("amount", 0)
+            payment_method = transaction_analysis.get("payment_method", "")
+            transaction_country = transaction_analysis.get("country_code", "GB")
+            
+            customer_risk_level = customer_analysis.get("customer_risk_level", "MEDIUM")
+            is_pep = customer_analysis.get("is_pep", False)
+            customer_country = customer_analysis.get("country", "GB")
+            edd_required = customer_analysis.get("edd_required", False)
+            sanctions_match = customer_analysis.get("sanctions_match", False)
+            identity_verified = customer_analysis.get("identity_verified", False)
+            address_verified = customer_analysis.get("address_verified", False)
+            
+            # Get customer KYC approval status
+            try:
+                await self.database_service.initialize()
+                customer_profile = await self.database_service.get_customer_profile(customer_id)
+                kyc_status = getattr(customer_profile, 'kyc_status', 'pending')
+                kyc_approved = kyc_status in ['approved', 'completed']
+                account_status = getattr(customer_profile, 'account_status', 'pending')
+                
+                logger.info(f"👤 Customer KYC Status: {kyc_status} (Approved: {kyc_approved})")
+                logger.info(f"👤 Account Status: {account_status}")
+            except Exception as e:
+                logger.warning(f"Could not retrieve KYC status: {e}")
+                kyc_approved = False
+                kyc_status = "unknown"
+            
+            # ==================== LLM-POWERED POLICY COMPLIANCE ANALYSIS ====================
+            
+            # Step 1: Gather comprehensive data for LLM analysis
+            logger.info("🤖 LLM-Powered Policy Compliance Analysis")
+            
+            # Prepare customer profile data for LLM
+            customer_context = {
+                "customer_id": customer_id,
+                "kyc_status": kyc_status,
+                "kyc_approved": kyc_approved,
+                "account_status": account_status,
+                "customer_risk_level": customer_risk_level,
+                "is_pep": is_pep,
+                "identity_verified": identity_verified,
+                "address_verified": address_verified,
+                "edd_required": edd_required,
+                "sanctions_match": sanctions_match,
+                "customer_country": customer_country
+            }
+            
+            # Prepare transaction context for LLM
+            transaction_context = {
+                "amount": transaction_amount,
+                "payment_method": payment_method,
+                "transaction_country": transaction_country,
+                "currency": "GBP",
+                "transaction_type": "precious_metals_purchase"
+            }
+            
+            logger.info(f"📊 Customer Context: {customer_context}")
+            logger.info(f"💰 Transaction Context: {transaction_context}")
+            
+            # Step 2: LLM Policy Analysis Strategy
+            logger.info("🧠 Phase 1: LLM Policy Analysis Strategy")
+            
+            policy_strategy_prompt = f"""
+You are a compliance expert analyzing a precious metals transaction for policy compliance.
+
+CUSTOMER PROFILE:
+{customer_context}
+
+CURRENT TRANSACTION:
+{transaction_context}
+
+Based on this customer's profile and the current transaction, analyze:
+
+1. POLICY AREAS TO INVESTIGATE:
+   - What specific compliance policies need to be checked?
+   - Which regulatory thresholds might apply?
+   - What risk factors need investigation?
+
+2. SEARCH STRATEGY:
+   - What are the 3-5 most important policy searches needed?
+   - What specific terms should be used in policy database searches?
+   - What compliance areas have highest priority?
+
+3. PRELIMINARY RISK ASSESSMENT:
+   - What immediate compliance concerns exist?
+   - Are there any automatic triggers (PEP, sanctions, account status)?
+   - What is the preliminary compliance risk level?
+
+Provide a structured analysis with specific policy search recommendations.
+"""
             
             try:
-                # Search for relevant policies using correct method
-                search_results = await self.search_util.db_search(
-                    query=policy_query,
-                    limit=5,
-                    search_mode="term",
-                    agent_type="kyc_compliance"
+                # Import LLM (Claude 4 Sonnet)
+                from langchain_anthropic import ChatAnthropic
+                from langchain_core.messages import SystemMessage, HumanMessage
+                
+                policy_llm = ChatAnthropic(
+                    model="claude-sonnet-4-20250514",  # Latest Claude 4 Sonnet model
+                    temperature=0.1,  # Low temperature for consistent compliance analysis
+                    max_tokens=2000
                 )
-                policy_guidance = search_results.get("summary", "No specific policy guidance found")
-            except Exception as search_error:
-                logger.warning(f"Policy search failed: {search_error}")
-                policy_guidance = "Policy search unavailable - using standard limits"
+                
+                policy_strategy_response = await policy_llm.ainvoke([
+                    SystemMessage(content="You are a compliance expert specializing in AML/KYC policy analysis for precious metals trading."),
+                    HumanMessage(content=policy_strategy_prompt)
+                ])
+                
+                llm_policy_strategy = policy_strategy_response.content
+                logger.info(f"🎯 LLM Policy Strategy: {llm_policy_strategy[:500]}...")
+                
+            except Exception as llm_error:
+                logger.error(f"LLM policy strategy analysis failed: {llm_error}")
+                llm_policy_strategy = "LLM analysis unavailable - using fallback analysis"
             
-            # Compliance analysis
-            compliance_violations = []
-            compliance_risk = 0
+            # Step 3: Execute Targeted Policy Searches Based on LLM Strategy
+            logger.info("🔍 Phase 2: Targeted Policy Searches")
             
-            # Standard limits check
-            approved_limit = 50000  # Would come from actual KYC data
-            if transaction_amount > approved_limit:
-                compliance_violations.append("exceeds_approved_limit")
-                compliance_risk += 40
+            # Extract search queries from LLM strategy (or use fallback)
+            policy_searches = [
+                f"KYC approval requirements {customer_risk_level} risk customer transaction £{transaction_amount}",
+                f"{payment_method} payment method compliance thresholds precious metals",
+                f"PEP politically exposed person transaction monitoring £{transaction_amount}" if is_pep else f"transaction monitoring thresholds {customer_risk_level} risk",
+                f"sanctions screening enhanced due diligence compliance requirements" if sanctions_match else f"{customer_country} jurisdiction risk requirements",
+                f"identity verification address verification transaction thresholds £{transaction_amount}"
+            ]
             
-            # Risk-based limits
-            if customer_profile.risk_category == RiskLevel.HIGH and transaction_amount > 25000:
-                compliance_violations.append("high_risk_customer_large_transaction")
-                compliance_risk += 30
+            policy_search_results = []
             
-            # PEP compliance
-            if customer_profile.is_pep and transaction_amount > 10000:
-                compliance_violations.append("pep_large_transaction")
-                compliance_risk += 35
+            for search_query in policy_searches:
+                try:
+                    logger.info(f"   🔍 Searching: {search_query}")
+                    
+                    search_result = await self.search_util.db_search(
+                        query=search_query,
+                        limit=5,
+                        search_mode="term",
+                        agent_type="kyc_compliance"
+                    )
+                    
+                    policy_search_results.append({
+                        "query": search_query,
+                        "summary": search_result.get("summary", "No policy found"),
+                        "article_count": len(search_result.get("articles", [])),
+                        "articles": search_result.get("articles", [])[:3]  # Top 3 articles
+                    })
+                    
+                except Exception as search_error:
+                    logger.warning(f"Policy search failed for '{search_query}': {search_error}")
+                    policy_search_results.append({
+                        "query": search_query,
+                        "summary": "Search failed",
+                        "error": str(search_error)
+                    })
             
-            # Cross-border compliance
-            country_code = state.get("transaction_data", {}).get("country_code", "GB")
-            if country_code != "GB" and transaction_amount > 15000:
-                compliance_violations.append("cross_border_high_value")
-                compliance_risk += 25
+            # Step 4: LLM Policy Application and Final Decision
+            logger.info("⚖️ Phase 3: LLM Policy Application and Decision")
+            
+            policy_application_prompt = f"""
+You are a compliance expert making the final policy compliance decision.
+
+CUSTOMER PROFILE:
+{customer_context}
+
+CURRENT TRANSACTION:
+{transaction_context}
+
+POLICY SEARCH RESULTS:
+{policy_search_results}
+
+Based on the policy search results and customer/transaction context, provide:
+
+1. COMPLIANCE VIOLATIONS:
+   - List specific compliance violations (if any)
+   - Use clear violation codes (e.g., "transaction_requires_kyc_approval", "pep_enhanced_monitoring_required")
+   - Explain the policy basis for each violation
+
+2. COMPLIANCE DECISION:
+   - Should this transaction be: APPROVED, FLAGGED_FOR_REVIEW, or REJECTED?
+   - What is the primary compliance reasoning?
+   - What risk factors drove the decision?
+
+3. REQUIRED ACTIONS:
+   - What specific actions are needed (if any)?
+   - What monitoring requirements apply?
+   - What documentation is needed?
+
+Provide a structured compliance decision with clear reasoning.
+"""
+            
+            try:
+                policy_decision_response = await policy_llm.ainvoke([
+                    SystemMessage(content="You are a compliance expert making final policy compliance decisions based on search results."),
+                    HumanMessage(content=policy_application_prompt)
+                ])
+                
+                llm_compliance_decision = policy_decision_response.content
+                logger.info(f"✅ LLM Compliance Decision: {llm_compliance_decision[:500]}...")
+                
+                # Extract compliance violations from LLM response (simple pattern matching)
+                compliance_violations = []
+                llm_decision_lower = llm_compliance_decision.lower()
+                
+                # Pattern matching for common violation types
+                if "transaction_requires_kyc_approval" in llm_decision_lower or "kyc approval" in llm_decision_lower:
+                    compliance_violations.append("transaction_requires_kyc_approval")
+                if "pep_enhanced_monitoring" in llm_decision_lower or "pep monitoring" in llm_decision_lower:
+                    compliance_violations.append("pep_enhanced_monitoring_required") 
+                if "identity_verification" in llm_decision_lower:
+                    compliance_violations.append("identity_verification_required")
+                if "sanctions" in llm_decision_lower and "prohibition" in llm_decision_lower:
+                    compliance_violations.append("sanctions_match_prohibition")
+                if "high_risk_payment" in llm_decision_lower:
+                    compliance_violations.append("high_risk_payment_requires_kyc")
+                if "threshold" in llm_decision_lower and "exceed" in llm_decision_lower:
+                    compliance_violations.append(f"exceeds_{customer_risk_level.lower()}_risk_threshold")
+                    
+                # Fallback: if LLM indicates violations but we can't parse them
+                if ("reject" in llm_decision_lower or "violation" in llm_decision_lower) and not compliance_violations:
+                    compliance_violations.append("llm_identified_policy_violation")
+                
+            except Exception as llm_error:
+                logger.error(f"LLM compliance decision failed: {llm_error}")
+                llm_compliance_decision = "LLM decision unavailable - manual review required"
+                compliance_violations = ["llm_analysis_failed"]
+            
+            logger.info(f"📋 Final Compliance Violations: {compliance_violations}")
             
             analysis_result = {
                 "compliance_violations": compliance_violations,
-                "compliance_risk_score": compliance_risk,
-                "approved_limit": approved_limit,
-                "customer_risk_level": customer_profile.risk_category.value,
-                "pep_status": customer_profile.is_pep,
-                "policy_guidance": policy_guidance,
-                "analysis_timestamp": datetime.now().isoformat()
+                "policy_searches_conducted": policy_searches,
+                "transaction_amount": transaction_amount,
+                "payment_method": payment_method,
+                "customer_risk_level": customer_risk_level,
+                "is_pep": is_pep,
+                "sanctions_match": sanctions_match,
+                "edd_required": edd_required,
+                "analysis_timestamp": datetime.now().isoformat(),
+                # LLM reasoning chain for audit trail
+                "llm_reasoning_chain": {
+                    "policy_strategy_analysis": llm_policy_strategy,
+                    "policy_search_results": policy_search_results,
+                    "compliance_decision": llm_compliance_decision,
+                    "customer_context": customer_context,
+                    "transaction_context": transaction_context,
+                    "model_used": "claude-sonnet-4-20250514"
+                }
             }
             
-            reasoning = f"Policy compliance check: {len(compliance_violations)} violations, risk: {compliance_risk}"
+            reasoning = f"Policy compliance search: {len(compliance_violations)} policy violations found from {len(policy_searches)} searches: {compliance_violations}"
             
             # LOG WORKER OUTPUT BEFORE RETURN
             logger.info("📤 POLICY COMPLIANCE CHECKER WORKER OUTPUT:")
@@ -675,103 +1072,107 @@ class SimpleMonitoringSupervisor:
             logger.info(f"   Decision Reasoning: {reasoning}")
             logger.info(f"   Key Return Values:")
             logger.info(f"     - compliance_violations: {compliance_violations} (count: {len(compliance_violations)})")
-            logger.info(f"     - compliance_risk_score: {compliance_risk}")
-            logger.info(f"     - customer_risk_level: {customer_profile.risk_category.value if 'customer_profile' in locals() else 'N/A'}")
+            logger.info(f"     - policy_searches: {len(policy_searches)} searches conducted")
             
             return {
                 "policy_compliance_check": analysis_result,
                 "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
-                "messages": (state.get("messages") or []) + [HumanMessage(content=f"POLICY COMPLIANCE CHECKER COMPLETE: {reasoning}")]
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"POLICY COMPLIANCE CHECKER COMPLETE: {reasoning}")],
+                # Shared keys for combining across workers
+                "combined_risk_indicators": (state.get("combined_risk_indicators") or []) + compliance_violations,
+                "all_risk_factors": (state.get("all_risk_factors") or []) + [f"Policy Compliance: {violation}" for violation in compliance_violations]
             }
             
         except Exception as e:
             logger.error(f"Policy compliance check failed: {e}")
             # NO FALLBACKS - let error propagate
             raise e
+        finally:
+            # Close database connection
+            try:
+                await self.database_service.close()
+            except:
+                pass
     
     async def risk_scoring_engine_worker(self, state: MonitoringState) -> Dict[str, Any]:
-        """Aggregate all risk scores and provide final assessment"""
+        """Aggregate all risk indicators from workers and provide final assessment"""
         logger.info("=== WORKER: Risk Scoring Engine ===")
         
         try:
-            # Extract qualitative risk levels from policy-based worker results - NO FALLBACKS
-            transaction_risk_analysis = state.get("transaction_risk_analysis", {})
-            customer_history_analysis = state.get("customer_history_analysis", {})
-            policy_compliance_check = state.get("policy_compliance_check", {})
+            # Get combined risk indicators from all workers
+            combined_risk_indicators = state.get("combined_risk_indicators", [])
+            all_risk_factors = state.get("all_risk_factors", [])
             
-            transaction_risk_level = transaction_risk_analysis.get("risk_level")
-            customer_history_indicators = customer_history_analysis.get("velocity_indicators", [])
-            compliance_violations = policy_compliance_check.get("compliance_violations", [])
+            logger.info("🔍 COMBINED RISK ANALYSIS:")
+            logger.info(f"   📊 Total Risk Indicators: {len(combined_risk_indicators)}")
+            logger.info(f"   📋 All Risk Indicators: {combined_risk_indicators}")
+            logger.info(f"   🎯 Detailed Risk Factors:")
+            for factor in all_risk_factors:
+                logger.info(f"      • {factor}")
             
-            # DETAILED LOGGING: Show exactly what each worker returned
-            logger.info("🔍 DETAILED WORKER RESULTS ANALYSIS:")
-            logger.info(f"   📊 Transaction Risk Analysis: {transaction_risk_analysis}")
-            logger.info(f"   📈 Customer History Analysis: {customer_history_analysis}")
-            logger.info(f"   📋 Policy Compliance Check: {policy_compliance_check}")
-            logger.info(f"")
-            logger.info(f"   🎯 EXTRACTED VALUES:")
-            logger.info(f"      Transaction Risk Level: {transaction_risk_level}")
-            logger.info(f"      Customer History Indicators: {customer_history_indicators} (count: {len(customer_history_indicators)})")
-            logger.info(f"      Compliance Violations: {compliance_violations} (count: {len(compliance_violations)})")
+            # Apply the same risk assessment logic from transaction_risk_analyzer_worker
+            # First check for automatic HIGH risk indicators
+            automatic_high_risk_indicators = [
+                "high_risk_payment_method",  # Cash, cryptocurrency, money_transfer
+                "politically_exposed_person",  # PEP from customer profile
+                "high_risk_jurisdiction_customer",  # High-risk countries from customer profile
+                "sanctions_match_found"  # Sanctions matches
+            ]
             
-            # Search for risk matrix policies to determine decision thresholds
-            logger.info("🔍 Searching for risk assessment matrix policies...")
-            search_results = await self.search_util.db_search(
-                query="risk assessment matrix LOW MEDIUM HIGH investigation pass decision thresholds",
-                limit=3
-            )
+            # Check if any automatic HIGH risk indicators are present
+            has_automatic_high_risk = any(indicator in combined_risk_indicators for indicator in automatic_high_risk_indicators)
             
-            # Aggregate risk levels using highest-risk-wins logic
-            risk_levels = [transaction_risk_level] if transaction_risk_level else []
-            logger.info(f"   🎯 RISK AGGREGATION LOGIC:")
-            logger.info(f"      Starting with transaction risk: {risk_levels}")
-            
-            # Add customer history risk only if there are actual indicators
-            if len(customer_history_indicators) > 0:
-                risk_levels.append("MEDIUM")
-                logger.info(f"      Added MEDIUM risk due to {len(customer_history_indicators)} customer history indicators: {customer_history_indicators}")
+            if has_automatic_high_risk:
+                final_risk_level = "HIGH"
+                logger.info(f"⚠️ AUTOMATIC HIGH RISK: Found automatic high-risk indicators")
+                for indicator in automatic_high_risk_indicators:
+                    if indicator in combined_risk_indicators:
+                        logger.info(f"      • {indicator}")
             else:
-                logger.info(f"      No customer history indicators - no risk escalation")
+                # Use new tiered count-based approach for other indicators
+                indicator_count = len(combined_risk_indicators)
+                if indicator_count >= 8:  # 8+ indicators = HIGH
+                    final_risk_level = "HIGH"
+                    logger.info(f"⚠️ HIGH RISK: {indicator_count} indicators (≥8)")
+                elif indicator_count >= 3:  # 3-7 indicators = MEDIUM
+                    final_risk_level = "MEDIUM"
+                    logger.info(f"⚠️ MEDIUM RISK: {indicator_count} indicators (3-7)")
+                else:  # 1-2 indicators = LOW
+                    final_risk_level = "LOW"
+                    logger.info(f"✅ LOW RISK: {indicator_count} indicators (1-2)")
             
-            # Add compliance risk only if there are actual violations
-            if len(compliance_violations) > 0:
-                risk_levels.append("HIGH")
-                logger.info(f"      Added HIGH risk due to {len(compliance_violations)} compliance violations: {compliance_violations}")
-            else:
-                logger.info(f"      No compliance violations - no risk escalation")
-            
-            # Determine overall risk level (highest wins)
-            if "HIGH" in risk_levels:
-                risk_level = "HIGH"
-            elif "MEDIUM" in risk_levels:
-                risk_level = "MEDIUM"
-            else:
-                risk_level = "LOW"
-            
-            # Use policy-based decision matrix: Only HIGH risk requires investigation
-            if risk_level == "HIGH":
+            # Determine recommendation based on final risk level
+            if final_risk_level == "HIGH":
                 recommendation = "investigation_required"
-            else:
+            else:  # LOW or MEDIUM
                 recommendation = "pass"
             
-            logger.info(f"📊 POLICY-BASED RISK ASSESSMENT:")
-            logger.info(f"   Risk Levels Found: {risk_levels}")
-            logger.info(f"   Final Risk Level: {risk_level}")
+            logger.info(f"📊 FINAL RISK ASSESSMENT:")
+            logger.info(f"   Final Risk Level: {final_risk_level}")
             logger.info(f"   Recommendation: {recommendation}")
+            logger.info(f"   Total Risk Indicators: {len(combined_risk_indicators)}")
             logger.info(f"   Policy Basis: Only HIGH risk triggers investigation")
             
             analysis_result = {
-                "risk_level": risk_level,
+                "risk_level": final_risk_level,
                 "recommendation": recommendation,
-                "component_assessments": {
-                    "transaction_risk_level": transaction_risk_level,
-                    "customer_history_indicators": len(customer_history_indicators),
-                    "compliance_violations": len(compliance_violations)
-                },
+                "total_risk_indicators": len(combined_risk_indicators),
+                "all_risk_indicators": combined_risk_indicators,
+                "risk_factors_by_source": all_risk_factors,
+                "automatic_high_risk_triggered": has_automatic_high_risk,
                 "analysis_timestamp": datetime.now().isoformat()
             }
             
-            reasoning = f"Risk scoring: {risk_level} risk level, recommendation: {recommendation}"
+            reasoning = f"Combined risk scoring: {final_risk_level} risk level ({len(combined_risk_indicators)} indicators), recommendation: {recommendation}"
+            
+            # LOG WORKER OUTPUT BEFORE RETURN
+            logger.info("📤 RISK SCORING ENGINE WORKER OUTPUT:")
+            logger.info(f"   Analysis Result: {analysis_result}")
+            logger.info(f"   Decision Reasoning: {reasoning}")
+            logger.info(f"   Key Return Values:")
+            logger.info(f"     - risk_level: {final_risk_level}")
+            logger.info(f"     - recommendation: {recommendation}")
+            logger.info(f"     - total_indicators: {len(combined_risk_indicators)}")
             
             return {
                 "risk_scoring_results": analysis_result,
@@ -785,37 +1186,155 @@ class SimpleMonitoringSupervisor:
             raise e
     
     async def final_decision_maker_worker(self, state: MonitoringState) -> Dict[str, Any]:
-        """Make final pass/investigation decision based on analysis"""
-        logger.info("=== WORKER: Final Decision Maker ===")
+        """Make final pass/investigation decision using LLM analysis of all worker results"""
+        logger.info("=== WORKER: Final Decision Maker (LLM-Powered) ===")
         
         try:
-            # Get qualitative recommendation from risk scoring - NO FALLBACKS  
-            risk_results = state.get("risk_scoring_results", {})
-            recommendation = risk_results.get("recommendation")
-            final_risk_level = risk_results.get("risk_level")
+            # Gather all analysis results for comprehensive LLM decision making
+            transaction_risk = state.get("transaction_risk_analysis", {})
+            customer_history = state.get("customer_history_analysis", {})
+            policy_compliance = state.get("policy_compliance_check", {})
+            risk_scoring = state.get("risk_scoring_results", {})
             
-            # Final decision logic based on qualitative assessment - NO FALLBACKS
-            if recommendation == "investigation_required":
-                final_decision = "investigation_required"
-                decision_reason = f"{final_risk_level} risk level requires investigation"
-            elif recommendation == "pass":
-                final_decision = "pass"
-                decision_reason = f"{final_risk_level} risk level allows transaction to proceed"
-            else:
-                # NO FALLBACKS - if recommendation is missing/invalid, raise error
-                raise ValueError(f"Invalid recommendation from risk scoring: {recommendation}")
+            # Extract key context for LLM analysis
+            transaction_id = state.get("transaction_id", "unknown")
+            compliance_violations = policy_compliance.get("compliance_violations", [])
+            risk_level = risk_scoring.get("risk_level", "UNKNOWN")
+            total_risk_indicators = risk_scoring.get("total_risk_indicators", 0)
+            
+            logger.info(f"🧠 Preparing comprehensive final decision analysis for transaction {transaction_id}")
+            logger.info(f"   📊 Risk Level: {risk_level}")
+            logger.info(f"   🚨 Compliance Violations: {len(compliance_violations)}")
+            logger.info(f"   📈 Total Risk Indicators: {total_risk_indicators}")
+            
+            # Comprehensive LLM decision making prompt
+            final_decision_prompt = f"""
+You are a senior compliance officer making the final decision on a precious metals transaction after comprehensive analysis.
+
+TRANSACTION ID: {transaction_id}
+
+ANALYSIS SUMMARY:
+- Risk Level: {risk_level}
+- Total Risk Indicators: {total_risk_indicators}
+- Compliance Violations: {compliance_violations}
+
+DETAILED WORKER ANALYSIS:
+
+1. TRANSACTION RISK ANALYSIS:
+{transaction_risk}
+
+2. CUSTOMER HISTORY ANALYSIS:  
+{customer_history}
+
+3. POLICY COMPLIANCE CHECK:
+{policy_compliance}
+
+4. RISK SCORING RESULTS:
+{risk_scoring}
+
+Based on this comprehensive analysis, provide your final decision:
+
+1. DECISION: Choose one of:
+   - "APPROVE" - Transaction can proceed without further review
+   - "INVESTIGATE" - Requires investigation before proceeding
+   - "REJECT" - Transaction should be rejected
+
+2. DECISION RATIONALE:
+   - What are the key factors driving your decision?
+   - Which analysis results were most influential?
+   - What specific risks or compliance issues are you addressing?
+
+3. REQUIRED ACTIONS:
+   - What immediate actions are needed?
+   - What monitoring or documentation requirements apply?
+   - What escalation (if any) is required?
+
+4. CONFIDENCE LEVEL:
+   - How confident are you in this decision (1-100)?
+   - What additional information would increase confidence?
+
+Provide a structured decision with clear regulatory compliance reasoning.
+"""
+            
+            try:
+                # Import LLM (Claude 4 Sonnet) for final decision
+                from langchain_anthropic import ChatAnthropic
+                from langchain_core.messages import SystemMessage, HumanMessage
+                
+                final_decision_llm = ChatAnthropic(
+                    model="claude-sonnet-4-20250514",  # Latest Claude 4 Sonnet model
+                    temperature=0.1,  # Low temperature for consistent decisions
+                    max_tokens=2000
+                )
+                
+                logger.info("🤖 Invoking Claude 4 Sonnet for final decision analysis...")
+                
+                final_decision_response = await final_decision_llm.ainvoke([
+                    SystemMessage(content="You are a senior compliance officer with expertise in AML/KYC regulations for precious metals trading."),
+                    HumanMessage(content=final_decision_prompt)
+                ])
+                
+                llm_decision_analysis = final_decision_response.content
+                logger.info(f"🎯 LLM Final Decision Analysis: {llm_decision_analysis[:500]}...")
+                
+                # Extract decision from LLM response (pattern matching)
+                llm_analysis_lower = llm_decision_analysis.lower()
+                if "approve" in llm_analysis_lower and "decision" in llm_analysis_lower:
+                    final_decision = "pass"
+                    decision_reason = "LLM analysis recommends APPROVAL based on comprehensive risk assessment"
+                elif "investigate" in llm_analysis_lower and "decision" in llm_analysis_lower:
+                    final_decision = "investigation_required"  
+                    decision_reason = "LLM analysis recommends INVESTIGATION based on identified risk factors"
+                elif "reject" in llm_analysis_lower and "decision" in llm_analysis_lower:
+                    final_decision = "investigation_required"  # Treat reject as investigate for safety
+                    decision_reason = "LLM analysis recommends REJECTION - routing to investigation"
+                else:
+                    # Fallback based on risk scoring if LLM decision unclear
+                    recommendation = risk_scoring.get("recommendation", "investigation_required")
+                    final_decision = "investigation_required" if recommendation == "investigation_required" else "pass"
+                    decision_reason = f"LLM decision unclear - falling back to risk scoring: {recommendation}"
+                
+            except Exception as llm_error:
+                logger.error(f"LLM final decision analysis failed: {llm_error}")
+                # Fallback to risk scoring results
+                recommendation = risk_scoring.get("recommendation", "investigation_required")
+                final_decision = "investigation_required" if recommendation == "investigation_required" else "pass"
+                decision_reason = f"LLM unavailable - using risk scoring recommendation: {recommendation}"
+                llm_decision_analysis = "LLM analysis unavailable - decision based on risk scoring"
             
             reasoning = f"FINAL DECISION: {final_decision} - {decision_reason}"
             
-            logger.info(f"Final decision for transaction {state['transaction_id']}: {final_decision}")
+            logger.info(f"⚖️ Final decision for transaction {transaction_id}: {final_decision}")
+            logger.info(f"📋 Decision reasoning: {decision_reason}")
+            
+            analysis_result = {
+                "final_decision": final_decision,
+                "decision_reason": decision_reason,
+                "risk_level": risk_level,
+                "compliance_violations_count": len(compliance_violations),
+                "total_risk_indicators": total_risk_indicators,
+                "analysis_timestamp": datetime.now().isoformat(),
+                # LLM decision analysis for audit trail
+                "llm_decision_analysis": llm_decision_analysis,
+                "model_used": "claude-sonnet-4-20250514"
+            }
+            
+            # Create the appropriate completion message for master supervisor parsing
+            if final_decision == "investigation_required":
+                completion_message = f"MONITORING SUPERVISOR INVESTIGATION REQUIRED: {reasoning}"
+                workflow_status = "processing"  # More work needed - investigation required
+            else:
+                completion_message = f"MONITORING SUPERVISOR TASK COMPLETE: {reasoning}"
+                workflow_status = "completed"   # Monitoring workflow can end here
             
             return {
                 "final_decision": final_decision,
-                "risk_level": final_risk_level,  # Ensure risk_level propagates to shared state
+                "final_decision_analysis": analysis_result,
+                "risk_level": risk_level,  # Ensure risk_level propagates to shared state
                 "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
                 "monitoring_supervisor_task_status": "task_complete",
-                "workflow_status": "completed",
-                "messages": (state.get("messages") or []) + [HumanMessage(content=f"FINAL DECISION MAKER COMPLETE: {reasoning}")]
+                "workflow_status": workflow_status,
+                "messages": (state.get("messages") or []) + [HumanMessage(content=completion_message)]
             }
             
         except Exception as e:
@@ -823,22 +1342,7 @@ class SimpleMonitoringSupervisor:
             # NO FALLBACKS - let error propagate
             raise e
     
-    # ==================== HELPER METHODS ====================
-    
-    async def _detect_structuring_pattern(self, transactions: List[Dict[str, Any]]) -> float:
-        """Detect structuring patterns (transactions just below reporting thresholds)"""
-        if len(transactions) < 3:
-            return 0.0
-        
-        threshold = 10000  # UK reporting threshold
-        near_threshold_count = 0
-        
-        for transaction in transactions:
-            amount = float(transaction["amount"])
-            if threshold * 0.9 <= amount < threshold * 0.99:
-                near_threshold_count += 1
-        
-        return near_threshold_count / len(transactions)
+
     
     # ==================== WORKFLOW BUILDER ====================
     
@@ -1001,7 +1505,7 @@ async def test_monitoring_supervisor():
     print("=== MONITORING SUPERVISOR TEST RESULTS ===")
     print(f"Transaction ID: {result['transaction_id']}")
     print(f"Decision: {result['decision']}")
-    print(f"Risk Score: {result['risk_score']}")
+    print(f"Risk Level: {result.get('risk_level', 'Unknown')}")
     print(f"Task Status: {result['monitoring_supervisor_task_status']}")
     print(f"Reasoning: {result['reasoning']}")
     
