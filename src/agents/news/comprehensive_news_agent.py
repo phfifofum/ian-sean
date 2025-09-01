@@ -70,7 +70,6 @@ class ComprehensiveNewsAgent:
             search_util = ElasticAndNeoSearch(
                 self.content_storage, 
                 self.intelligence_service, 
-                self.graph_service,
                 elasticsearch_index="bullion_articles",  # Explicitly specify bullion articles index
                 neo4j_domain_config=news_domain_config  # Pass news domain configuration
             )
