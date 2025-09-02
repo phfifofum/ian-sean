@@ -3,72 +3,139 @@ import axios from 'axios';
 
 const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
   const [formData, setFormData] = useState({
+    // Core identifiers
+    customer_type: 'individual',
+    compliance_risk_level: 'medium',
+    
+    // Personal information (individuals)
     first_name: '',
-    last_name: '',
     middle_name: '',
+    last_name: '',
+    date_of_birth: '',
+    gender: '',
+    nationality: '',
+    place_of_birth: '',
+    
+    // Corporate information
+    company_name: '',
+    incorporation_date: '',
+    jurisdiction_of_incorporation: '',
+    company_registration_number: '',
+    
+    // Contact information (required)
     email: '',
     phone: '',
-    date_of_birth: '',
+    phone_secondary: '',
     address_line1: '',
     address_line2: '',
     city: '',
     postal_code: '',
-    country: '',
-    nationality: '',
-    trading_experience: 'novice',
-    expected_monthly_volume: '',
-    preferred_metals: [],
-    investment_objectives: '',
+    country: 'GBR',
+    
+    // Mailing address
+    mailing_same_as_primary: true,
+    mailing_address_line1: '',
+    mailing_address_line2: '',
+    mailing_city: '',
+    mailing_postal_code: '',
+    mailing_country: '',
+    
+    // Employment & financial
     occupation: '',
     employer_name: '',
-    employment_status: 'employed',
-    annual_income_range: '',
+    employer_address: '',
+    employment_status: '',
+    annual_income: '',
     source_of_wealth: '',
-    is_pep: false
+    source_of_funds: '',
+    
+    // Trading profile
+    trading_experience: '',
+    investment_objectives: '',
+    storage_preferences: '',
+    expected_trading_frequency: '',
+    expected_monthly_volume: '',
+    annual_trading_limit: '',
+    single_transaction_limit: '',
+    
+    // Communication preferences
+    communication_method: 'email',
+    marketing_consent: false,
+    price_alert_consent: true,
+    
+    // PEP status
+    is_pep: false,
+    
+    // Account management (read-only fields for step 7)
+    account_status: 'pending',
+    account_open_date: '',
+    kyc_status: 'pending',
+    identity_verified: false,
+    address_verified: false,
+    source_verification_status: 'pending',
+    sanctions_screened: false,
+    watchlist_screened: false,
+    adverse_media_screened: false,
+    edd_completed: false,
+    compliance_status: 'pending',
+    compliance_notes: ''
   });
 
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [step, setStep] = useState(1);
 
-  const tradingExperienceOptions = [
-    { value: 'novice', label: 'Novice (0-1 years)' },
-    { value: 'intermediate', label: 'Intermediate (1-3 years)' },
-    { value: 'experienced', label: 'Experienced (3-5 years)' },
-    { value: 'professional', label: 'Professional (5+ years)' }
-  ];
+  // Get visible fields based on compliance risk level and customer type
+  const getVisibleFields = (riskLevel, customerType) => {
+    const baseFields = [
+      'first_name', 'last_name', 'email', 'phone', 
+      'address_line1', 'city', 'postal_code', 'country',
+      'trading_experience', 'expected_monthly_volume'
+    ];
+    
+    const standardFields = [
+      'middle_name', 'date_of_birth', 'gender', 'nationality',
+      'phone_secondary', 'address_line2',
+      'occupation', 'employer_name', 'employment_status',
+      'annual_income', 'source_of_wealth',
+      'investment_objectives', 'storage_preferences',
+      'expected_trading_frequency', 'annual_trading_limit'
+    ];
+    
+    const comprehensiveFields = [
+      'place_of_birth', 'employer_address', 'source_of_funds',
+      'single_transaction_limit', 'is_pep',
+      'marketing_consent', 'price_alert_consent'
+    ];
 
-  const employmentStatusOptions = [
-    { value: 'employed', label: 'Employed' },
-    { value: 'self_employed', label: 'Self Employed' },
-    { value: 'unemployed', label: 'Unemployed' },
-    { value: 'retired', label: 'Retired' },
-    { value: 'student', label: 'Student' }
-  ];
+    let visibleFields = [...baseFields];
+    
+    if (riskLevel === 'medium' || riskLevel === 'high') {
+      visibleFields = [...visibleFields, ...standardFields];
+    }
+    
+    if (riskLevel === 'high') {
+      visibleFields = [...visibleFields, ...comprehensiveFields];
+    }
 
-  const annualIncomeOptions = [
-    { value: '0-25000', label: '£0 - £25,000' },
-    { value: '25000-50000', label: '£25,001 - £50,000' },
-    { value: '50000-100000', label: '£50,001 - £100,000' },
-    { value: '100000-250000', label: '£100,001 - £250,000' },
-    { value: '250000+', label: '£250,000+' }
-  ];
+    // Add corporate fields if needed
+    if (customerType === 'corporate') {
+      visibleFields = visibleFields.filter(f => !['first_name', 'last_name', 'date_of_birth', 'gender', 'place_of_birth'].includes(f));
+      visibleFields.push('company_name', 'incorporation_date', 'jurisdiction_of_incorporation', 'company_registration_number');
+    }
 
-  const preferredMetalsOptions = [
-    'Gold', 'Silver', 'Platinum', 'Palladium'
-  ];
+    return visibleFields;
+  };
+
+  const isFieldVisible = (fieldName) => {
+    const visibleFields = getVisibleFields(formData.compliance_risk_level, formData.customer_type);
+    return visibleFields.includes(fieldName);
+  };
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
     if (type === 'checkbox') {
-      if (name === 'preferred_metals') {
-        const newMetals = checked 
-          ? [...formData.preferred_metals, value]
-          : formData.preferred_metals.filter(metal => metal !== value);
-        setFormData({ ...formData, preferred_metals: newMetals });
-      } else {
-        setFormData({ ...formData, [name]: checked });
-      }
+      setFormData({ ...formData, [name]: checked });
     } else {
       setFormData({ ...formData, [name]: value });
     }
@@ -79,28 +146,118 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
     }
   };
 
+  const handleGenerateTestData = async () => {
+    try {
+      setLoading(true);
+      
+      // Generate test data using the current compliance risk level and customer type
+      const request = {
+        customer_type: formData.customer_type,
+        risk_profile: formData.compliance_risk_level,
+        country: 'GBR',
+        existing_emails: []
+      };
+
+      console.log('🎲 CustomerRegistrationModal_New: Submitting generate request');
+      console.log('📤 Request payload:', JSON.stringify(request, null, 2));
+      
+      const response = await axios.post('/api/dev/kyc/generate-customer', request);
+      
+      console.log('🎲 CustomerRegistrationModal_New: Generate Test Data Response');
+      console.log('📊 Raw API Response:', response.data);
+      
+      if (response.data.success) {
+        const generatedData = response.data.customer_data;
+        
+        console.log('📦 Generated Customer Data:', generatedData);
+        console.log('🏷️ Response Metadata:', response.data.metadata);
+        
+        // Log specific field details for debugging
+        console.log('🔍 Field Analysis:');
+        console.log('   └─ trading_experience:', generatedData.trading_experience);
+        console.log('   └─ expected_trading_frequency:', generatedData.expected_trading_frequency, typeof generatedData.expected_trading_frequency);
+        console.log('   └─ customer_type:', generatedData.customer_type);
+        console.log('   └─ compliance_risk_level:', generatedData.compliance_risk_level);
+        console.log('   └─ expected_monthly_volume:', generatedData.expected_monthly_volume);
+        
+        // Update form with generated data, preserving the current customer_type and compliance_risk_level
+        const updatedFormData = {
+          ...generatedData,
+          customer_type: formData.customer_type,  // Keep current selection
+          compliance_risk_level: formData.compliance_risk_level  // Keep current selection
+        };
+        
+        console.log('🔄 Final Form Data to Set:', updatedFormData);
+        
+        setFormData(updatedFormData);
+        
+        // Show success message briefly
+        const successMsg = `✅ Generated ${generatedData.customer_type} customer: ${generatedData.first_name || generatedData.company_name}`;
+        console.log(successMsg);
+        
+        // Clear any existing errors
+        setErrors({});
+        
+      } else {
+        console.error('❌ Generate customer failed:', response.data);
+        setErrors({ submit: 'Failed to generate test data. Please try again.' });
+      }
+    } catch (error) {
+      console.error('❌ CustomerRegistrationModal_New: Error generating test data');
+      console.error('📋 Error Details:');
+      console.error('   Status:', error.response?.status);
+      console.error('   Status Text:', error.response?.statusText);
+      console.error('   Response Data:', error.response?.data);
+      console.error('   Full Error:', error);
+      setErrors({ submit: 'Failed to generate test data. Please try again.' });
+    }
+    
+    setLoading(false);
+  };
+
   const validateStep = (stepNumber) => {
     const newErrors = {};
     
-    if (stepNumber === 1) {
-      if (!formData.first_name.trim()) newErrors.first_name = 'First name is required';
-      if (!formData.last_name.trim()) newErrors.last_name = 'Last name is required';
-      if (!formData.email.trim()) newErrors.email = 'Email is required';
-      if (formData.email && !/\S+@\S+\.\S+/.test(formData.email)) {
-        newErrors.email = 'Please enter a valid email address';
-      }
-    }
-    
-    if (stepNumber === 2) {
-      if (!formData.country.trim()) newErrors.country = 'Country is required';
-      if (!formData.city.trim()) newErrors.city = 'City is required';
-    }
-    
-    if (stepNumber === 3) {
-      if (!formData.trading_experience) newErrors.trading_experience = 'Trading experience is required';
-      if (formData.expected_monthly_volume && isNaN(formData.expected_monthly_volume)) {
-        newErrors.expected_monthly_volume = 'Please enter a valid number';
-      }
+    switch (stepNumber) {
+      case 1: // Setup
+        if (!formData.customer_type) newErrors.customer_type = 'Customer type is required';
+        if (!formData.compliance_risk_level) newErrors.compliance_risk_level = 'Risk level is required';
+        break;
+        
+      case 2: // Personal/Company
+        if (formData.customer_type === 'individual') {
+          if (!formData.first_name?.trim()) newErrors.first_name = 'First name is required';
+          if (!formData.last_name?.trim()) newErrors.last_name = 'Last name is required';
+        } else {
+          if (!formData.company_name?.trim()) newErrors.company_name = 'Company name is required';
+        }
+        break;
+        
+      case 3: // Contact
+        if (!formData.email?.trim()) newErrors.email = 'Email is required';
+        if (formData.email && !/\S+@\S+\.\S+/.test(formData.email)) {
+          newErrors.email = 'Please enter a valid email address';
+        }
+        break;
+        
+      case 4: // Address
+        if (!formData.address_line1?.trim()) newErrors.address_line1 = 'Address is required';
+        if (!formData.city?.trim()) newErrors.city = 'City is required';
+        if (!formData.postal_code?.trim()) newErrors.postal_code = 'Postal code is required';
+        if (!formData.country?.trim()) newErrors.country = 'Country is required';
+        break;
+        
+      case 5: // Trading
+        if (!formData.trading_experience) newErrors.trading_experience = 'Trading experience is required';
+        break;
+        
+      case 6: // Employment
+        // Optional validation for employment fields
+        break;
+        
+      case 7: // KYC Status
+        // Read-only step, no validation needed
+        break;
     }
     
     setErrors(newErrors);
@@ -117,6 +274,11 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
     setStep(step - 1);
   };
 
+  const handleClose = () => {
+    if (loading) return;
+    onClose();
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     
@@ -130,50 +292,103 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
       // Prepare data for API
       const apiData = {
         ...formData,
-        expected_monthly_volume: formData.expected_monthly_volume ? parseFloat(formData.expected_monthly_volume) : null
+        expected_monthly_volume: formData.expected_monthly_volume ? parseFloat(formData.expected_monthly_volume) : null,
+        annual_trading_limit: formData.annual_trading_limit ? parseFloat(formData.annual_trading_limit) : null,
+        single_transaction_limit: formData.single_transaction_limit ? parseFloat(formData.single_transaction_limit) : null,
+        expected_trading_frequency: formData.expected_trading_frequency ? parseInt(formData.expected_trading_frequency) : null
       };
+
+      // Log the data being sent to help debug issues
+      console.log('🚀 CustomerRegistrationModal_New: Submitting customer data');
+      console.log('📊 Form Data Summary:');
+      console.log(`   Customer Type: ${apiData.customer_type}`);
+      console.log(`   Name: ${apiData.customer_type === 'individual' ? `${apiData.first_name} ${apiData.last_name}` : apiData.company_name}`);
+      console.log(`   Email: ${apiData.email}`);
+      console.log(`   Risk Level: ${apiData.compliance_risk_level}`);
+      console.log('📝 Complete API payload:');
+      console.log(JSON.stringify(apiData, null, 2));
       
+      // Check for potentially long values that might cause database errors
+      const longFields = [];
+      Object.entries(apiData).forEach(([key, value]) => {
+        if (typeof value === 'string' && value.length > 50) {
+          longFields.push(`${key}: ${value.length} chars`);
+        }
+      });
+      
+      if (longFields.length > 0) {
+        console.warn('⚠️ Fields longer than 50 characters (may cause database errors):');
+        longFields.forEach(field => console.warn(`   ${field}`));
+      }
+
       const response = await axios.post('/api/customers/create', apiData);
       
+      console.log('✅ CustomerRegistrationModal_New: Customer creation response:', response.data);
+      console.log('📋 COMPLETE API RESPONSE ANALYSIS:');
+      console.log('📊 Response Keys:', Object.keys(response.data));
+      console.log('👤 Customer Data:', response.data.customer);
+      console.log('🔄 KYC Workflow Triggered:', response.data.kyc_workflow_triggered);
+      console.log('📈 KYC Workflow Result Keys:', response.data.kyc_workflow_result ? Object.keys(response.data.kyc_workflow_result) : 'None');
+      
+      // Dump complete customer data with all key-value pairs
+      console.log('📝 COMPLETE CUSTOMER DATA DUMP (All Key-Value Pairs):');
+      if (response.data.customer) {
+        Object.entries(response.data.customer).forEach(([key, value]) => {
+          console.log(`   ${key}: ${JSON.stringify(value)}`);
+        });
+      }
+      
+      // Dump KYC workflow result if available
+      if (response.data.kyc_workflow_result) {
+        console.log('🏛️ COMPLETE KYC WORKFLOW RESULT DUMP:');
+        Object.entries(response.data.kyc_workflow_result).forEach(([key, value]) => {
+          if (typeof value === 'object' && value !== null) {
+            console.log(`   ${key}: ${JSON.stringify(value, null, 2)}`);
+          } else {
+            console.log(`   ${key}: ${value}`);
+          }
+        });
+      }
+      
       if (response.data.success) {
+        // Log the complete customer data being passed to parent
+        console.log('📤 Passing to parent component:');
+        console.log('   customer_id:', response.data.customer_id);
+        console.log('   customer_number:', response.data.customer_number);
+        console.log('   complete_customer_data available:', !!response.data.customer);
+        
         // Notify parent component that customer was created
         onCustomerCreated({
           customer_id: response.data.customer_id,
           customer_number: response.data.customer_number,
-          name: `${formData.first_name} ${formData.last_name}`,
+          name: formData.customer_type === 'individual' 
+            ? `${formData.first_name} ${formData.last_name}`
+            : formData.company_name,
           email: formData.email,
-          workflow_triggered: response.data.kyc_workflow_triggered
+          workflow_triggered: response.data.kyc_workflow_triggered,
+          complete_customer_data: response.data.customer,  // Pass complete updated customer data
+          kyc_workflow_result: response.data.kyc_workflow_result  // Pass complete workflow result
         });
         
-        // Reset form and close modal
-        setFormData({
-          first_name: '', last_name: '', middle_name: '', email: '', phone: '',
-          date_of_birth: '', address_line1: '', address_line2: '', city: '',
-          postal_code: '', country: '', nationality: '', trading_experience: 'novice',
-          expected_monthly_volume: '', preferred_metals: [], investment_objectives: '',
-          occupation: '', employer_name: '', employment_status: 'employed',
-          annual_income_range: '', source_of_wealth: '', is_pep: false
-        });
-        setStep(1);
-        setErrors({});
-        onClose();
+        handleClose();
       }
     } catch (error) {
-      console.error('Customer creation failed:', error);
-      setErrors({
-        submit: error.response?.data?.detail || 'Failed to create customer. Please try again.'
-      });
-    } finally {
-      setLoading(false);
+      console.error('❌ CustomerRegistrationModal_New: Error creating customer');
+      console.error('📋 Error Details:');
+      console.error('   Status:', error.response?.status);
+      console.error('   Status Text:', error.response?.statusText);
+      console.error('   Response Data:', error.response?.data);
+      console.error('   Full Error:', error);
+      
+      // Show specific error message if available from server
+      const errorMessage = error.response?.data?.detail || 
+                          error.response?.data?.message || 
+                          'Failed to create customer. Please try again.';
+      
+      setErrors({ submit: errorMessage });
     }
-  };
-
-  const handleClose = () => {
-    if (!loading) {
-      onClose();
-      setErrors({});
-      setStep(1);
-    }
+    
+    setLoading(false);
   };
 
   if (!isOpen) return null;
@@ -185,74 +400,312 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
           <h2>📝 New Customer Registration</h2>
           <button className="close-btn" onClick={handleClose} disabled={loading}>✕</button>
         </div>
-        
-        <div className="progress-bar">
-          <div className="progress-container">
-            <div className={`progress-step ${step >= 1 ? 'active' : ''}`}>
+
+        {/* Progress Steps */}
+        <div className="progress-steps">
+          <div className="step-container">
+            <div className={`step ${step >= 1 ? 'active' : ''}`}>
               <span className="step-number">1</span>
-              <span className="step-label">Personal Info</span>
+              <span className="step-label">Setup</span>
             </div>
-            <div className={`progress-step ${step >= 2 ? 'active' : ''}`}>
+            <div className={`step ${step >= 2 ? 'active' : ''}`}>
               <span className="step-number">2</span>
+              <span className="step-label">Personal</span>
+            </div>
+            <div className={`step ${step >= 3 ? 'active' : ''}`}>
+              <span className="step-number">3</span>
+              <span className="step-label">Contact</span>
+            </div>
+            <div className={`step ${step >= 4 ? 'active' : ''}`}>
+              <span className="step-number">4</span>
               <span className="step-label">Address</span>
             </div>
-            <div className={`progress-step ${step >= 3 ? 'active' : ''}`}>
-              <span className="step-number">3</span>
-              <span className="step-label">Trading Profile</span>
+            <div className={`step ${step >= 5 ? 'active' : ''}`}>
+              <span className="step-number">5</span>
+              <span className="step-label">Trading</span>
             </div>
-            <div className={`progress-step ${step >= 4 ? 'active' : ''}`}>
-              <span className="step-number">4</span>
+            <div className={`step ${step >= 6 ? 'active' : ''}`}>
+              <span className="step-number">6</span>
               <span className="step-label">Employment</span>
+            </div>
+            <div className={`step ${step >= 7 ? 'active' : ''}`}>
+              <span className="step-number">7</span>
+              <span className="step-label">KYC Status</span>
             </div>
           </div>
         </div>
 
         <form onSubmit={handleSubmit}>
+          {/* STEP 1: Setup & Compliance */}
           {step === 1 && (
             <div className="form-step">
-              <h3>Personal Information</h3>
-              
-              <div className="form-row">
-                <div className="form-group">
-                  <label htmlFor="first_name">First Name *</label>
-                  <input
-                    type="text"
-                    id="first_name"
-                    name="first_name"
-                    value={formData.first_name}
-                    onChange={handleInputChange}
-                    className={errors.first_name ? 'error' : ''}
-                    placeholder="Enter first name"
-                  />
-                  {errors.first_name && <span className="error-text">{errors.first_name}</span>}
-                </div>
-                
-                <div className="form-group">
-                  <label htmlFor="last_name">Last Name *</label>
-                  <input
-                    type="text"
-                    id="last_name"
-                    name="last_name"
-                    value={formData.last_name}
-                    onChange={handleInputChange}
-                    className={errors.last_name ? 'error' : ''}
-                    placeholder="Enter last name"
-                  />
-                  {errors.last_name && <span className="error-text">{errors.last_name}</span>}
-                </div>
-              </div>
+              <h3>Setup & Compliance</h3>
               
               <div className="form-group">
-                <label htmlFor="middle_name">Middle Name</label>
-                <input
-                  type="text"
-                  id="middle_name"
-                  name="middle_name"
-                  value={formData.middle_name}
-                  onChange={handleInputChange}
-                  placeholder="Enter middle name (optional)"
-                />
+                <label htmlFor="customer_type">Customer Type *</label>
+                <div className="radio-group">
+                  <label className="radio-label">
+                    <input
+                      type="radio"
+                      name="customer_type"
+                      value="individual"
+                      checked={formData.customer_type === 'individual'}
+                      onChange={handleInputChange}
+                    />
+                    👤 Individual Customer
+                  </label>
+                  <label className="radio-label">
+                    <input
+                      type="radio"
+                      name="customer_type"
+                      value="corporate"
+                      checked={formData.customer_type === 'corporate'}
+                      onChange={handleInputChange}
+                    />
+                    🏢 Corporate Customer
+                  </label>
+                </div>
+                {errors.customer_type && <span className="error-text">{errors.customer_type}</span>}
               </div>
+
+              <div className="form-group">
+                <label htmlFor="compliance_risk_level">Compliance Risk Level *</label>
+                <select
+                  id="compliance_risk_level"
+                  name="compliance_risk_level"
+                  value={formData.compliance_risk_level}
+                  onChange={handleInputChange}
+                  className={errors.compliance_risk_level ? 'error' : ''}
+                >
+                  <option value="low">Low Risk - Basic KYC</option>
+                  <option value="medium">Medium Risk - Standard KYC</option>
+                  <option value="high">High Risk - Enhanced KYC</option>
+                </select>
+                {errors.compliance_risk_level && <span className="error-text">{errors.compliance_risk_level}</span>}
+                <small className="field-help">
+                  📊 {formData.compliance_risk_level === 'low' ? 'Basic KYC - essential information only' : 
+                       formData.compliance_risk_level === 'medium' ? 'Standard KYC - includes employment and financial information' :
+                       'Enhanced KYC - comprehensive due diligence including PEP screening'}
+                </small>
+              </div>
+
+              <div className="generate-data-section">
+                <button
+                  type="button"
+                  className="btn-generate"
+                  onClick={handleGenerateTestData} 
+                  disabled={loading}
+                  title="Generate realistic test customer data"
+                >
+                  {loading ? (
+                    <>
+                      <span className="loading-spinner"></span>
+                      Generating...
+                    </>
+                  ) : (
+                    <>
+                      🎲 Generate Test Data
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2: Personal/Company Information */}
+          {step === 2 && (
+            <div className="form-step">
+              <h3>{formData.customer_type === 'individual' ? 'Personal Information' : 'Company Information'}</h3>
+              
+              {/* Individual Customer Fields */}
+              {formData.customer_type === 'individual' && (
+                <>
+                  {isFieldVisible('first_name') && (
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label htmlFor="first_name">First Name *</label>
+                        <input
+                          type="text"
+                          id="first_name"
+                          name="first_name"
+                          value={formData.first_name}
+                          onChange={handleInputChange}
+                          className={errors.first_name ? 'error' : ''}
+                          placeholder="Enter first name"
+                        />
+                        {errors.first_name && <span className="error-text">{errors.first_name}</span>}
+                      </div>
+                      
+                      {isFieldVisible('last_name') && (
+                        <div className="form-group">
+                          <label htmlFor="last_name">Last Name *</label>
+                          <input
+                            type="text"
+                            id="last_name"
+                            name="last_name"
+                            value={formData.last_name}
+                            onChange={handleInputChange}
+                            className={errors.last_name ? 'error' : ''}
+                            placeholder="Enter last name"
+                          />
+                          {errors.last_name && <span className="error-text">{errors.last_name}</span>}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  
+                  {isFieldVisible('middle_name') && (
+                    <div className="form-group">
+                      <label htmlFor="middle_name">Middle Name</label>
+                      <input
+                        type="text"
+                        id="middle_name"
+                        name="middle_name"
+                        value={formData.middle_name}
+                        onChange={handleInputChange}
+                        placeholder="Enter middle name (optional)"
+                      />
+                    </div>
+                  )}
+
+                  {isFieldVisible('date_of_birth') && (
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label htmlFor="date_of_birth">Date of Birth</label>
+                        <input
+                          type="date"
+                          id="date_of_birth"
+                          name="date_of_birth"
+                          value={formData.date_of_birth}
+                          onChange={handleInputChange}
+                        />
+                      </div>
+                      
+                      {isFieldVisible('gender') && (
+                        <div className="form-group">
+                          <label htmlFor="gender">Gender</label>
+                          <select
+                            id="gender"
+                            name="gender"
+                            value={formData.gender}
+                            onChange={handleInputChange}
+                          >
+                            <option value="">Select gender</option>
+                            <option value="male">Male</option>
+                            <option value="female">Female</option>
+                            <option value="other">Other</option>
+                            <option value="prefer_not_to_say">Prefer not to say</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {isFieldVisible('nationality') && (
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label htmlFor="nationality">Nationality</label>
+                        <select
+                          id="nationality"
+                          name="nationality"
+                          value={formData.nationality}
+                          onChange={handleInputChange}
+                        >
+                          <option value="">Select nationality</option>
+                          <option value="GBR">British</option>
+                          <option value="USA">American</option>
+                          <option value="DEU">German</option>
+                          <option value="FRA">French</option>
+                          <option value="CAN">Canadian</option>
+                          <option value="AUS">Australian</option>
+                        </select>
+                      </div>
+                      
+                      {isFieldVisible('place_of_birth') && (
+                        <div className="form-group">
+                          <label htmlFor="place_of_birth">Place of Birth</label>
+                          <input
+                            type="text"
+                            id="place_of_birth"
+                            name="place_of_birth"
+                            value={formData.place_of_birth}
+                            onChange={handleInputChange}
+                            placeholder="Enter place of birth"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Corporate Customer Fields */}
+              {formData.customer_type === 'corporate' && (
+                <>
+                  <div className="form-group">
+                    <label htmlFor="company_name">Company Name *</label>
+                    <input
+                      type="text"
+                      id="company_name"
+                      name="company_name"
+                      value={formData.company_name}
+                      onChange={handleInputChange}
+                      className={errors.company_name ? 'error' : ''}
+                      placeholder="Enter company name"
+                    />
+                    {errors.company_name && <span className="error-text">{errors.company_name}</span>}
+                  </div>
+
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="incorporation_date">Incorporation Date</label>
+                      <input
+                        type="date"
+                        id="incorporation_date"
+                        name="incorporation_date"
+                        value={formData.incorporation_date}
+                        onChange={handleInputChange}
+                      />
+                    </div>
+                    
+                    <div className="form-group">
+                      <label htmlFor="jurisdiction_of_incorporation">Jurisdiction</label>
+                      <select
+                        id="jurisdiction_of_incorporation"
+                        name="jurisdiction_of_incorporation"
+                        value={formData.jurisdiction_of_incorporation}
+                        onChange={handleInputChange}
+                      >
+                        <option value="">Select jurisdiction</option>
+                        <option value="GBR">United Kingdom</option>
+                        <option value="USA">United States</option>
+                        <option value="DEU">Germany</option>
+                        <option value="FRA">France</option>
+                        <option value="CHE">Switzerland</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="company_registration_number">Registration Number</label>
+                    <input
+                      type="text"
+                      id="company_registration_number"
+                      name="company_registration_number"
+                      value={formData.company_registration_number}
+                      onChange={handleInputChange}
+                      placeholder="Enter company registration number"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* STEP 3: Contact Information */}
+          {step === 3 && (
+            <div className="form-step">
+              <h3>Contact Information</h3>
               
               <div className="form-row">
                 <div className="form-group">
@@ -281,48 +734,99 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                   />
                 </div>
               </div>
-              
+
+              {isFieldVisible('phone_secondary') && (
+                <div className="form-group">
+                  <label htmlFor="phone_secondary">Secondary Phone</label>
+                  <input
+                    type="tel"
+                    id="phone_secondary"
+                    name="phone_secondary"
+                    value={formData.phone_secondary}
+                    onChange={handleInputChange}
+                    placeholder="Enter secondary phone number"
+                  />
+                </div>
+              )}
+
               <div className="form-group">
-                <label htmlFor="date_of_birth">Date of Birth</label>
-                <input
-                  type="date"
-                  id="date_of_birth"
-                  name="date_of_birth"
-                  value={formData.date_of_birth}
+                <label htmlFor="communication_method">Preferred Communication Method</label>
+                <select
+                  id="communication_method"
+                  name="communication_method"
+                  value={formData.communication_method}
                   onChange={handleInputChange}
-                />
+                >
+                  <option value="email">📧 Email</option>
+                  <option value="phone">📞 Phone</option>
+                  <option value="whatsapp">📱 WhatsApp</option>
+                  <option value="post">📬 Post</option>
+                </select>
               </div>
+
+              {isFieldVisible('marketing_consent') && (
+                <div className="checkbox-section">
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      name="marketing_consent"
+                      checked={formData.marketing_consent}
+                      onChange={handleInputChange}
+                    />
+                    <span className="checkbox-text">I consent to receive marketing communications</span>
+                  </label>
+                </div>
+              )}
+
+              {isFieldVisible('price_alert_consent') && (
+                <div className="checkbox-section">
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      name="price_alert_consent"
+                      checked={formData.price_alert_consent}
+                      onChange={handleInputChange}
+                    />
+                    <span className="checkbox-text">I want to receive price alerts and market updates</span>
+                  </label>
+                </div>
+              )}
             </div>
           )}
 
-          {step === 2 && (
+          {/* STEP 4: Address Information */}
+          {step === 4 && (
             <div className="form-step">
               <h3>Address Information</h3>
               
               <div className="form-group">
-                <label htmlFor="address_line1">Address Line 1</label>
+                <label htmlFor="address_line1">Address Line 1 *</label>
                 <input
                   type="text"
                   id="address_line1"
                   name="address_line1"
                   value={formData.address_line1}
                   onChange={handleInputChange}
+                  className={errors.address_line1 ? 'error' : ''}
                   placeholder="Enter street address"
                 />
+                {errors.address_line1 && <span className="error-text">{errors.address_line1}</span>}
               </div>
-              
-              <div className="form-group">
-                <label htmlFor="address_line2">Address Line 2</label>
-                <input
-                  type="text"
-                  id="address_line2"
-                  name="address_line2"
-                  value={formData.address_line2}
-                  onChange={handleInputChange}
-                  placeholder="Apartment, suite, etc. (optional)"
-                />
-              </div>
-              
+
+              {isFieldVisible('address_line2') && (
+                <div className="form-group">
+                  <label htmlFor="address_line2">Address Line 2</label>
+                  <input
+                    type="text"
+                    id="address_line2"
+                    name="address_line2"
+                    value={formData.address_line2}
+                    onChange={handleInputChange}
+                    placeholder="Apartment, suite, etc. (optional)"
+                  />
+                </div>
+              )}
+
               <div className="form-row">
                 <div className="form-group">
                   <label htmlFor="city">City *</label>
@@ -339,57 +843,132 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                 </div>
                 
                 <div className="form-group">
-                  <label htmlFor="postal_code">Postal Code</label>
+                  <label htmlFor="postal_code">Postal Code *</label>
                   <input
                     type="text"
                     id="postal_code"
                     name="postal_code"
                     value={formData.postal_code}
                     onChange={handleInputChange}
+                    className={errors.postal_code ? 'error' : ''}
                     placeholder="Enter postal code"
                   />
+                  {errors.postal_code && <span className="error-text">{errors.postal_code}</span>}
                 </div>
               </div>
-              
-              <div className="form-row">
-                <div className="form-group">
-                  <label htmlFor="country">Country *</label>
-                  <select
-                    id="country"
-                    name="country"
-                    value={formData.country}
-                    onChange={handleInputChange}
-                    className={errors.country ? 'error' : ''}
-                  >
-                    <option value="">Select country</option>
-                    <option value="GB">United Kingdom</option>
-                    <option value="US">United States</option>
-                    <option value="CA">Canada</option>
-                    <option value="DE">Germany</option>
-                    <option value="FR">France</option>
-                    <option value="CH">Switzerland</option>
-                    <option value="AU">Australia</option>
-                    <option value="other">Other</option>
-                  </select>
-                  {errors.country && <span className="error-text">{errors.country}</span>}
-                </div>
-                
-                <div className="form-group">
-                  <label htmlFor="nationality">Nationality</label>
+
+              <div className="form-group">
+                <label htmlFor="country">Country *</label>
+                <select
+                  id="country"
+                  name="country"
+                  value={formData.country}
+                  onChange={handleInputChange}
+                  className={errors.country ? 'error' : ''}
+                >
+                  <option value="">Select country</option>
+                  <option value="GBR">🇬🇧 United Kingdom</option>
+                  <option value="USA">🇺🇸 United States</option>
+                  <option value="CAN">🇨🇦 Canada</option>
+                  <option value="DEU">🇩🇪 Germany</option>
+                  <option value="FRA">🇫🇷 France</option>
+                  <option value="CHE">🇨🇭 Switzerland</option>
+                  <option value="AUS">🇦🇺 Australia</option>
+                </select>
+                {errors.country && <span className="error-text">{errors.country}</span>}
+              </div>
+
+              <div className="checkbox-section">
+                <label className="checkbox-label">
                   <input
-                    type="text"
-                    id="nationality"
-                    name="nationality"
-                    value={formData.nationality}
+                    type="checkbox"
+                    name="mailing_same_as_primary"
+                    checked={formData.mailing_same_as_primary}
                     onChange={handleInputChange}
-                    placeholder="Enter nationality"
                   />
-                </div>
+                  <span className="checkbox-text">Mailing address is the same as primary address</span>
+                </label>
               </div>
+
+              {!formData.mailing_same_as_primary && (
+                <div className="mailing-address-section">
+                  <h4>Mailing Address</h4>
+                  
+                  <div className="form-group">
+                    <label htmlFor="mailing_address_line1">Mailing Address Line 1</label>
+                    <input
+                      type="text"
+                      id="mailing_address_line1"
+                      name="mailing_address_line1"
+                      value={formData.mailing_address_line1}
+                      onChange={handleInputChange}
+                      placeholder="Enter mailing street address"
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="mailing_address_line2">Mailing Address Line 2</label>
+                    <input
+                      type="text"
+                      id="mailing_address_line2"
+                      name="mailing_address_line2"
+                      value={formData.mailing_address_line2}
+                      onChange={handleInputChange}
+                      placeholder="Apartment, suite, etc. (optional)"
+                    />
+                  </div>
+
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="mailing_city">Mailing City</label>
+                      <input
+                        type="text"
+                        id="mailing_city"
+                        name="mailing_city"
+                        value={formData.mailing_city}
+                        onChange={handleInputChange}
+                        placeholder="Enter mailing city"
+                      />
+                    </div>
+                    
+                    <div className="form-group">
+                      <label htmlFor="mailing_postal_code">Mailing Postal Code</label>
+                      <input
+                        type="text"
+                        id="mailing_postal_code"
+                        name="mailing_postal_code"
+                        value={formData.mailing_postal_code}
+                        onChange={handleInputChange}
+                        placeholder="Enter mailing postal code"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="mailing_country">Mailing Country</label>
+                    <select
+                      id="mailing_country"
+                      name="mailing_country"
+                      value={formData.mailing_country}
+                      onChange={handleInputChange}
+                    >
+                      <option value="">Select mailing country</option>
+                      <option value="GBR">🇬🇧 United Kingdom</option>
+                      <option value="USA">🇺🇸 United States</option>
+                      <option value="CAN">🇨🇦 Canada</option>
+                      <option value="DEU">🇩🇪 Germany</option>
+                      <option value="FRA">🇫🇷 France</option>
+                      <option value="CHE">🇨🇭 Switzerland</option>
+                      <option value="AUS">🇦🇺 Australia</option>
+                    </select>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          {step === 3 && (
+          {/* STEP 5: Trading Profile */}
+          {step === 5 && (
             <div className="form-step">
               <h3>Trading Profile</h3>
               
@@ -403,50 +982,35 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                     onChange={handleInputChange}
                     className={errors.trading_experience ? 'error' : ''}
                   >
-                    {tradingExperienceOptions.map(option => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
+                    <option value="">Select experience level</option>
+                    <option value="novice">Novice (0-1 years)</option>
+                    <option value="intermediate">Intermediate (1-3 years)</option>
+                    <option value="experienced">Experienced (3-5 years)</option>
+                    <option value="professional">Professional (5+ years)</option>
                   </select>
                   {errors.trading_experience && <span className="error-text">{errors.trading_experience}</span>}
                 </div>
                 
-                <div className="form-group">
-                  <label htmlFor="expected_monthly_volume">Expected Monthly Volume (£)</label>
-                  <input
-                    type="number"
-                    id="expected_monthly_volume"
-                    name="expected_monthly_volume"
-                    value={formData.expected_monthly_volume}
-                    onChange={handleInputChange}
-                    className={errors.expected_monthly_volume ? 'error' : ''}
-                    placeholder="Enter expected monthly trading volume"
-                    min="0"
-                    step="100"
-                  />
-                  {errors.expected_monthly_volume && <span className="error-text">{errors.expected_monthly_volume}</span>}
-                </div>
+                {isFieldVisible('storage_preferences') && (
+                  <div className="form-group">
+                    <label htmlFor="storage_preferences">Storage Preferences</label>
+                    <select
+                      id="storage_preferences"
+                      name="storage_preferences"
+                      value={formData.storage_preferences}
+                      onChange={handleInputChange}
+                    >
+                      <option value="">Select storage preference</option>
+                      <option value="allocated">🏦 Allocated Storage</option>
+                      <option value="unallocated">📦 Unallocated Storage</option>
+                      <option value="home_delivery">🏠 Home Delivery</option>
+                      <option value="vault_storage">🏛️ Vault Storage</option>
+                    </select>
+                  </div>
+                )}
               </div>
-              
-              <div className="form-group">
-                <label>Preferred Metals</label>
-                <div className="checkbox-group">
-                  {preferredMetalsOptions.map(metal => (
-                    <label key={metal} className="checkbox-label">
-                      <input
-                        type="checkbox"
-                        name="preferred_metals"
-                        value={metal}
-                        checked={formData.preferred_metals.includes(metal)}
-                        onChange={handleInputChange}
-                      />
-                      <span className="checkbox-text">{metal}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-              
+
+
               <div className="form-group">
                 <label htmlFor="investment_objectives">Investment Objectives</label>
                 <textarea
@@ -458,88 +1022,193 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                   rows="3"
                 />
               </div>
-            </div>
-          )}
 
-          {step === 4 && (
-            <div className="form-step">
-              <h3>Employment & Financial Information</h3>
-              
               <div className="form-row">
                 <div className="form-group">
-                  <label htmlFor="occupation">Occupation</label>
+                  <label htmlFor="expected_monthly_volume">Expected Monthly Volume (£)</label>
                   <input
-                    type="text"
-                    id="occupation"
-                    name="occupation"
-                    value={formData.occupation}
+                    type="number"
+                    id="expected_monthly_volume"
+                    name="expected_monthly_volume"
+                    value={formData.expected_monthly_volume}
                     onChange={handleInputChange}
-                    placeholder="Enter occupation"
+                    placeholder="Enter expected monthly trading volume"
+                    min="0"
+                    step="100"
                   />
                 </div>
                 
-                <div className="form-group">
-                  <label htmlFor="employment_status">Employment Status</label>
-                  <select
-                    id="employment_status"
-                    name="employment_status"
-                    value={formData.employment_status}
-                    onChange={handleInputChange}
-                  >
-                    {employmentStatusOptions.map(option => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
+                {isFieldVisible('expected_trading_frequency') && (
+                  <div className="form-group">
+                    <label htmlFor="expected_trading_frequency">Expected Trading Frequency (per month)</label>
+                    <input
+                      type="number"
+                      id="expected_trading_frequency"
+                      name="expected_trading_frequency"
+                      value={formData.expected_trading_frequency}
+                      onChange={handleInputChange}
+                      placeholder="Number of trades per month"
+                      min="0"
+                      step="1"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {isFieldVisible('annual_trading_limit') && (
+                <div className="form-row">
+                  <div className="form-group">
+                    <label htmlFor="annual_trading_limit">Annual Trading Limit (£)</label>
+                    <input
+                      type="number"
+                      id="annual_trading_limit"
+                      name="annual_trading_limit"
+                      value={formData.annual_trading_limit}
+                      onChange={handleInputChange}
+                      placeholder="Enter annual trading limit"
+                      min="0"
+                      step="1000"
+                    />
+                  </div>
+                  
+                  {isFieldVisible('single_transaction_limit') && (
+                    <div className="form-group">
+                      <label htmlFor="single_transaction_limit">Single Transaction Limit (£)</label>
+                      <input
+                        type="number"
+                        id="single_transaction_limit"
+                        name="single_transaction_limit"
+                        value={formData.single_transaction_limit}
+                        onChange={handleInputChange}
+                        placeholder="Enter single transaction limit"
+                        min="0"
+                        step="1000"
+                      />
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 6: Employment & Financial */}
+          {step === 6 && (
+            <div className="form-step">
+              <h3>Employment & Financial Information</h3>
               
-              <div className="form-group">
-                <label htmlFor="employer_name">Employer Name</label>
-                <input
-                  type="text"
-                  id="employer_name"
-                  name="employer_name"
-                  value={formData.employer_name}
-                  onChange={handleInputChange}
-                  placeholder="Enter employer name"
-                />
-              </div>
-              
-              <div className="form-row">
+              {isFieldVisible('occupation') && (
+                <div className="form-row">
+                  <div className="form-group">
+                    <label htmlFor="occupation">Occupation</label>
+                    <input
+                      type="text"
+                      id="occupation"
+                      name="occupation"
+                      value={formData.occupation}
+                      onChange={handleInputChange}
+                      placeholder="Enter your occupation"
+                    />
+                  </div>
+                  
+                  {isFieldVisible('employment_status') && (
+                    <div className="form-group">
+                      <label htmlFor="employment_status">Employment Status</label>
+                      <select
+                        id="employment_status"
+                        name="employment_status"
+                        value={formData.employment_status}
+                        onChange={handleInputChange}
+                      >
+                        <option value="">Select employment status</option>
+                        <option value="employed">Employed</option>
+                        <option value="self_employed">Self Employed</option>
+                        <option value="unemployed">Unemployed</option>
+                        <option value="retired">Retired</option>
+                        <option value="student">Student</option>
+                        <option value="other">Other</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isFieldVisible('employer_name') && (
                 <div className="form-group">
-                  <label htmlFor="annual_income_range">Annual Income Range</label>
+                  <label htmlFor="employer_name">Employer Name</label>
+                  <input
+                    type="text"
+                    id="employer_name"
+                    name="employer_name"
+                    value={formData.employer_name}
+                    onChange={handleInputChange}
+                    placeholder="Enter employer name"
+                  />
+                </div>
+              )}
+
+              {isFieldVisible('employer_address') && (
+                <div className="form-group">
+                  <label htmlFor="employer_address">Employer Address</label>
+                  <textarea
+                    id="employer_address"
+                    name="employer_address"
+                    value={formData.employer_address}
+                    onChange={handleInputChange}
+                    placeholder="Enter employer address"
+                    rows="2"
+                  />
+                </div>
+              )}
+
+              {isFieldVisible('annual_income') && (
+                <div className="form-group">
+                  <label htmlFor="annual_income">Annual Income Range</label>
                   <select
-                    id="annual_income_range"
-                    name="annual_income_range"
-                    value={formData.annual_income_range}
+                    id="annual_income"
+                    name="annual_income"
+                    value={formData.annual_income}
                     onChange={handleInputChange}
                   >
                     <option value="">Select income range</option>
-                    {annualIncomeOptions.map(option => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
+                    <option value="£0 - £25,000">£0 - £25,000</option>
+                    <option value="£25,000 - £50,000">£25,000 - £50,000</option>
+                    <option value="£50,000 - £100,000">£50,000 - £100,000</option>
+                    <option value="£100,000 - £250,000">£100,000 - £250,000</option>
+                    <option value="£250,000+">£250,000+</option>
                   </select>
                 </div>
-                
+              )}
+
+              {isFieldVisible('source_of_wealth') && (
                 <div className="form-group">
                   <label htmlFor="source_of_wealth">Source of Wealth</label>
-                  <input
-                    type="text"
+                  <textarea
                     id="source_of_wealth"
                     name="source_of_wealth"
                     value={formData.source_of_wealth}
                     onChange={handleInputChange}
-                    placeholder="e.g., Employment, Business, Investments"
+                    placeholder="Describe the source of your wealth (e.g., employment, business, investments)"
+                    rows="3"
                   />
                 </div>
-              </div>
-              
-              <div className="form-group">
-                <div className="checkbox-container">
+              )}
+
+              {isFieldVisible('source_of_funds') && (
+                <div className="form-group">
+                  <label htmlFor="source_of_funds">Source of Funds</label>
+                  <textarea
+                    id="source_of_funds"
+                    name="source_of_funds"
+                    value={formData.source_of_funds}
+                    onChange={handleInputChange}
+                    placeholder="Describe the specific source of funds for this investment"
+                    rows="3"
+                  />
+                </div>
+              )}
+
+              {isFieldVisible('is_pep') && (
+                <div className="pep-section">
                   <label className="checkbox-label pep-checkbox">
                     <input
                       type="checkbox"
@@ -553,6 +1222,138 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                       <small>I am, or have been in the past 12 months, a politically exposed person, or a family member/close associate of a PEP</small>
                     </span>
                   </label>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 7: KYC Status (Read-Only) */}
+          {step === 7 && (
+            <div className="form-step">
+              <h3>KYC & Compliance Status</h3>
+              <p className="step-description">
+                These fields are automatically managed by our onboarding and KYC processes and cannot be edited directly.
+              </p>
+              
+              <div className="readonly-section">
+                <div className="form-row">
+                  <div className="form-group readonly">
+                    <label>Account Status</label>
+                    <input
+                      type="text"
+                      value={formData.account_status}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                  
+                  <div className="form-group readonly">
+                    <label>KYC Status</label>
+                    <input
+                      type="text"
+                      value={formData.kyc_status}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group readonly">
+                    <label>Identity Verified</label>
+                    <input
+                      type="text"
+                      value={formData.identity_verified ? 'Yes' : 'No'}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                  
+                  <div className="form-group readonly">
+                    <label>Address Verified</label>
+                    <input
+                      type="text"
+                      value={formData.address_verified ? 'Yes' : 'No'}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group readonly">
+                    <label>Sanctions Screened</label>
+                    <input
+                      type="text"
+                      value={formData.sanctions_screened ? 'Yes' : 'No'}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                  
+                  <div className="form-group readonly">
+                    <label>Watchlist Screened</label>
+                    <input
+                      type="text"
+                      value={formData.watchlist_screened ? 'Yes' : 'No'}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group readonly">
+                    <label>Adverse Media Screened</label>
+                    <input
+                      type="text"
+                      value={formData.adverse_media_screened ? 'Yes' : 'No'}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                  
+                  <div className="form-group readonly">
+                    <label>EDD Completed</label>
+                    <input
+                      type="text"
+                      value={formData.edd_completed ? 'Yes' : 'No'}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group readonly">
+                    <label>Compliance Status</label>
+                    <input
+                      type="text"
+                      value={formData.compliance_status}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                  
+                  <div className="form-group readonly">
+                    <label>Source Verification</label>
+                    <input
+                      type="text"
+                      value={formData.source_verification_status}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-group readonly">
+                  <label>Compliance Notes</label>
+                  <textarea
+                    value={formData.compliance_notes || 'No compliance notes available'}
+                    disabled
+                    className="readonly-field"
+                    rows="3"
+                  />
                 </div>
               </div>
             </div>
@@ -576,10 +1377,10 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
               </button>
             )}
             
-            {step < 4 ? (
+            {step < 7 ? (
               <button
                 type="button"
-                className="btn-primary"
+                className="btn-next"
                 onClick={handleNext}
                 disabled={loading}
               >
@@ -624,7 +1425,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
           background: white;
           border-radius: 12px;
           width: 100%;
-          max-width: 700px;
+          max-width: 800px;
           max-height: 90vh;
           overflow-y: auto;
           box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
@@ -638,76 +1439,74 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
           border-bottom: 2px solid #e9ecef;
           background: #f8f9fa;
           border-radius: 12px 12px 0 0;
+          position: sticky;
+          top: 0;
+          background: white;
+          z-index: 10;
         }
-
+        
         .modal-header h2 {
           margin: 0;
-          color: #333;
-          font-size: 24px;
+          color: #1f2937;
+          font-size: 1.25rem;
           font-weight: 600;
         }
-
+        
         .close-btn {
-          background: #dc3545;
-          color: white;
+          background: none;
           border: none;
-          border-radius: 50%;
+          font-size: 1.25rem;
+          cursor: pointer;
+          color: #6b7280;
+          padding: 4px;
+          border-radius: 4px;
           width: 32px;
           height: 32px;
-          cursor: pointer;
-          font-size: 16px;
           display: flex;
           align-items: center;
           justify-content: center;
-          transition: all 0.3s ease;
+          transition: all 0.2s ease;
         }
-
+        
         .close-btn:hover:not(:disabled) {
-          background: #c82333;
-          transform: scale(1.1);
+          background: #f3f4f6;
+          color: #374151;
         }
-
+        
         .close-btn:disabled {
           opacity: 0.5;
           cursor: not-allowed;
-          transform: none;
         }
 
-        .progress-bar {
+        .progress-steps {
           padding: 20px 24px;
           border-bottom: 1px solid #e9ecef;
+          background: #f8f9fa;
         }
 
-        .progress-container {
+        .step-container {
           display: flex;
           justify-content: space-between;
           align-items: center;
           position: relative;
+          max-width: 100%;
+          overflow-x: auto;
+          gap: 8px;
         }
 
-        .progress-container::before {
-          content: '';
-          position: absolute;
-          top: 15px;
-          left: 40px;
-          right: 40px;
-          height: 2px;
-          background: #e9ecef;
-          z-index: 0;
-        }
-
-        .progress-step {
+        .step {
           display: flex;
           flex-direction: column;
           align-items: center;
-          gap: 8px;
+          gap: 4px;
           position: relative;
-          z-index: 1;
+          flex: 1;
+          min-width: 60px;
         }
 
         .step-number {
-          width: 32px;
-          height: 32px;
+          width: 28px;
+          height: 28px;
           border-radius: 50%;
           background: #e9ecef;
           color: #6c757d;
@@ -715,67 +1514,81 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
           align-items: center;
           justify-content: center;
           font-weight: 600;
-          font-size: 14px;
-          transition: all 0.3s ease;
+          font-size: 12px;
+          transition: all 0.2s ease;
         }
 
-        .progress-step.active .step-number {
-          background: #28a745;
+        .step.active .step-number {
+          background: #dc2626;
           color: white;
         }
 
         .step-label {
-          font-size: 12px;
+          font-size: 10px;
           color: #6c757d;
           font-weight: 500;
           text-align: center;
+          line-height: 1.2;
         }
 
-        .progress-step.active .step-label {
-          color: #28a745;
+        .step.active .step-label {
+          color: #dc2626;
           font-weight: 600;
         }
 
         .form-step {
           padding: 24px;
+          min-height: 400px;
         }
 
         .form-step h3 {
           margin: 0 0 20px 0;
-          color: #333;
-          font-size: 20px;
+          color: #1f2937;
+          font-size: 1.125rem;
           font-weight: 600;
-          padding-bottom: 10px;
-          border-bottom: 2px solid #28a745;
+          padding-bottom: 8px;
+          border-bottom: 2px solid #dc2626;
+        }
+
+        .step-description {
+          color: #6b7280;
+          font-size: 0.875rem;
+          margin-bottom: 20px;
+          font-style: italic;
         }
 
         .form-row {
           display: grid;
           grid-template-columns: 1fr 1fr;
-          gap: 20px;
-          margin-bottom: 20px;
+          gap: 16px;
+          margin-bottom: 16px;
         }
 
         .form-group {
           display: flex;
           flex-direction: column;
-          gap: 6px;
+          gap: 4px;
+          margin-bottom: 16px;
+        }
+
+        .form-group.readonly {
+          opacity: 0.7;
         }
 
         .form-group label {
           font-weight: 600;
-          color: #495057;
-          font-size: 14px;
+          color: #374151;
+          font-size: 0.875rem;
         }
 
         .form-group input,
         .form-group select,
         .form-group textarea {
-          padding: 12px;
-          border: 2px solid #e9ecef;
+          padding: 8px 12px;
+          border: 1px solid #d1d5db;
           border-radius: 6px;
-          font-size: 14px;
-          transition: border-color 0.3s ease;
+          font-size: 0.875rem;
+          transition: border-color 0.2s ease, box-shadow 0.2s ease;
           background: white;
         }
 
@@ -783,26 +1596,70 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
         .form-group select:focus,
         .form-group textarea:focus {
           outline: none;
-          border-color: #28a745;
-          box-shadow: 0 0 0 3px rgba(40, 167, 69, 0.1);
+          border-color: #dc2626;
+          box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.1);
         }
 
         .form-group input.error,
         .form-group select.error {
-          border-color: #dc3545;
-          box-shadow: 0 0 0 3px rgba(220, 53, 69, 0.1);
+          border-color: #ef4444;
+          box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1);
+        }
+
+        .readonly-field {
+          background: #f9fafb !important;
+          color: #6b7280 !important;
+          cursor: not-allowed !important;
+        }
+
+        .readonly-section {
+          background: #f9fafb;
+          padding: 20px;
+          border-radius: 8px;
+          border: 1px solid #e5e7eb;
         }
 
         .error-text {
-          color: #dc3545;
-          font-size: 12px;
+          color: #ef4444;
+          font-size: 0.75rem;
           font-weight: 500;
+        }
+
+        .field-help {
+          color: #6b7280;
+          font-size: 0.75rem;
+          margin-top: 4px;
+        }
+
+        .radio-group {
+          display: flex;
+          gap: 16px;
+          margin-top: 8px;
+        }
+
+        .radio-label {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          cursor: pointer;
+          padding: 8px 12px;
+          border-radius: 6px;
+          transition: background-color 0.2s ease;
+          border: 1px solid #d1d5db;
+        }
+
+        .radio-label:hover {
+          background: #f3f4f6;
+        }
+
+        .radio-label input[type="radio"] {
+          margin: 0;
         }
 
         .checkbox-group {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-          gap: 12px;
+          grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+          gap: 8px;
           margin-top: 8px;
         }
 
@@ -811,33 +1668,33 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
           align-items: center;
           gap: 8px;
           cursor: pointer;
-          padding: 8px;
-          border-radius: 6px;
-          transition: background-color 0.3s ease;
+          padding: 6px 8px;
+          border-radius: 4px;
+          transition: background-color 0.2s ease;
+          font-size: 0.875rem;
         }
 
         .checkbox-label:hover {
-          background: #f8f9fa;
+          background: #f3f4f6;
         }
 
         .checkbox-label input[type="checkbox"] {
+          margin: 0;
           width: 16px;
           height: 16px;
-          margin: 0;
         }
 
-        .checkbox-text {
-          font-size: 14px;
-          color: #495057;
-        }
-
-        .checkbox-container {
+        .checkbox-section {
           margin: 16px 0;
         }
 
+        .pep-section {
+          margin: 20px 0;
+        }
+
         .pep-checkbox {
-          background: #fff3cd;
-          border: 2px solid #ffc107;
+          background: #fef3c7;
+          border: 1px solid #f59e0b;
           border-radius: 8px;
           padding: 16px;
         }
@@ -847,65 +1704,141 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
         }
 
         .pep-checkbox small {
-          color: #856404;
+          color: #92400e;
           line-height: 1.4;
         }
 
+        .generate-data-section {
+          margin: 20px 0;
+          padding: 16px;
+          background: #f0f9ff;
+          border: 1px solid #dc2626;
+          border-radius: 8px;
+          text-align: center;
+        }
+
+        .btn-generate {
+          background: #dc2626;
+          color: white;
+          border: none;
+          border-radius: 6px;
+          padding: 10px 20px;
+          font-size: 0.875rem;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.2s ease;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin: 0 auto;
+        }
+
+        .btn-generate:hover:not(:disabled) {
+          background: #b91c1c;
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(220, 38, 38, 0.4);
+        }
+
+        .btn-generate:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+          transform: none;
+        }
+
+        .loading-spinner {
+          width: 14px;
+          height: 14px;
+          border: 2px solid transparent;
+          border-top: 2px solid currentColor;
+          border-radius: 50%;
+          animation: spin 1s linear infinite;
+        }
+
+        .mailing-address-section {
+          margin-top: 20px;
+          padding: 16px;
+          background: #f8f9fa;
+          border-radius: 8px;
+          border: 1px solid #dee2e6;
+        }
+
+        .mailing-address-section h4 {
+          margin: 0 0 16px 0;
+          color: #495057;
+          font-size: 1rem;
+          font-weight: 600;
+        }
+
         .error-banner {
-          background: #f8d7da;
-          border: 1px solid #f5c6cb;
-          color: #721c24;
+          background: #fef2f2;
+          border: 1px solid #fecaca;
+          color: #dc2626;
           padding: 12px 16px;
           border-radius: 6px;
           margin: 16px 24px;
-          font-size: 14px;
+          font-size: 0.875rem;
         }
 
         .modal-footer {
           padding: 20px 24px;
           border-top: 1px solid #e9ecef;
           display: flex;
-          justify-content: flex-end;
+          justify-content: space-between;
           gap: 12px;
           background: #f8f9fa;
           border-radius: 0 0 12px 12px;
+          position: sticky;
+          bottom: 0;
         }
 
         .btn-primary,
+        .btn-next,
         .btn-secondary {
-          padding: 12px 24px;
-          font-size: 14px;
+          padding: 10px 20px;
+          font-size: 0.875rem;
           font-weight: 600;
           border: none;
           border-radius: 6px;
           cursor: pointer;
-          transition: all 0.3s ease;
+          transition: all 0.2s ease;
           display: flex;
           align-items: center;
           gap: 8px;
         }
 
         .btn-primary {
-          background: #28a745;
+          background: #dc2626;
           color: white;
         }
 
         .btn-primary:hover:not(:disabled) {
-          background: #218838;
+          background: #b91c1c;
           transform: translateY(-1px);
-          box-shadow: 0 4px 12px rgba(40, 167, 69, 0.4);
+          box-shadow: 0 4px 12px rgba(220, 38, 38, 0.4);
+        }
+
+        .btn-next {
+          background: #16a34a;
+          color: white;
+        }
+
+        .btn-next:hover:not(:disabled) {
+          background: #15803d;
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(22, 163, 74, 0.4);
         }
 
         .btn-secondary {
-          background: #6c757d;
+          background: #6b7280;
           color: white;
         }
 
         .btn-secondary:hover:not(:disabled) {
-          background: #5a6268;
+          background: #4b5563;
         }
 
         .btn-primary:disabled,
+        .btn-next:disabled,
         .btn-secondary:disabled {
           opacity: 0.6;
           cursor: not-allowed;
@@ -936,8 +1869,32 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
             grid-template-columns: 1fr;
           }
 
+          .step-container {
+            justify-content: flex-start;
+            gap: 4px;
+          }
+
+          .step {
+            min-width: 50px;
+          }
+
+          .step-number {
+            width: 24px;
+            height: 24px;
+            font-size: 10px;
+          }
+
+          .step-label {
+            font-size: 9px;
+          }
+
+          .radio-group {
+            flex-direction: column;
+            gap: 8px;
+          }
+
           .checkbox-group {
-            grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+            grid-template-columns: 1fr;
           }
         }
       `}</style>

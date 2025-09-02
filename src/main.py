@@ -15,6 +15,8 @@ import json
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Union
 from datetime import datetime
+import uuid
+import time
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from contextlib import asynccontextmanager
@@ -119,49 +121,342 @@ class TransactionData(BaseModel):
 class CustomerData(BaseModel):
     """Complete customer data matching EXACTLY the PostgreSQL database schema"""
     
-    # Basic Information - EXACT MATCH to database
+    # Core Identifiers - EXACT MATCH to database
+    id: Optional[str] = Field(default=None, description="UUID primary key (auto-generated)")
+    customer_number: Optional[str] = Field(default_factory=lambda: str(int(time.time())), description="Unique customer number using UNIX timestamp")
     customer_type: str = Field(default="individual", description="Customer type: individual or corporate")
-    first_name: str = Field(description="Customer's first name")
-    middle_name: str = Field(default="", description="Middle name (optional)")
-    last_name: str = Field(description="Customer's last name")
-    date_of_birth: str = Field(description="Date of birth (YYYY-MM-DD)")
-    gender: str = Field(default="prefer_not_to_say", description="Gender: male, female, other, prefer_not_to_say")
-    nationality: str = Field(description="3-letter nationality code (ISO 3166-1 alpha-3)")
-    place_of_birth: str = Field(default="", description="Place of birth")
+    
+    # Personal Information (Individuals) - EXACT MATCH to database
+    first_name: Optional[str] = Field(default=None, description="Customer's first name")
+    middle_name: Optional[str] = Field(default=None, description="Middle name (optional)")
+    last_name: Optional[str] = Field(default=None, description="Customer's last name")
+    date_of_birth: Optional[str] = Field(default=None, description="Date of birth (YYYY-MM-DD)")
+    gender: Optional[str] = Field(default=None, description="Gender: male, female, other, prefer_not_to_say")
+    nationality: Optional[str] = Field(default=None, description="3-letter nationality code (ISO 3166-1 alpha-3)")
+    place_of_birth: Optional[str] = Field(default=None, description="Place of birth")
+    
+    # Corporate Information - EXACT MATCH to database
+    company_name: Optional[str] = Field(default=None, description="Company name for corporate customers")
+    incorporation_date: Optional[str] = Field(default=None, description="Date of incorporation (YYYY-MM-DD)")
+    jurisdiction_of_incorporation: Optional[str] = Field(default=None, description="3-letter jurisdiction code")
+    company_registration_number: Optional[str] = Field(default=None, description="Company registration number")
     
     # Contact Information - EXACT MATCH to database
-    email: str = Field(description="Email address")
-    phone: str = Field(description="Primary phone number")
-    phone_secondary: str = Field(default="", description="Secondary phone number")
-    address_line1: str = Field(description="Address line 1")
-    address_line2: str = Field(default="", description="Address line 2")
-    city: str = Field(description="City")
-    postal_code: str = Field(description="Postal/ZIP code")
-    country: str = Field(description="3-letter country code (ISO 3166-1 alpha-3)")
+    email: str = Field(description="Email address (required)")
+    phone: Optional[str] = Field(default=None, description="Primary phone number")
+    phone_secondary: Optional[str] = Field(default=None, description="Secondary phone number")
+    address_line1: str = Field(description="Address line 1 (required)")
+    address_line2: Optional[str] = Field(default=None, description="Address line 2")
+    city: str = Field(description="City (required)")
+    postal_code: str = Field(description="Postal/ZIP code (required)")
+    country: str = Field(description="3-letter country code (ISO 3166-1 alpha-3, required)")
+    
+    # Mailing Address (if different) - EXACT MATCH to database
+    mailing_same_as_primary: bool = Field(default=True, description="Mailing address same as primary")
+    mailing_address_line1: Optional[str] = Field(default=None, description="Mailing address line 1")
+    mailing_address_line2: Optional[str] = Field(default=None, description="Mailing address line 2")
+    mailing_city: Optional[str] = Field(default=None, description="Mailing city")
+    mailing_postal_code: Optional[str] = Field(default=None, description="Mailing postal code")
+    mailing_country: Optional[str] = Field(default=None, description="Mailing country code")
     
     # Employment & Financial Information - EXACT MATCH to database
-    occupation: str = Field(description="Current occupation")
-    employer_name: str = Field(default="", description="Employer name")
-    employment_status: str = Field(default="employed", description="Employment status: employed, self_employed, unemployed, retired, student, other")
-    annual_income_range: str = Field(description="Annual income range (e.g., £45,000 - £65,000)")
-    net_worth_range: str = Field(default="", description="Net worth range")
-    source_of_wealth: str = Field(description="Source of wealth description")
-    source_of_funds: str = Field(description="Source of funds description")
+    occupation: Optional[str] = Field(default=None, description="Current occupation")
+    employer_name: Optional[str] = Field(default=None, description="Employer name")
+    employer_address: Optional[str] = Field(default=None, description="Employer address")
+    employment_status: Optional[str] = Field(default=None, description="Employment status: employed, self_employed, unemployed, retired, student, other")
+    annual_income: Optional[str] = Field(default=None, description="Annual income range")
+    source_of_wealth: Optional[str] = Field(default=None, description="Source of wealth description")
+    source_of_funds: Optional[str] = Field(default=None, description="Source of funds description")
     
     # Trading Profile - EXACT MATCH to database
-    trading_experience: str = Field(description="Trading experience: novice, intermediate, experienced, professional")
-    investment_objectives: str = Field(description="Investment objectives description")
-    preferred_metals: List[str] = Field(default=[], description="Preferred metals: gold, silver, platinum, palladium")
-    storage_preferences: str = Field(default="allocated", description="Storage preferences: allocated, unallocated, home_delivery, vault_storage")
-    risk_tolerance: str = Field(default="medium", description="Risk tolerance: low, medium, high")
-    expected_trading_frequency: str = Field(default="monthly", description="Expected trading frequency")
-    expected_monthly_volume: float = Field(default=0, description="Expected monthly trading volume in GBP")
+    trading_experience: Optional[str] = Field(default=None, description="Trading experience: novice, intermediate, experienced, professional")
+    investment_objectives: Optional[str] = Field(default=None, description="Investment objectives description")
+    storage_preferences: Optional[str] = Field(default=None, description="Storage preferences: allocated, unallocated, home_delivery, vault_storage")
+    expected_trading_frequency: Optional[int] = Field(default=None, description="Expected trading frequency (times per month)")
+    expected_monthly_volume: Optional[float] = Field(default=None, description="Expected monthly trading volume")
+
+    annual_trading_limit: Optional[float] = Field(default=None, description="Annual trading limit")
+    single_transaction_limit: Optional[float] = Field(default=None, description="Single transaction limit")
+
+    # Communication Preferences & History - EXACT MATCH to database
+    communication_method: str = Field(default="email", description="Communication method: email, phone, whatsapp, post")
+    marketing_consent: bool = Field(default=False, description="Marketing consent")
+    price_alert_consent: bool = Field(default=True, description="Price alert consent")
+    last_contact_date: Optional[str] = Field(default=None, description="Last contact date")
+    
+    # Account Management - EXACT MATCH to database
+    account_status: str = Field(default="pending", description="Account status: pending, active, inactive, suspended, closed, rejected")
+    account_open_date: Optional[str] = Field(default=None, description="Relationship start date")
+    account_close_date: Optional[str] = Field(default=None, description="Relationship end date")
+    
+    # KYC Process Status - EXACT MATCH to database
+    kyc_status: str = Field(default="pending", description="KYC status: pending, initiated, in_progress, pending_documents, under_review, additional_info_required, approved, rejected, expired")
+    identity_verified: bool = Field(default=False, description="Identity verified status")
+    address_verified: bool = Field(default=False, description="Address verified status")
+    source_verification_status: str = Field(default="pending", description="Source verification status")
+    is_pep: bool = Field(default=False, description="Is politically exposed person")
+    sanctions_screened: bool = Field(default=False, description="Sanctions screened status")   
+    watchlist_screened: bool = Field(default=False, description="Watchlist screened status")
+    adverse_media_screened: bool = Field(default=False, description="Adverse media screened status")
+    edd_completed: bool = Field(default=False, description="EDD completed status")
+    
+    # Compliance & Regulatory - EXACT MATCH to database
+    compliance_risk_level: str = Field(default="medium", description="Compliance risk level: low, medium, high")
+    compliance_status: str = Field(default="pending", description="Compliance status: pending, compliant, non_compliant, under_review")
+    compliance_notes: Optional[str] = Field(default=None, description="Compliance notes")
+    
+    # Audit Fields - EXACT MATCH to database
+    created_at: Optional[str] = Field(default=None, description="Created timestamp")
+    updated_at: Optional[str] = Field(default=None, description="Updated timestamp")
+    created_by: Optional[str] = Field(default=None, description="Created by user")
+    updated_by: Optional[str] = Field(default=None, description="Updated by user")
+    last_modified_by: Optional[str] = Field(default=None, description="Last modified by UUID")
+
+    # Soft Delete - EXACT MATCH to database
+    deleted_at: Optional[str] = Field(default=None, description="Deleted timestamp")
+    deleted_by: Optional[str] = Field(default=None, description="Deleted by UUID")    
+
+class CustomerDataOld(BaseModel):
+    """Complete customer data matching EXACTLY the PostgreSQL database schema"""
+    
+    # Core Identifiers - EXACT MATCH to database
+    id: Optional[str] = Field(default=None, description="UUID primary key (auto-generated)")
+    customer_number: Optional[str] = Field(default_factory=lambda: str(int(time.time())), description="Unique customer number using UNIX timestamp")
+    customer_type: str = Field(default="individual", description="Customer type: individual or corporate")
+    
+    # Personal Information (Individuals) - EXACT MATCH to database
+    first_name: Optional[str] = Field(default=None, description="Customer's first name")
+    middle_name: Optional[str] = Field(default=None, description="Middle name (optional)")
+    last_name: Optional[str] = Field(default=None, description="Customer's last name")
+    date_of_birth: Optional[str] = Field(default=None, description="Date of birth (YYYY-MM-DD)")
+    gender: Optional[str] = Field(default=None, description="Gender: male, female, other, prefer_not_to_say")
+    nationality: Optional[str] = Field(default=None, description="3-letter nationality code (ISO 3166-1 alpha-3)")
+    place_of_birth: Optional[str] = Field(default=None, description="Place of birth")
+    
+    # Corporate Information - EXACT MATCH to database
+    company_name: Optional[str] = Field(default=None, description="Company name for corporate customers")
+    incorporation_date: Optional[str] = Field(default=None, description="Date of incorporation (YYYY-MM-DD)")
+    jurisdiction_of_incorporation: Optional[str] = Field(default=None, description="3-letter jurisdiction code")
+    company_registration_number: Optional[str] = Field(default=None, description="Company registration number")
+    
+    # Contact Information - EXACT MATCH to database
+    email: str = Field(description="Email address (required)")
+    phone: Optional[str] = Field(default=None, description="Primary phone number")
+    phone_secondary: Optional[str] = Field(default=None, description="Secondary phone number")
+    address_line1: str = Field(description="Address line 1 (required)")
+    address_line2: Optional[str] = Field(default=None, description="Address line 2")
+    city: str = Field(description="City (required)")
+    postal_code: str = Field(description="Postal/ZIP code (required)")
+    country: str = Field(description="3-letter country code (ISO 3166-1 alpha-3, required)")
+    
+    # Mailing Address (if different) - EXACT MATCH to database
+    mailing_same_as_primary: bool = Field(default=True, description="Mailing address same as primary")
+    mailing_address_line1: Optional[str] = Field(default=None, description="Mailing address line 1")
+    mailing_address_line2: Optional[str] = Field(default=None, description="Mailing address line 2")
+    mailing_city: Optional[str] = Field(default=None, description="Mailing city")
+    mailing_postal_code: Optional[str] = Field(default=None, description="Mailing postal code")
+    mailing_country: Optional[str] = Field(default=None, description="Mailing country code")
+    
+    # Employment & Financial Information - EXACT MATCH to database
+    occupation: Optional[str] = Field(default=None, description="Current occupation")
+    employer_name: Optional[str] = Field(default=None, description="Employer name")
+    employer_address: Optional[str] = Field(default=None, description="Employer address")
+    employment_status: Optional[str] = Field(default=None, description="Employment status: employed, self_employed, unemployed, retired, student, other")
+    annual_income_range: Optional[str] = Field(default=None, description="Annual income range")
+    net_worth_range: Optional[str] = Field(default=None, description="Net worth range")
+    source_of_wealth: Optional[str] = Field(default=None, description="Source of wealth description")
+    source_of_funds: Optional[str] = Field(default=None, description="Source of funds description")
+    
+    # Trading Profile - EXACT MATCH to database
+    trading_experience: Optional[str] = Field(default=None, description="Trading experience: novice, intermediate, experienced, professional")
+    investment_objectives: Optional[str] = Field(default=None, description="Investment objectives description")
+    storage_preferences: Optional[str] = Field(default=None, description="Storage preferences: allocated, unallocated, home_delivery, vault_storage")
+    risk_tolerance: Optional[str] = Field(default=None, description="Risk tolerance: low, medium, high")
+    expected_trading_frequency: Optional[int] = Field(default=None, description="Expected trading frequency (times per month)")
+    expected_monthly_volume: Optional[float] = Field(default=None, description="Expected monthly trading volume")
+    
+    # Account Management - EXACT MATCH to database
+    account_status: str = Field(default="pending", description="Account status: pending, active, inactive, suspended, closed, rejected")
+    account_tier: str = Field(default="standard", description="Account tier: standard, premium, vip")
+    relationship_start_date: Optional[str] = Field(default=None, description="Relationship start date")
+    relationship_end_date: Optional[str] = Field(default=None, description="Relationship end date")
+    
+    # Financial Limits - EXACT MATCH to database
+    annual_trading_limit: Optional[float] = Field(default=None, description="Annual trading limit")
+    single_transaction_limit: Optional[float] = Field(default=None, description="Single transaction limit")
+    credit_limit: float = Field(default=0, description="Credit limit")
+    
+    # KYC Process Status - EXACT MATCH to database
+    kyc_status: str = Field(default="pending", description="KYC status: pending, initiated, in_progress, pending_documents, under_review, additional_info_required, approved, rejected, expired")
+    kyc_started_at: Optional[str] = Field(default=None, description="KYC started timestamp")
+    kyc_completed_at: Optional[str] = Field(default=None, description="KYC completed timestamp")
+    kyc_approved_by: Optional[str] = Field(default=None, description="KYC approved by user")
+    kyc_rejected_by: Optional[str] = Field(default=None, description="KYC rejected by user")
+    kyc_rejection_reason: Optional[str] = Field(default=None, description="KYC rejection reason")
+    kyc_notes: Optional[str] = Field(default=None, description="KYC notes")
+    verification_level: str = Field(default="standard", description="Verification level: basic, standard, enhanced, high_risk")
+    
+    # Risk Assessment - EXACT MATCH to database
+    risk_score: Optional[int] = Field(default=None, description="Risk score (0-100)")
+    risk_level: str = Field(default="medium", description="Risk level: low, medium, high, very_high")
+    risk_factors: Optional[List[str]] = Field(default=None, description="Risk factors list")
+    risk_assessment_date: Optional[str] = Field(default=None, description="Risk assessment date")
+    risk_assessment_notes: Optional[str] = Field(default=None, description="Risk assessment notes")
+    
+    # Identity Verification - EXACT MATCH to database
+    identity_verified: bool = Field(default=False, description="Identity verified status")
+    identity_verification_status: str = Field(default="pending", description="Identity verification status")
+    identity_verification_method: Optional[str] = Field(default=None, description="Identity verification method")
+    identity_documents: Optional[List[dict]] = Field(default=None, description="Identity documents metadata")
+    identity_verification_date: Optional[str] = Field(default=None, description="Identity verification date")
+    identity_verified_by: Optional[str] = Field(default=None, description="Identity verified by user")
+    identity_verification_score: Optional[int] = Field(default=None, description="Identity verification score (0-100)")
+    
+    # Address Verification - EXACT MATCH to database
+    address_verified: bool = Field(default=False, description="Address verified status")
+    address_verification_status: str = Field(default="pending", description="Address verification status")
+    address_verification_method: Optional[str] = Field(default=None, description="Address verification method")
+    address_documents: Optional[List[dict]] = Field(default=None, description="Address documents metadata")
+    address_verification_date: Optional[str] = Field(default=None, description="Address verification date")
+    
+    # Source of Wealth/Funds Verification - EXACT MATCH to database
+    source_verification_status: str = Field(default="pending", description="Source verification status")
+    source_documentation_received: Optional[List[dict]] = Field(default=None, description="Source documentation received")
+    source_verification_date: Optional[str] = Field(default=None, description="Source verification date")
     
     # PEP (Politically Exposed Person) Status - EXACT MATCH to database
     is_pep: bool = Field(default=False, description="Is politically exposed person")
-    pep_category: str = Field(default="", description="PEP category if applicable")
-    pep_position: str = Field(default="", description="PEP position if applicable")
-    pep_country: str = Field(default="", description="PEP country if applicable")
+    pep_category: Optional[str] = Field(default=None, description="PEP category if applicable")
+    pep_position: Optional[str] = Field(default=None, description="PEP position if applicable")
+    pep_country: Optional[str] = Field(default=None, description="PEP country if applicable")
+    pep_screening_status: str = Field(default="pending", description="PEP screening status")
+    pep_screening_result: Optional[str] = Field(default=None, description="PEP screening result")
+    pep_matches: Optional[List[dict]] = Field(default=None, description="PEP matches")
+    pep_screening_date: Optional[str] = Field(default=None, description="PEP screening date")
+    pep_verification_date: Optional[str] = Field(default=None, description="PEP verification date")
+    pep_notes: Optional[str] = Field(default=None, description="PEP notes")
+    
+    # Sanctions & Watchlist Screening - EXACT MATCH to database
+    sanctions_screened: bool = Field(default=False, description="Sanctions screened status")
+    sanctions_screening_status: str = Field(default="pending", description="Sanctions screening status")
+    sanctions_screening_result: Optional[str] = Field(default=None, description="Sanctions screening result")
+    sanctions_screening_date: Optional[str] = Field(default=None, description="Sanctions screening date")
+    sanctions_match_found: bool = Field(default=False, description="Sanctions match found")
+    sanctions_matches: Optional[List[dict]] = Field(default=None, description="Sanctions matches")
+    
+    watchlist_screened: bool = Field(default=False, description="Watchlist screened status")
+    adverse_media_screening_status: str = Field(default="pending", description="Adverse media screening status")
+    adverse_media_screening_result: Optional[str] = Field(default=None, description="Adverse media screening result")
+    adverse_media_matches: Optional[List[dict]] = Field(default=None, description="Adverse media matches")
+    adverse_media_screening_date: Optional[str] = Field(default=None, description="Adverse media screening date")
+    
+    # Enhanced Due Diligence (EDD) - EXACT MATCH to database
+    edd_required: bool = Field(default=False, description="EDD required status")
+    edd_completed: bool = Field(default=False, description="EDD completed status")
+    edd_reason: Optional[str] = Field(default=None, description="EDD reason")
+    edd_status: Optional[str] = Field(default=None, description="EDD status")
+    edd_completion_date: Optional[str] = Field(default=None, description="EDD completion date")
+    edd_triggers: Optional[List[str]] = Field(default=None, description="EDD triggers")
+    edd_documents: Optional[List[dict]] = Field(default=None, description="EDD documents")
+    edd_findings: Optional[str] = Field(default=None, description="EDD findings")
+    edd_notes: Optional[str] = Field(default=None, description="EDD notes")
+    
+    # Third-Party Verification Services - EXACT MATCH to database
+    sumsub_applicant_id: Optional[str] = Field(default=None, description="SumSub applicant ID")
+    sumsub_check_ids: Optional[List[str]] = Field(default=None, description="SumSub check IDs")
+    sumsub_status: Optional[str] = Field(default=None, description="SumSub status")
+    sumsub_result: Optional[str] = Field(default=None, description="SumSub result")
+    sumsub_review_status: Optional[str] = Field(default=None, description="SumSub review status")
+    sumsub_rejection_labels: Optional[List[str]] = Field(default=None, description="SumSub rejection labels")
+    sumsub_verification_level: Optional[str] = Field(default=None, description="SumSub verification level")
+    sumsub_webhook_received: Optional[str] = Field(default=None, description="SumSub webhook received timestamp")
+    sumsub_last_sync: Optional[str] = Field(default=None, description="SumSub last sync timestamp")
+    sumsub_webhook_data: Optional[dict] = Field(default=None, description="SumSub webhook data")
+    
+    # Trading Limits and Restrictions - EXACT MATCH to database
+    trading_limits_applied: bool = Field(default=False, description="Trading limits applied")
+    restricted_products: Optional[List[str]] = Field(default=None, description="Restricted products")
+    restricted_countries: Optional[List[str]] = Field(default=None, description="Restricted countries")
+    
+    # Monitoring and Review - EXACT MATCH to database
+    periodic_review_required: bool = Field(default=True, description="Periodic review required")
+    next_review_date: Optional[str] = Field(default=None, description="Next review date")
+    last_review_date: Optional[str] = Field(default=None, description="Last review date")
+    review_frequency_months: int = Field(default=12, description="Review frequency in months")
+    
+    # Document Management - EXACT MATCH to database
+    document_folder_path: Optional[str] = Field(default=None, description="Document folder path")
+    encrypted_document_refs: Optional[List[dict]] = Field(default=None, description="Encrypted document references")
+    document_retention_date: Optional[str] = Field(default=None, description="Document retention date")
+    uploaded_documents: Optional[List[dict]] = Field(default=None, description="Uploaded documents metadata")
+    document_verification_status: Optional[dict] = Field(default=None, description="Document verification status")
+    missing_documents: Optional[List[str]] = Field(default=None, description="Missing documents list")
+    
+    # Communication Preferences & History - EXACT MATCH to database
+    communication_method: str = Field(default="email", description="Communication method: email, phone, whatsapp, post")
+    marketing_consent: bool = Field(default=False, description="Marketing consent")
+    price_alert_consent: bool = Field(default=True, description="Price alert consent")
+    communication_history: Optional[List[dict]] = Field(default=None, description="Communication history")
+    last_contact_date: Optional[str] = Field(default=None, description="Last contact date")
+    
+    # Customer Response Management - EXACT MATCH to database
+    customer_notified: bool = Field(default=False, description="Customer notified status")
+    notification_date: Optional[str] = Field(default=None, description="Notification date")
+    customer_response_required: bool = Field(default=False, description="Customer response required")
+    customer_response_deadline: Optional[str] = Field(default=None, description="Customer response deadline")
+    customer_response_received: bool = Field(default=False, description="Customer response received")
+    
+    # Compliance & Regulatory - EXACT MATCH to database
+    compliance_status: str = Field(default="pending", description="Compliance status: pending, compliant, non_compliant, under_review")
+    compliance_notes: Optional[str] = Field(default=None, description="Compliance notes")
+    aml_status: str = Field(default="pending", description="AML status: pending, cleared, flagged, under_investigation")
+    cdd_completed: bool = Field(default=False, description="CDD completed status")
+    cdd_completion_date: Optional[str] = Field(default=None, description="CDD completion date")
+    regulatory_requirements: Optional[List[str]] = Field(default=None, description="Regulatory requirements")
+    internal_risk_notes: Optional[str] = Field(default=None, description="Internal risk notes")
+    special_handling_instructions: Optional[str] = Field(default=None, description="Special handling instructions")
+    
+    # Regulatory Reporting - EXACT MATCH to database
+    regulatory_reporting_required: bool = Field(default=False, description="Regulatory reporting required")
+    sar_filed: bool = Field(default=False, description="SAR filed status")
+    sar_filing_date: Optional[str] = Field(default=None, description="SAR filing date")
+    other_regulatory_filings: Optional[List[dict]] = Field(default=None, description="Other regulatory filings")
+    
+    # Agent & Workflow Information - EXACT MATCH to database
+    assigned_agent_id: Optional[str] = Field(default=None, description="Assigned agent UUID")
+    workflow_state: Optional[str] = Field(default=None, description="Workflow state")
+    workflow_history: Optional[List[dict]] = Field(default=None, description="Workflow history")
+    current_workflow_step: Optional[str] = Field(default=None, description="Current workflow step")
+    workflow_notes: Optional[str] = Field(default=None, description="Workflow notes")
+    pending_approval_by: Optional[str] = Field(default=None, description="Pending approval by user")
+    approved_by: Optional[str] = Field(default=None, description="Approved by user")
+    approval_date: Optional[str] = Field(default=None, description="Approval date")
+    approval_notes: Optional[str] = Field(default=None, description="Approval notes")
+    rejection_date: Optional[str] = Field(default=None, description="Rejection date")
+    
+    # System Integration - EXACT MATCH to database
+    external_kyc_reference: Optional[str] = Field(default=None, description="External KYC reference")
+    third_party_risk_scores: Optional[dict] = Field(default=None, description="Third party risk scores")
+    status_change_history: Optional[List[dict]] = Field(default=None, description="Status change history")
+    
+    # System & Metadata - EXACT MATCH to database
+    data_source: str = Field(default="manual_entry", description="Data source")
+    ip_address: Optional[str] = Field(default=None, description="IP address")
+    user_agent: Optional[str] = Field(default=None, description="User agent")
+    referral_source: Optional[str] = Field(default=None, description="Referral source")
+    utm_parameters: Optional[dict] = Field(default=None, description="UTM parameters")
+    
+    # Audit Fields - EXACT MATCH to database
+    created_at: Optional[str] = Field(default=None, description="Created timestamp")
+    updated_at: Optional[str] = Field(default=None, description="Updated timestamp")
+    created_by: Optional[str] = Field(default=None, description="Created by user")
+    updated_by: Optional[str] = Field(default=None, description="Updated by user")
+    last_modified_by: Optional[str] = Field(default=None, description="Last modified by UUID")
+    version: int = Field(default=1, description="Version number")
+    
+    # Soft Delete - EXACT MATCH to database
+    deleted_at: Optional[str] = Field(default=None, description="Deleted timestamp")
+    deleted_by: Optional[str] = Field(default=None, description="Deleted by UUID")
 
 class SaleData(BaseModel):
     """Complete sales data matching EXACTLY the PostgreSQL sales table schema"""
@@ -667,8 +962,15 @@ async def run_kyc_agent(request: KYCRequest):
 async def create_customer(request: CustomerData):
     """Create a new customer in the database and trigger KYC workflow"""
     try:
-        logger.info(f"👤 Creating customer: {request.first_name} {request.last_name}")
-        # Customer creation already logged
+        customer_name = f"{request.first_name or ''} {request.last_name or ''}".strip() or request.company_name or "Unknown"
+        logger.info(f"👤 Starting customer creation process")
+        logger.info(f"   └─ Customer Name: {customer_name}")
+        logger.info(f"   └─ Customer Type: {request.customer_type}")
+        logger.info(f"   └─ Email: {request.email}")
+        logger.info(f"   └─ Compliance Risk Level: {request.compliance_risk_level}")
+        logger.info(f"   └─ Trading Experience: {request.trading_experience}")
+        logger.info(f"   └─ Expected Monthly Volume: {request.expected_monthly_volume}")
+        logger.info(f"   └─ Is PEP: {request.is_pep}")
         
         # Import customer database service
         from services.customer_database import create_customer_database_service
@@ -680,17 +982,23 @@ async def create_customer(request: CustomerData):
             
             # Convert request to dictionary
             customer_data = request.model_dump()
+            logger.info(f"💾 Converting request to database format")
+            logger.info(f"   └─ Fields to store: {len([k for k, v in customer_data.items() if v is not None and v != ''])}")
             
             # Create customer in database
+            logger.info(f"📝 Storing customer in PostgreSQL database...")
             customer_id = await customer_service.create_customer(customer_data)
+            logger.info(f"   └─ Database operation completed, customer_id: {customer_id}")
             
             if not customer_id:
                 raise HTTPException(status_code=400, detail="Failed to create customer")
             
-            # Get created customer details
+            # Get created customer details from database
+            logger.info(f"🔍 Retrieving created customer data from PostgreSQL...")
             created_customer = await customer_service.get_customer_by_id(customer_id)
             
             if not created_customer:
+                logger.warning(f"⚠️ Could not retrieve customer from database, creating mock response")
                 # If database is not available, create mock customer from request data
                 created_customer = {
                     "id": customer_id,
@@ -703,42 +1011,104 @@ async def create_customer(request: CustomerData):
                     "account_status": "pending",
                     **customer_data  # Include all submitted data
                 }
+            else:
+                logger.info(f"   └─ Successfully retrieved customer from PostgreSQL")
+                logger.info(f"   └─ Customer Number: {created_customer.get('customer_number')}")
+                logger.info(f"   └─ KYC Status: {created_customer.get('kyc_status')}")
+                logger.info(f"   └─ Database fields populated: {len([k for k, v in created_customer.items() if v is not None and v != ''])}")
             
-            logger.info(f"✅ Customer created with ID: {created_customer.get('customer_number')}")
+            logger.info(f"✅ Customer creation completed - ID: {created_customer.get('customer_number')}")
             
             # Automatically trigger KYC onboarding workflow
             logger.info("🏛️ Automatically triggering KYC onboarding workflow for new customer...")
             
             try:
                 # Import KYC workflow
+                logger.info(f"📊 Preparing KYC workflow execution...")
                 from agents.kyc.kyc_workflows import create_master_supervisor_workflow, create_kyc_request
                 
                 # Create and run KYC workflow
+                logger.info(f"🔧 Creating master supervisor workflow...")
                 workflow = create_master_supervisor_workflow()
+                
+                logger.info(f"📋 Creating KYC request with customer data...")
                 kyc_request = create_kyc_request(
                     request_type="onboarding",
                     customer_id=created_customer.get('customer_number'),
                     user_query="New customer onboarding - complete KYC assessment",
                     customer_data=created_customer
                 )
+                logger.info(f"   └─ Request Type: onboarding")
+                logger.info(f"   └─ Customer ID: {created_customer.get('customer_number')}")
+                logger.info(f"   └─ Customer data fields: {len([k for k, v in created_customer.items() if v is not None and v != ''])}")
                 
                 # Execute KYC workflow
+                logger.info(f"🚀 Executing KYC LangGraph workflow (limit: 50 steps)...")
                 kyc_result = await workflow.ainvoke(kyc_request, config={"recursion_limit": 50})
+                logger.info(f"🏁 KYC workflow execution completed")
                 
                 logger.info(f"✅ KYC workflow completed for customer {created_customer.get('customer_number')}")
-                print(f"🔍 DEBUG: kyc_result type: {type(kyc_result)}")
-                print(f"🔍 DEBUG: kyc_result keys: {list(kyc_result.keys()) if isinstance(kyc_result, dict) else 'Not a dict'}")
-                if isinstance(kyc_result, dict) and 'correspondence_log' in kyc_result:
-                    print(f"🔍 DEBUG: correspondence_log has {len(kyc_result['correspondence_log'])} entries")
-                    print(f"🔍 DEBUG: correspondence_log content: {kyc_result['correspondence_log']}")
+                
+                # Comprehensive result analysis
+                logger.info(f"📊 Analyzing KYC workflow results:")
+                logger.info(f"   └─ Result type: {type(kyc_result)}")
+                
+                if isinstance(kyc_result, dict):
+                    logger.info(f"   └─ Result keys: {list(kyc_result.keys())}")
+                    logger.info(f"   └─ Result fields populated: {len([k for k, v in kyc_result.items() if v is not None and v != ''])}")
+                    
+                    # Log key workflow results
+                    if 'customer_id' in kyc_result:
+                        logger.info(f"   └─ KYC Customer ID: {kyc_result['customer_id']}")
+                    if 'recommendation' in kyc_result:
+                        logger.info(f"   └─ KYC Recommendation: {kyc_result['recommendation']}")
+                    if 'risk_assessment' in kyc_result:
+                        logger.info(f"   └─ Risk Assessment: {kyc_result['risk_assessment']}")
+                    if 'workflow_status' in kyc_result:
+                        logger.info(f"   └─ Workflow Status: {kyc_result['workflow_status']}")
+                    
+                    # Check for correspondence log
+                    if 'correspondence_log' in kyc_result:
+                        corr_log = kyc_result['correspondence_log']
+                        logger.info(f"   └─ Correspondence Log: {len(corr_log)} entries")
+                        if corr_log:
+                            logger.info(f"   └─ Latest correspondence: {corr_log[-1] if isinstance(corr_log, list) else corr_log}")
+                    else:
+                        logger.warning(f"   └─ ⚠️ correspondence_log NOT found in KYC result")
+                        
+                    # Check for any customer data updates
+                    if 'customer_data' in kyc_result:
+                        cust_data = kyc_result['customer_data']
+                        logger.info(f"   └─ Customer data returned: {len([k for k, v in cust_data.items() if v is not None and v != ''])} fields")
                 else:
-                    print(f"🔍 DEBUG: correspondence_log NOT found in result")
+                    logger.warning(f"   └─ ⚠️ KYC result is not a dictionary: {kyc_result}")
+                
+                logger.info(f"🔍 Full KYC result preview: {str(kyc_result)[:500]}{'...' if len(str(kyc_result)) > 500 else ''}")
+                
+                # Extract updated customer data from KYC workflow result
+                updated_customer_data = kyc_result.get('customer_data', created_customer)
+                logger.info(f"📝 Customer data updates from KYC workflow:")
+                if updated_customer_data != created_customer:
+                    logger.info(f"   └─ Customer data was updated by KYC workflow")
+                    # Log key field changes
+                    original_kyc_status = created_customer.get('kyc_status', 'N/A')
+                    updated_kyc_status = updated_customer_data.get('kyc_status', 'N/A')
+                    logger.info(f"   └─ KYC Status: {original_kyc_status} → {updated_kyc_status}")
+                    
+                    original_identity = created_customer.get('identity_verified', 'N/A')
+                    updated_identity = updated_customer_data.get('identity_verified', 'N/A')
+                    logger.info(f"   └─ Identity Verified: {original_identity} → {updated_identity}")
+                else:
+                    logger.info(f"   └─ No customer data updates detected")
                 
                 # Create response
                 response_data = {
                     "success": True,
                     "message": "Customer created successfully and KYC workflow completed",
-                    "customer": created_customer,
+                    "customer": updated_customer_data,  # Use updated customer data from KYC workflow
+                    "customer_id": updated_customer_data.get('id') or updated_customer_data.get('customer_number'),
+                    "customer_number": updated_customer_data.get('customer_number'),
+                    "kyc_workflow_triggered": True,
                     "kyc_workflow_result": kyc_result,  # Complete unfiltered graph state with all keys
                     "next_steps": ["KYC assessment completed", "Review results in the workflow panel", "Customer onboarding complete"]
                 }
@@ -1362,8 +1732,13 @@ async def dev_unified_search(
 async def dev_generate_customer_data(request: GenerateCustomerDataRequest):
     """Generate realistic sample customer data for KYC onboarding using LLM with structured output"""
     try:
-        logger.info(f"🎲 Generating customer data: {request.customer_type}, {request.risk_profile}, {request.country}")
-        # Customer data generation already logged
+        logger.info(f"🎲 Starting customer data generation request")
+        logger.info(f"   └─ Customer Type: {request.customer_type}")
+        logger.info(f"   └─ Risk Profile: {request.risk_profile}")
+        logger.info(f"   └─ Country: {request.country}")
+        logger.info(f"   └─ Existing Emails Count: {len(request.existing_emails) if request.existing_emails else 0}")
+        if request.existing_emails:
+            logger.info(f"   └─ Existing Emails: {', '.join(request.existing_emails[:3])}{'...' if len(request.existing_emails) > 3 else ''}")
         
         # Initialize LLM with structured output
         llm = ChatAnthropic(
@@ -1425,37 +1800,58 @@ RISK PROFILE SPECIFICATIONS FOR {request.risk_profile.upper()} RISK:
 
 CRITICAL: You must populate ALL fields in the CustomerData schema. Generate:
 
-PERSONAL INFORMATION:
-- Complete name (first_name, middle_name, last_name)
-- Date of birth (realistic age 25-65)
-- Gender, nationality (3-letter country code), place_of_birth
+COMPLIANCE RISK LEVEL: Set compliance_risk_level to "{request.risk_profile}" - this controls UI field visibility:
+- "low": Basic fields only (name, contact, basic trading info)
+- "medium": Standard KYC fields (employment, financial, basic screening)
+- "high": Full compliance fields (PEP, sanctions, EDD, enhanced screening)
 
-CONTACT INFORMATION:
+PERSONAL/CORPORATE INFORMATION (based on customer_type):
+For INDIVIDUAL customers:
+- Complete name (first_name, middle_name, last_name)
+- Date of birth (realistic age 25-65), gender, nationality (3-letter code), place_of_birth
+For CORPORATE customers:
+- company_name, incorporation_date, jurisdiction_of_incorporation, company_registration_number
+- Set first_name/last_name to null for corporate
+
+CONTACT INFORMATION (REQUIRED):
 - Professional email address (avoid {', '.join(request.existing_emails) if request.existing_emails else 'none specified'})
-- Phone numbers (primary and secondary)
-- Complete address (address_line1, address_line2, city, postal_code, country code)
+- Phone numbers (primary and optional secondary)
+- Complete address (address_line1, city, postal_code, country code)
+- Set mailing_same_as_primary to true
 
 EMPLOYMENT & FINANCIAL:
 - Detailed occupation and employer_name (match risk profile)
-- Employment status (employed/self_employed/retired)
-- Annual income range (match risk specifications above)
-- Net worth range and source descriptions
+- Employment status, annual_income_range, net_worth_range
 - Source of wealth and source of funds (detailed explanations)
 
 TRADING PROFILE:
 - Trading experience level (match risk specifications)
-- Investment objectives (detailed paragraph)
-- Preferred metals array (select from gold, silver, platinum, palladium)
-- Storage preferences and risk tolerance
+- Investment objectives, storage_preferences
 - Expected trading frequency and monthly volume (match risk specifications)
+- Trading limits (annual_trading_limit, single_transaction_limit)
+
+ACCOUNT MANAGEMENT:
+- account_status: "pending" (new customer)
+- account_open_date: today's date
+- communication_method: "email", marketing_consent: false, price_alert_consent: true
+
+KYC & COMPLIANCE STATUS:
+- kyc_status: "pending" (new customer)
+- compliance_status: "pending"
+- All verification flags: false (new customer)
+- Set screening statuses to "pending"
 
 PEP STATUS (CRITICAL FOR RISK ROUTING):
-- For LOW risk: is_pep should be false
+- For LOW risk: is_pep = false
 - For MEDIUM risk: is_pep occasionally true for local government positions
-- For HIGH risk: is_pep should be true with senior government/international positions
-- If PEP, include appropriate category, position, and country
+- For HIGH risk: is_pep = true with senior government/international positions
 
-IMPORTANT: Ensure the profile will trigger the correct KYC workflow routing:
+AUDIT FIELDS:
+- created_at: current timestamp
+- created_by: "system_generated"
+- Set other audit fields to null
+
+IMPORTANT: Ensure the profile will trigger the correct KYC workflow routing based on compliance_risk_level:
 - LOW risk → Standard onboarding only
 - MEDIUM risk → Enhanced due diligence
 - HIGH risk → Full investigation workflow (especially if PEP + high volume + sanctions jurisdiction)
@@ -1465,18 +1861,38 @@ Make the profile internally consistent and realistic for {request.risk_profile} 
 Create a detailed, believable customer that will properly test the KYC workflow routing."""
         
         # Generate customer data
+        logger.info(f"🤖 Invoking Claude Sonnet 4 for customer data generation...")
         customer_data = await structured_llm.ainvoke([HumanMessage(content=prompt)])
         
-        logger.info(f"✅ Generated customer data: {customer_data.first_name} {customer_data.last_name}")
+        # Log detailed generated data
+        customer_name = customer_data.first_name or customer_data.company_name or "Unknown"
+        if customer_data.first_name and customer_data.last_name:
+            customer_name = f"{customer_data.first_name} {customer_data.last_name}"
+        
+        logger.info(f"✅ Successfully generated customer data:")
+        logger.info(f"   └─ Name: {customer_name}")
+        logger.info(f"   └─ Email: {customer_data.email}")
+        logger.info(f"   └─ Customer Type: {customer_data.customer_type}")
+        logger.info(f"   └─ Compliance Risk Level: {customer_data.compliance_risk_level}")
+        logger.info(f"   └─ Is PEP: {customer_data.is_pep}")
+        logger.info(f"   └─ Trading Experience: {customer_data.trading_experience}")
+        logger.info(f"   └─ Expected Monthly Volume: £{customer_data.expected_monthly_volume}")
+        logger.info(f"   └─ Annual Income: {customer_data.annual_income}")
+        logger.info(f"   └─ Country: {customer_data.country}")
+        
+        # Convert to dict for response
+        customer_dict = customer_data.model_dump()
+        logger.info(f"🔄 Returning customer data with {len(customer_dict)} fields populated")
         
         return {
             "success": True,
-            "customer_data": customer_data.model_dump(),
+            "customer_data": customer_dict,
             "metadata": {
                 "request_type": request.customer_type,
                 "risk_profile": request.risk_profile,
                 "country": request.country,
-                "generated_at": datetime.now().isoformat()
+                "generated_at": datetime.now().isoformat(),
+                "fields_populated": len([k for k, v in customer_dict.items() if v is not None and v != ""])
             }
         }
         

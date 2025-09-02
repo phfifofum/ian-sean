@@ -99,7 +99,6 @@ class Customer:
     # Trading Profile
     trading_experience: Optional[str] = None
     investment_objectives: Optional[str] = None
-    preferred_metals: List[str] = None
     risk_tolerance: Optional[str] = None
     expected_monthly_volume: Optional[float] = None
     
@@ -122,8 +121,7 @@ class Customer:
     updated_at: Optional[datetime] = None
     
     def __post_init__(self):
-        if self.preferred_metals is None:
-            self.preferred_metals = []
+        pass
 
 class CustomerDatabaseService:
     """PostgreSQL database service for customer operations"""
@@ -168,30 +166,41 @@ class CustomerDatabaseService:
                 # Generate customer ID and number
                 customer_id = str(uuid.uuid4())
                 
-                # Get next customer number
-                customer_number = await self._generate_customer_number(conn)
+                # Use provided customer_number or generate new UNIX timestamp
+                customer_number = customer_data.get('customer_number')
+                if not customer_number:
+                    customer_number = await self._generate_customer_number(conn)
                 
-                # Convert date_of_birth if provided as string
-                date_of_birth = customer_data.get('date_of_birth')
-                if date_of_birth and isinstance(date_of_birth, str):
+                logger.info(f"Generated customer_number: {customer_number}")
+                
+                # Convert date fields if provided as strings
+                def parse_date_field(date_value):
+                    if not date_value or not isinstance(date_value, str):
+                        return date_value
                     try:
                         # Handle ISO format dates (from frontend)
-                        if 'T' in date_of_birth:
-                            date_of_birth = datetime.fromisoformat(date_of_birth.replace('Z', '+00:00')).date()
+                        if 'T' in date_value:
+                            return datetime.fromisoformat(date_value.replace('Z', '+00:00'))
                         else:
                             # Handle simple YYYY-MM-DD format
-                            date_of_birth = datetime.strptime(date_of_birth, "%Y-%m-%d").date()
+                            return datetime.strptime(date_value, "%Y-%m-%d").date()
                     except (ValueError, AttributeError) as e:
-                        logger.warning(f"Invalid date format '{date_of_birth}': {e}")
-                        date_of_birth = None
+                        logger.warning(f"Invalid date format '{date_value}': {e}")
+                        return None
+
+                date_of_birth = parse_date_field(customer_data.get('date_of_birth'))
+                incorporation_date = parse_date_field(customer_data.get('incorporation_date'))
+                account_open_date = parse_date_field(customer_data.get('account_open_date'))
+                account_close_date = parse_date_field(customer_data.get('account_close_date'))
+                last_contact_date = parse_date_field(customer_data.get('last_contact_date'))
                 
-                # Prepare data for insertion - COMPLETE FIELD MAPPING
+                # Prepare data for insertion - EXACT MATCH to CustomerData schema
                 insert_data = {
                     'id': customer_id,
                     'customer_number': customer_number,
-                    
-                    # Basic Information
                     'customer_type': customer_data.get('customer_type', 'individual'),
+                    
+                    # Personal Information (Individuals)
                     'first_name': customer_data.get('first_name'),
                     'middle_name': customer_data.get('middle_name'),
                     'last_name': customer_data.get('last_name'),
@@ -199,6 +208,12 @@ class CustomerDatabaseService:
                     'gender': customer_data.get('gender'),
                     'nationality': customer_data.get('nationality'),
                     'place_of_birth': customer_data.get('place_of_birth'),
+                    
+                    # Corporate Information
+                    'company_name': customer_data.get('company_name'),
+                    'incorporation_date': incorporation_date,
+                    'jurisdiction_of_incorporation': customer_data.get('jurisdiction_of_incorporation'),
+                    'company_registration_number': customer_data.get('company_registration_number'),
                     
                     # Contact Information
                     'email': customer_data.get('email'),
@@ -210,35 +225,63 @@ class CustomerDatabaseService:
                     'postal_code': customer_data.get('postal_code'),
                     'country': customer_data.get('country') or customer_data.get('country_of_residence'),
                     
+                    # Mailing Address
+                    'mailing_same_as_primary': customer_data.get('mailing_same_as_primary', True),
+                    'mailing_address_line1': customer_data.get('mailing_address_line1'),
+                    'mailing_address_line2': customer_data.get('mailing_address_line2'),
+                    'mailing_city': customer_data.get('mailing_city'),
+                    'mailing_postal_code': customer_data.get('mailing_postal_code'),
+                    'mailing_country': customer_data.get('mailing_country'),
+                    
                     # Employment & Financial Information
                     'occupation': customer_data.get('occupation'),
                     'employer_name': customer_data.get('employer_name'),
+                    'employer_address': customer_data.get('employer_address'),
                     'employment_status': customer_data.get('employment_status'),
-                    'annual_income_range': customer_data.get('annual_income_range'),
-                    'net_worth_range': customer_data.get('net_worth_range'),
+                    'annual_income': customer_data.get('annual_income'),
                     'source_of_wealth': customer_data.get('source_of_wealth'),
                     'source_of_funds': customer_data.get('source_of_funds'),
                     
                     # Trading Profile
                     'trading_experience': customer_data.get('trading_experience'),
                     'investment_objectives': customer_data.get('investment_objectives'),
-                    'preferred_metals': json.dumps(customer_data.get('preferred_metals', [])),
                     'storage_preferences': customer_data.get('storage_preferences'),
-                    'risk_tolerance': customer_data.get('risk_tolerance'),
                     'expected_trading_frequency': customer_data.get('expected_trading_frequency'),
                     'expected_monthly_volume': customer_data.get('expected_monthly_volume'),
+                    'annual_trading_limit': customer_data.get('annual_trading_limit'),
+                    'single_transaction_limit': customer_data.get('single_transaction_limit'),
                     
-                    # PEP Status
+                    # Communication Preferences
+                    'communication_method': customer_data.get('communication_method', 'email'),
+                    'marketing_consent': customer_data.get('marketing_consent', False),
+                    'price_alert_consent': customer_data.get('price_alert_consent', True),
+                    'last_contact_date': last_contact_date,
+                    
+                    # Account Management
+                    'account_status': customer_data.get('account_status', 'pending'),
+                    'account_open_date': account_open_date,
+                    'account_close_date': account_close_date,
+                    
+                    # KYC Process Status
+                    'kyc_status': customer_data.get('kyc_status', 'pending'),
+                    'identity_verified': customer_data.get('identity_verified', False),
+                    'address_verified': customer_data.get('address_verified', False),
+                    'source_verification_status': customer_data.get('source_verification_status', 'pending'),
                     'is_pep': customer_data.get('is_pep', False),
-                    'pep_category': customer_data.get('pep_category'),
-                    'pep_position': customer_data.get('pep_position'),
-                    'pep_country': customer_data.get('pep_country'),
+                    'sanctions_screened': customer_data.get('sanctions_screened', False),
+                    'watchlist_screened': customer_data.get('watchlist_screened', False),
+                    'adverse_media_screened': customer_data.get('adverse_media_screened', False),
+                    'edd_completed': customer_data.get('edd_completed', False),
                     
-                    # System Status
-                    'account_status': CustomerStatus.PENDING,
-                    'kyc_status': KYCStatus.PENDING,
-                    'risk_level': RiskLevel.MEDIUM,
-                    'created_by': customer_data.get('created_by', 'system')
+                    # Compliance & Regulatory
+                    'compliance_risk_level': customer_data.get('compliance_risk_level', 'medium'),
+                    'compliance_status': customer_data.get('compliance_status', 'pending'),
+                    'compliance_notes': customer_data.get('compliance_notes'),
+                    
+                    # Audit Fields
+                    'created_by': customer_data.get('created_by', 'system'),
+                    'updated_by': customer_data.get('updated_by'),
+                    'last_modified_by': customer_data.get('last_modified_by')
                 }
                 
                 # Build dynamic insert query
@@ -275,7 +318,7 @@ class CustomerDatabaseService:
                 if result:
                     customer_data = dict(result)
                     # Convert JSONB fields back to Python objects
-                    for field in ['preferred_metals', 'risk_factors', 'identity_documents', 
+                    for field in ['risk_factors', 'identity_documents', 
                                 'communication_history', 'workflow_history']:
                         if customer_data.get(field):
                             customer_data[field] = json.loads(customer_data[field]) if isinstance(customer_data[field], str) else customer_data[field]
@@ -321,7 +364,7 @@ class CustomerDatabaseService:
                     return True
                 
                 # Convert lists to JSON strings for JSONB fields
-                jsonb_fields = ['preferred_metals', 'risk_factors', 'identity_documents', 
+                jsonb_fields = ['risk_factors', 'identity_documents', 
                               'communication_history', 'workflow_history', 'uploaded_documents']
                 for field in jsonb_fields:
                     if field in clean_data and isinstance(clean_data[field], list):
@@ -514,14 +557,9 @@ class CustomerDatabaseService:
         return await self.update_customer(customer_id, update_data)
     
     async def _generate_customer_number(self, conn) -> str:
-        """Generate next customer number"""
-        try:
-            result = await conn.fetchval("SELECT nextval('customer_number_seq')")
-            return f"CU{result:08d}"
-        except:
-            # Fallback if sequence doesn't exist
-            result = await conn.fetchval("SELECT COUNT(*) + 1 FROM customers")
-            return f"CU{result:08d}"
+        """Generate UNIX timestamp-based customer number"""
+        import time
+        return str(int(time.time()))
     
     async def _has_kyc_started(self, customer_id: str) -> bool:
         """Check if KYC process has already started"""

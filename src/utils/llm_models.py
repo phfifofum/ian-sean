@@ -78,9 +78,9 @@ def get_worker_llm(temperature: float = 0.1) -> ChatAnthropic:
 MODEL_INFO = {
     CLAUDE_4_SONNET: {
         "name": "Claude 4 Sonnet",
-        "description": "High-performance reasoning and coding",
-        "context_window": 200000,
-        "use_cases": ["general", "coding", "reasoning", "supervisor"]
+        "description": "High-performance reasoning and coding with 1M context",
+        "context_window": 1000000,  # 1M tokens as of 2025
+        "use_cases": ["general", "coding", "reasoning", "supervisor", "large_documents"]
     },
     CLAUDE_4_OPUS: {
         "name": "Claude 4 Opus", 

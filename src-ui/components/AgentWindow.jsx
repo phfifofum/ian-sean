@@ -512,7 +512,32 @@ const AgentWindow = () => {
   };
 
   const handleCustomerCreated = (customerInfo) => {
-    console.log('Customer created:', customerInfo);
+    console.log('✅ AgentWindow: Customer created callback received');
+    console.log('📋 COMPLETE CUSTOMER INFO RECEIVED FROM MODAL:');
+    console.log('📊 CustomerInfo Keys:', Object.keys(customerInfo));
+    
+    // Dump all key-value pairs from customerInfo
+    Object.entries(customerInfo).forEach(([key, value]) => {
+      if (key === 'complete_customer_data' && value) {
+        console.log(`📝 ${key}: Complete CustomerData object with ${Object.keys(value).length} fields`);
+        console.log('   🔍 CustomerData Key-Value Dump:');
+        Object.entries(value).forEach(([k, v]) => {
+          console.log(`      ${k}: ${JSON.stringify(v)}`);
+        });
+      } else if (key === 'kyc_workflow_result' && value) {
+        console.log(`🏛️ ${key}: KYC workflow result with ${Object.keys(value).length} fields`);
+        console.log('   🔍 KYC Workflow Key-Value Dump:');
+        Object.entries(value).forEach(([k, v]) => {
+          if (typeof v === 'object' && v !== null) {
+            console.log(`      ${k}: ${JSON.stringify(v, null, 2)}`);
+          } else {
+            console.log(`      ${k}: ${v}`);
+          }
+        });
+      } else {
+        console.log(`   ${key}: ${JSON.stringify(value)}`);
+      }
+    });
     
     // Show success message
     setCustomerCreationSuccess(customerInfo);

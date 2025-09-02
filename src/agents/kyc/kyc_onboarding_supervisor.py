@@ -83,7 +83,7 @@ class OnboardingSupervisorDecision(BaseModel):
 
 # ==================== STATE SCHEMA ====================
 
-class SimpleOnboardingState(TypedDict):
+class OnboardingState(TypedDict):
     """Simple state for onboarding workflow"""
     
     # Shared with parent graph
@@ -121,7 +121,7 @@ from .kyc_search_tools import search_compliance_policies, search_compliance_poli
 
 # ==================== NODES ====================
 
-async def supervisor_node(state: SimpleOnboardingState) -> Dict[str, Any]:
+async def supervisor_node(state: OnboardingState) -> Dict[str, Any]:
     """Intelligent supervisor that uses LLM to decide workflow routing"""
     logger.info("=" * 60)
     logger.info("🎯 SUPERVISOR NODE STARTING")
@@ -203,95 +203,66 @@ SUPERVISOR DECISION REQUIRED:
     logger.info(f"💭 Human Message: {human_msg}")
     logger.info(f"🤖 System Instructions: {system_msg[:100]}...")
     
-    try:
-        response = await llm.ainvoke(messages)
-        logger.info("🧠 Supervisor made routing decision")
-        logger.info(f"💬 LLM Response: {response}")
+    response = await llm.ainvoke(messages)
+    logger.info("🧠 Supervisor made routing decision")
+    logger.info(f"💬 LLM Response: {response}")
+    
+    # Log tool calls if present
+    if hasattr(response, 'tool_calls') and response.tool_calls:
+        for tool_call in response.tool_calls:
+            logger.info(f"🔧 Tool Call: {tool_call['name']} with args: {tool_call['args']}")
+    
+    # DETERMINISTIC WORKFLOW ROUTING - Check stage completion status
+    task_status = "processing"  # Default status
+    updated_request_type = request_type  # Default to current request type
+    
+    # Check completion status based on new worker behavior
+    documents_requested = assessment_result and assessment_result.get("collection_status") == "documents_requested"
+    kyc_completed = sumsub_verification and sumsub_verification.get("verification_status") in ["approved", "completed", "rejected"]
+    risk_assessed = risk_evaluation and risk_evaluation.get("overall_risk_level") in ["LOW", "MEDIUM", "HIGH"]
+    
+    # Determine workflow stage and routing
+    if not documents_requested:
+        # Route to document assessment worker
+        logger.info("📄 Routing to document assessment worker - documents not requested yet")
+    elif not kyc_completed:
+        # Route to KYC verification worker  
+        logger.info("🔍 Routing to KYC verification worker - verification not completed")
+    elif not risk_assessed:
+        # Route to risk evaluation worker
+        logger.info("⚖️ Routing to risk evaluation worker - risk assessment not completed")
+    else:
+        # All stages complete - determine final outcome
+        risk_level = risk_evaluation.get("overall_risk_level", "UNKNOWN")
         
-        # Log tool calls if present
-        if hasattr(response, 'tool_calls') and response.tool_calls:
-            for tool_call in response.tool_calls:
-                logger.info(f"🔧 Tool Call: {tool_call['name']} with args: {tool_call['args']}")
-        
-        # DETERMINISTIC RISK-BASED ROUTING - Parse risk evaluation directly
-        task_status = "processing"  # Default status
-        updated_request_type = request_type  # Default to current request type
-        
-        # Check if all stages are complete first
-        all_stages_complete = (
-            assessment_result and 
-            sumsub_verification and 
-            risk_evaluation
-        )
-        
-        if all_stages_complete:
-            # Parse risk level directly from risk_evaluation state
-            risk_level = risk_evaluation.get("overall_risk_level", "UNKNOWN")
-            
-            if risk_level == "HIGH":
-                task_status = "task_complete"
-                updated_request_type = "investigation"
-                logger.info("🚨 HIGH RISK CUSTOMER DETECTED - TRIGGERING INVESTIGATION")
-                logger.info(f"   🎯 Risk Level: {risk_level}")
-                logger.info(f"   📋 Risk Factors: {risk_evaluation.get('risk_factors', [])}")
-            elif risk_level in ["LOW", "MEDIUM"]:
-                task_status = "task_complete"
-                # Keep original request_type (no investigation needed)
-                logger.info(f"✅ {risk_level} RISK CUSTOMER - STANDARD ONBOARDING COMPLETE")
-                logger.info(f"   🎯 Risk Level: {risk_level}")
-                logger.info(f"   📋 Recommendation: {risk_evaluation.get('recommendation', 'N/A')}")
-            else:
-                logger.warning(f"⚠️ UNKNOWN RISK LEVEL: {risk_level} - defaulting to investigation")
-                task_status = "task_complete"
-                updated_request_type = "investigation"
+        if risk_level == "HIGH":
+            task_status = "task_complete"
+            updated_request_type = "investigation"
+            logger.info("🚨 HIGH RISK CUSTOMER DETECTED - TRIGGERING INVESTIGATION")
+            logger.info(f"   🎯 Risk Level: {risk_level}")
+            logger.info(f"   📋 Risk Factors: {risk_evaluation.get('risk_factors', [])}")
+        elif risk_level in ["LOW", "MEDIUM"]:
+            task_status = "task_complete"
+            # Keep original request_type (no investigation needed)
+            logger.info(f"✅ {risk_level} RISK CUSTOMER - STANDARD ONBOARDING COMPLETE")
+            logger.info(f"   🎯 Risk Level: {risk_level}")
+            logger.info(f"   📋 Recommendation: {risk_evaluation.get('recommendation', 'N/A')}")
         else:
-            # Not all stages complete - check LLM response for routing
-            if hasattr(response, 'content') and isinstance(response.content, str):
-                if "ONBOARDING_SUPERVISOR TASK COMPLETE" in response.content:
-                    task_status = "task_complete"
-                    logger.info("✅ Detected onboarding supervisor task completion via LLM")
-                elif "ONBOARDING_SUPERVISOR INVESTIGATION REQUIRED" in response.content:
-                    task_status = "task_complete"  # Task complete, but requires investigation
-                    updated_request_type = "investigation"
-                    logger.info("🚨 Detected onboarding supervisor requires investigation via LLM")
-        
-        # The LLM response should contain tool calls that will be handled by the supervisor_tools node
-        # The handoff_to_worker tool will return a Command that routes to the appropriate worker
-        logger.info("🎯 SUPERVISOR NODE COMPLETED - Response returned")
-        logger.info("=" * 60)
-        return {
-            "onboarding_supervisor_task_status": task_status,
-            "request_type": updated_request_type,
-            "messages": [response]
-        }
-        
-    except Exception as e:
-        logger.error(f"❌ Supervisor decision failed: {e}")
-        
-        # Fallback logic - basic state checking
-        if not assessment_result:
-            logger.info("🔄 Fallback: Routing to document collection")
-            return {
-                "onboarding_supervisor_task_status": "failed",
-                "request_type": request_type,
-                "messages": [HumanMessage(content="Routing to document_assessment_worker for document collection")]
-            }
-        elif not sumsub_verification and assessment_result.get("ready_for_verification"):
-            logger.info("🔄 Fallback: Routing to KYC verification")
-            return {
-                "onboarding_supervisor_task_status": "failed",
-                "request_type": request_type,
-                "messages": [HumanMessage(content="Routing to third_party_kyc_worker for KYC verification")]
-            }
-        else:
-            logger.info("🔄 Fallback: Workflow complete")
-            return {
-                "onboarding_supervisor_task_status": "task_complete",
-                "request_type": request_type,  # Keep original request_type in fallback
-                "messages": [HumanMessage(content="KYC onboarding workflow completed")]
-            }
+            logger.warning(f"⚠️ UNKNOWN RISK LEVEL: {risk_level} - defaulting to investigation")
+            task_status = "task_complete"
+            updated_request_type = "investigation"
+    
+    # The LLM response should contain tool calls that will be handled by the supervisor_tools node
+    # The handoff_to_worker tool will return a Command that routes to the appropriate worker
+    logger.info("🎯 SUPERVISOR NODE COMPLETED - Response returned")
+    logger.info("=" * 60)
+    return {
+        "onboarding_supervisor_task_status": task_status,
+        "request_type": updated_request_type,
+        "messages": [response]
+    }
 
-async def document_assessment_worker(state: SimpleOnboardingState) -> Dict[str, Any]:
+async def document_assessment_worker(state: OnboardingState) -> Dict[str, Any]:
     """Document collection worker - contacts customer for required documents"""
     logger.info("=" * 60)
     logger.info("📄 DOCUMENT COLLECTION WORKER STARTING")
@@ -459,31 +430,39 @@ Then provide a structured response with the document collection plan."""
         "agent": "document_assessment_worker"
     }
     
-    # Simulate document collection process
+    # Document request process (not collection - this worker only requests documents)
     collection_result = {
         "customer_id": customer_id,
-        "collection_status": "documents_received",
-        "requested_documents": ["photo_id", "proof_of_address"],
-        "received_documents": ["passport", "utility_bill"],
-        "collection_timestamp": datetime.now().isoformat(),
+        "collection_status": "documents_requested",
+        "requested_documents": required_documents,
+        "received_documents": [],  # Empty - documents not received yet
+        "request_timestamp": datetime.now().isoformat(),
         "email_sent": True,
         "email_details": email_request,
-        "ready_for_verification": True,
+        "ready_for_verification": False,  # Not ready until documents are actually received
         "policy_search_used": len(tool_results) > 0,
-        "notes": f"Document collection completed for {customer_name} using {'policy-based' if tool_results else 'fallback'} requirements"
+        "notes": f"Document requirements determined and request sent to {customer_name} using {'policy-based' if tool_results else 'fallback'} requirements"
     }
     
-    logger.info(f"✅ Document collection complete for {customer_id}: {len(collection_result['received_documents'])} documents received")
+    logger.info(f"✅ Document request complete for {customer_id}: {len(collection_result['requested_documents'])} documents requested")
     logger.info("📄 DOCUMENT COLLECTION WORKER COMPLETED")
     logger.info("=" * 60)
+    
+    # Update customer data with new KYC status and compliance notes
+    updated_customer_data = {
+        **customer_data,
+        "kyc_status": "documents_requested",
+        "compliance_notes": f"Document requirements determined based on {policy_basis}. Requested documents: {', '.join(required_documents)}. Email sent to {customer_email} on {correspondence_entry['timestamp']}"
+    }
     
     return {
         "assessment_result": collection_result,
         "correspondence_log": [correspondence_entry],
-        "messages": [HumanMessage(content=f"Document collection completed: {len(collection_result['received_documents'])} documents received and ready for verification")]
+        "customer_data": updated_customer_data,
+        "messages": [HumanMessage(content=f"Document request completed: {len(collection_result['requested_documents'])} documents requested from customer via email")]
     }
 
-async def third_party_kyc_worker(state: SimpleOnboardingState) -> Dict[str, Any]:
+async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
     """Sumsub KYC verification worker - performs comprehensive identity verification"""
     logger.info("=" * 60)
     logger.info("🔍 SUMSUB KYC VERIFICATION WORKER STARTING")
@@ -493,13 +472,18 @@ async def third_party_kyc_worker(state: SimpleOnboardingState) -> Dict[str, Any]
     customer_data = state.get("customer_data", {})
     document_collection = state.get("assessment_result", {})
     
-    # Check if documents are ready for verification
-    if not document_collection.get("ready_for_verification", False):
-        logger.warning("⚠️ Documents not ready for verification")
+    # Check if documents have been requested (simulate that customer has now provided them)
+    collection_status = document_collection.get("collection_status")
+    if collection_status != "documents_requested":
+        logger.warning("⚠️ Documents not requested yet - cannot proceed with verification")
         return {
-            "sumsub_verification": {"error": "Documents not collected yet"},
-            "messages": [HumanMessage(content="Cannot proceed with KYC verification - documents not collected")]
+            "sumsub_verification": {"error": "Documents not requested yet"},
+            "messages": [HumanMessage(content="Cannot proceed with KYC verification - documents not requested")]
         }
+    
+    # Simulate that customer has now provided the requested documents
+    requested_docs = document_collection.get("requested_documents", [])
+    logger.info(f"📋 Simulating customer provided documents: {requested_docs}")
     
     # Create LLM for structured output
     llm = get_worker_llm().with_structured_output(SumsubVerificationResponse)
@@ -534,50 +518,77 @@ async def third_party_kyc_worker(state: SimpleOnboardingState) -> Dict[str, Any]
     Consider the document types received: {received_docs}
     """
     
-    try:
-        # Log the prompt being sent to LLM
-        logger.info("💬 Sending prompt to Sumsub LLM:")
-        logger.info(f"📝 Prompt: {prompt[:200]}...")
+    # Log the prompt being sent to LLM
+    logger.info("💬 Sending prompt to Sumsub LLM:")
+    logger.info(f"📝 Prompt: {prompt[:200]}...")
+    
+    # Get structured response from LLM
+    sumsub_response = await llm.ainvoke(prompt)
+    
+    logger.info(f"🔍 Sumsub KYC verification complete for {customer_id}")
+    logger.info(f"   Status: {sumsub_response.verification_status}")
+    logger.info(f"   Confidence: {sumsub_response.confidence_score}")
+    logger.info(f"   Risk Score: {sumsub_response.risk_score}")
+    logger.info(f"💬 Full Sumsub Response: {sumsub_response.model_dump()}")
+    logger.info("🔍 SUMSUB KYC VERIFICATION WORKER COMPLETED")
+    logger.info("=" * 60)
+    
+    # Update CustomerData based on verification results
+    verification_status = sumsub_response.verification_status.value
+    verification_passed = verification_status in ["approved", "completed"]
+    verification_failed = verification_status in ["rejected", "failed"]
+    
+    # Determine final KYC status
+    if verification_passed:
+        final_kyc_status = "approved"
+        final_compliance_status = "compliant"
+    elif verification_failed:
+        final_kyc_status = "rejected"
+        final_compliance_status = "non_compliant"
+    else:
+        final_kyc_status = "under_review"
+        final_compliance_status = "under_review"
+    
+    # Determine if EDD was required/completed (high risk customers)
+    edd_required = sumsub_response.risk_score >= 70
+    
+    # Update customer data with verification results
+    updated_customer_data = {
+        **customer_data,
+        # KYC Process Status updates
+        "kyc_status": final_kyc_status,
+        "identity_verified": verification_passed,
+        "address_verified": verification_passed,  # Assume address verified if identity verified
+        "source_verification_status": "verified" if verification_passed else "under_review",
         
-        # Get structured response from LLM
-        sumsub_response = await llm.ainvoke(prompt)
+        # Screening status updates (simulate completed screening)
+        "sanctions_screened": True,
+        "watchlist_screened": True, 
+        "adverse_media_screened": True,
         
-        logger.info(f"🔍 Sumsub KYC verification complete for {customer_id}")
-        logger.info(f"   Status: {sumsub_response.verification_status}")
-        logger.info(f"   Confidence: {sumsub_response.confidence_score}")
-        logger.info(f"   Risk Score: {sumsub_response.risk_score}")
-        logger.info(f"💬 Full Sumsub Response: {sumsub_response.model_dump()}")
-        logger.info("🔍 SUMSUB KYC VERIFICATION WORKER COMPLETED")
-        logger.info("=" * 60)
+        # EDD status
+        "edd_completed": edd_required,
         
-        return {
-            "sumsub_verification": sumsub_response.model_dump(),
-            "messages": [HumanMessage(content=f"Sumsub KYC verification completed: {sumsub_response.verification_status} (confidence: {sumsub_response.confidence_score:.2f})")]
-        }
-        
-    except Exception as e:
-        logger.error(f"❌ Sumsub KYC verification failed: {e}")
-        
-        # Fallback response in case of LLM failure
-        fallback_response = SumsubVerificationResponse(
-            applicant_id=f"sumsub_{customer_id}",
-            verification_status=VerificationStatus.PENDING,
-            confidence_score=0.0,
-            document_checks=[],
-            risk_score=100,
-            processing_time_seconds=5,
-            additional_notes=f"Sumsub API simulation failed: {str(e)}",
-            recommendation="Technical issue - manual review required"
-        )
-        
-        return {
-            "sumsub_verification": fallback_response.model_dump(),
-            "messages": [HumanMessage(content=f"Sumsub KYC verification failed due to technical issue - manual review required")]
-        }
+        # Compliance updates
+        "compliance_status": final_compliance_status,
+        "compliance_notes": f"Third-party KYC verification completed via Sumsub simulation. Status: {verification_status}, Confidence: {sumsub_response.confidence_score:.2f}, Risk Score: {sumsub_response.risk_score}/100. {'EDD completed due to high risk score.' if edd_required else 'Standard verification completed.'} Verification timestamp: {datetime.now().isoformat()}"
+    }
+    
+    logger.info(f"📝 CustomerData updates:")
+    logger.info(f"   kyc_status: {customer_data.get('kyc_status')} → {final_kyc_status}")
+    logger.info(f"   identity_verified: {customer_data.get('identity_verified')} → {verification_passed}")
+    logger.info(f"   compliance_status: {customer_data.get('compliance_status')} → {final_compliance_status}")
+    logger.info(f"   edd_completed: {customer_data.get('edd_completed')} → {edd_required}")
+    
+    return {
+        "sumsub_verification": sumsub_response.model_dump(),
+        "customer_data": updated_customer_data,
+        "messages": [HumanMessage(content=f"Sumsub KYC verification completed: {sumsub_response.verification_status} (confidence: {sumsub_response.confidence_score:.2f})")]
+    }
 
 # ==================== TWO-WORKER RISK EVALUATION ====================
 # Worker 1: Use centralized search tool
-async def search_kyc_policies_worker(state: SimpleOnboardingState) -> Dict[str, Any]:
+async def search_kyc_policies_worker(state: OnboardingState) -> Dict[str, Any]:
     """Use centralized search utility directly (non-tool version)"""
     customer_data = state.get("customer_data", {})
     customer_type = customer_data.get("customer_type", "individual")
@@ -585,80 +596,65 @@ async def search_kyc_policies_worker(state: SimpleOnboardingState) -> Dict[str, 
     
     logger.info(f"🔍 Searching policies for {customer_type} customer in {country}")
     
-    try:
-        # Import and use the search utility directly (bypass @tool decorator)
-        from utils.elastic_and_neo_search import ElasticAndNeoSearch
-        from agents.kyc.kyc_query_expander import KYCQueryExpander
-        
-        # Initialize unified search utility with KYC-specific configuration
-        search_util = ElasticAndNeoSearch(
-            elasticsearch_index="kyc_knowledge_base",
-            neo4j_domain_config={
-                'name': 'kyc_compliance',
-                'entity_types': ['policy', 'regulation', 'requirement'],
-                'relationship_types': ['APPLIES_TO', 'REQUIRES', 'REFERENCES']
-            }
-        )
-        
-        # Initialize KYC-specific query expander
-        kyc_expander = KYCQueryExpander()
-        
-        # Use LLM-expanded search directly
-        search_results = await search_util.llm_expanded_search(
-            base_query=f"{customer_type} customer risk assessment",
-            query_expander=kyc_expander,
-            agent_type="kyc",
-            num_queries=3,
-            limit_per_query=3,
-            total_limit=15,
-            search_mode="match"
-        )
-        
-        if search_results.get('success', False):
-            articles = search_results.get('final_total_results', [])
-            
-            # Process articles into policy results  
-            policy_documents = []
-            for article in articles:
-                policy_documents.append({
-                    "title": article.get('title', 'Untitled Policy'),
-                    "content_excerpt": article.get('content', '')[:1000] + ("..." if len(article.get('content', '')) > 1000 else ""),
-                    "source": article.get('source', 'Internal Policy'),
-                    "relevance_score": article.get('_score', 0),
-                    "search_type": article.get('match_type_label', 'Standard')
-                })
-            
-            # Create response in same format as @tool version
-            search_data = {
-                "success": True,
-                "query": f"{customer_type} customer risk assessment",
-                "found_policies": len(policy_documents),
-                "policies": policy_documents,
-                "search_method": "direct_utility_call"
-            }
-        else:
-            search_data = {"success": False, "found_policies": 0, "policies": [], "error": "Search utility returned no results"}
-        
-        logger.info(f"🔍 Policy search successful: {search_data.get('found_policies', 0)} policies found")
-        
-        return {
-            **state,
-            "search_results": search_data
+    # Import and use the search utility directly (bypass @tool decorator)
+    from utils.elastic_and_neo_search import ElasticAndNeoSearch
+    from agents.kyc.kyc_query_expander import KYCQueryExpander
+    
+    # Initialize unified search utility with KYC-specific configuration
+    search_util = ElasticAndNeoSearch(
+        elasticsearch_index="kyc_knowledge_base",
+        neo4j_domain_config={
+            'name': 'kyc_compliance',
+            'entity_types': ['policy', 'regulation', 'requirement'],
+            'relationship_types': ['APPLIES_TO', 'REQUIRES', 'REFERENCES']
         }
-        
-    except Exception as e:
-        logger.error(f"🔍 Policy search failed: {e}")
-        
-        # Fallback empty results
-        fallback_data = {"success": False, "found_policies": 0, "policies": [], "error": str(e)}
-        
-        return {
-            **state,
-            "search_results": fallback_data
-        }
+    )
+    
+    # Initialize KYC-specific query expander
+    kyc_expander = KYCQueryExpander()
+    
+    # Use LLM-expanded search directly
+    search_results = await search_util.llm_expanded_search(
+        base_query=f"{customer_type} customer risk assessment",
+        query_expander=kyc_expander,
+        agent_type="kyc",
+        num_queries=3,
+        limit_per_query=3,
+        total_limit=15,
+        search_mode="match"
+    )
+    
+    articles = search_results.get('final_total_results', [])
+    
+    # Process articles into policy results  
+    policy_documents = []
+    for article in articles:
+        policy_documents.append({
+            "title": article.get('title', 'Untitled Policy'),
+            "content_excerpt": article.get('content', '')[:1000] + ("..." if len(article.get('content', '')) > 1000 else ""),
+            "source": article.get('source', 'Internal Policy'),
+            "relevance_score": article.get('_score', 0),
+            "search_type": article.get('match_type_label', 'Standard')
+        })
+    
+    # Create response in same format as @tool version
+    search_data = {
+        "success": True,
+        "query": f"{customer_type} customer risk assessment",
+        "found_policies": len(policy_documents),
+        "policies": policy_documents,
+        "search_method": "direct_utility_call"
+    }
+    
+    logger.info(f"🔍 Policy search successful: {search_data.get('found_policies', 0)} policies found")
+    
+    return {
+        **state,
+        "search_results": search_data
+    }
 
 # Worker 2: Simple risk evaluation for onboarding
-async def assimilate_kyc_results_worker(state: SimpleOnboardingState) -> Dict[str, Any]:
+async def assimilate_kyc_results_worker(state: OnboardingState) -> Dict[str, Any]:
     """Policy-driven risk assimilation using search results from compliance policies"""
     customer_data = state.get("customer_data", {})
     search_results = state.get("search_results", {})
@@ -677,14 +673,11 @@ async def assimilate_kyc_results_worker(state: SimpleOnboardingState) -> Dict[st
     - Customer Type: {customer_data.get('customer_type', 'individual')}
     - Occupation: {customer_data.get('occupation', 'Not specified')}
     - Employment Status: {customer_data.get('employment_status', 'Not specified')}
-    - Annual Income Range: {customer_data.get('annual_income_range', 'Not specified')}
-    - Net Worth Range: {customer_data.get('net_worth_range', 'Not specified')}
+    - Annual Income: {customer_data.get('annual_income', 'Not specified')}
     - Expected Monthly Volume: {customer_data.get('expected_monthly_volume', 0):,}
     - PEP Status: {customer_data.get('is_pep', False)}
-    - PEP Category: {customer_data.get('pep_category', 'None')}
     - Source of Wealth: {customer_data.get('source_of_wealth', 'Not specified')[:200]}...
     - Source of Funds: {customer_data.get('source_of_funds', 'Not specified')[:200]}...
-    - Risk Tolerance: {customer_data.get('risk_tolerance', 'Not specified')}
     - Trading Experience: {customer_data.get('trading_experience', 'Not specified')}
     """
     
@@ -737,98 +730,77 @@ ENHANCED_DUE_DILIGENCE: [true/false - only true for HIGH risk]
 
 Focus on what the policies actually say about risk factors, thresholds, and requirements. Do not make assumptions beyond what's stated in the policies."""
 
-    try:
-        logger.info(f"🔍 POLICY-DRIVEN RISK ASSESSMENT for {customer_data.get('customer_id', 'Unknown')}")
-        logger.info(f"   📋 Using {search_results.get('found_policies', 0)} compliance policies")
+    logger.info(f"🔍 POLICY-DRIVEN RISK ASSESSMENT for {customer_data.get('customer_id', 'Unknown')}")
+    logger.info(f"   📋 Using {search_results.get('found_policies', 0)} compliance policies")
+    
+    # Get LLM risk assessment based on policies
+    llm_response = await llm.ainvoke([HumanMessage(content=risk_assessment_prompt)])
+    assessment_text = llm_response.content if hasattr(llm_response, 'content') else str(llm_response)
+    
+    logger.info(f"🧠 LLM Risk Assessment Response: {assessment_text[:300]}...")
+    
+    # Parse the structured response
+    risk_level = "MEDIUM"  # Default fallback
+    risk_factors = []
+    recommendation = "APPROVE_WITH_MONITORING"
+    policy_basis = "Fallback assessment"
+    enhanced_due_diligence = False
+    
+    for line in assessment_text.split('\n'):
+        line = line.strip()
+        if line.startswith('RISK_LEVEL:'):
+            risk_level = line.split(':', 1)[1].strip().upper()
+        elif line.startswith('RISK_FACTORS:'):
+            factors_text = line.split(':', 1)[1].strip()
+            risk_factors = [f.strip() for f in factors_text.split(',') if f.strip()]
+        elif line.startswith('RECOMMENDATION:'):
+            recommendation = line.split(':', 1)[1].strip()
+        elif line.startswith('POLICY_BASIS:'):
+            policy_basis = line.split(':', 1)[1].strip()
+        elif line.startswith('ENHANCED_DUE_DILIGENCE:'):
+            edd_text = line.split(':', 1)[1].strip().lower()
+            enhanced_due_diligence = edd_text == 'true'
+    
+    # Validate risk level
+    if risk_level not in ["LOW", "MEDIUM", "HIGH"]:
+        logger.warning(f"⚠️ Invalid risk level '{risk_level}' - defaulting to MEDIUM")
+        risk_level = "MEDIUM"
         
-        # Get LLM risk assessment based on policies
-        llm_response = await llm.ainvoke([HumanMessage(content=risk_assessment_prompt)])
-        assessment_text = llm_response.content if hasattr(llm_response, 'content') else str(llm_response)
-        
-        logger.info(f"🧠 LLM Risk Assessment Response: {assessment_text[:300]}...")
-        
-        # Parse the structured response
-        risk_level = "MEDIUM"  # Default fallback
-        risk_factors = []
-        recommendation = "APPROVE_WITH_MONITORING"
-        policy_basis = "Fallback assessment"
+    # Map recommendations based on risk level
+    if risk_level == "HIGH":
+        recommendation = "INVESTIGATION_REQUIRED"
+        enhanced_due_diligence = True
+    elif risk_level == "MEDIUM":
+        recommendation = "APPROVE_WITH_ENHANCED_MONITORING"
         enhanced_due_diligence = False
-        
-        for line in assessment_text.split('\n'):
-            line = line.strip()
-            if line.startswith('RISK_LEVEL:'):
-                risk_level = line.split(':', 1)[1].strip().upper()
-            elif line.startswith('RISK_FACTORS:'):
-                factors_text = line.split(':', 1)[1].strip()
-                risk_factors = [f.strip() for f in factors_text.split(',') if f.strip()]
-            elif line.startswith('RECOMMENDATION:'):
-                recommendation = line.split(':', 1)[1].strip()
-            elif line.startswith('POLICY_BASIS:'):
-                policy_basis = line.split(':', 1)[1].strip()
-            elif line.startswith('ENHANCED_DUE_DILIGENCE:'):
-                edd_text = line.split(':', 1)[1].strip().lower()
-                enhanced_due_diligence = edd_text == 'true'
-        
-        # Validate risk level
-        if risk_level not in ["LOW", "MEDIUM", "HIGH"]:
-            logger.warning(f"⚠️ Invalid risk level '{risk_level}' - defaulting to MEDIUM")
-            risk_level = "MEDIUM"
-            
-        # Map recommendations based on risk level
-        if risk_level == "HIGH":
-            recommendation = "INVESTIGATION_REQUIRED"
-            enhanced_due_diligence = True
-        elif risk_level == "MEDIUM":
-            recommendation = "APPROVE_WITH_ENHANCED_MONITORING"
-            enhanced_due_diligence = False
-        else:  # LOW
-            recommendation = "APPROVE_STANDARD"
-            enhanced_due_diligence = False
-        
-        logger.info(f"🎯 POLICY-BASED RISK ASSESSMENT RESULTS:")
-        logger.info(f"   🏷️  Risk Level: {risk_level}")
-        logger.info(f"   📋 Recommendation: {recommendation}")
-        logger.info(f"   🔍 EDD Required: {enhanced_due_diligence}")
-        logger.info(f"   ⚠️  Risk Factors ({len(risk_factors)}): {risk_factors}")
-        logger.info(f"   📜 Policy Basis: {policy_basis[:100]}...")
-        
-        risk_result = {
-            "overall_risk_level": risk_level,
-            "recommendation": recommendation,
-            "enhanced_due_diligence_required": enhanced_due_diligence,
-            "risk_factors": risk_factors,
-            "confidence_score": 0.9,
-            "policy_basis": policy_basis,
-            "policies_used": search_results.get('found_policies', 0),
-            "assessment_method": "policy_driven_llm"
-        }
-        
-        return {
-            "risk_evaluation": risk_result,
-            "messages": [HumanMessage(content=f"RISK_ASSESSMENT_COMPLETE: LEVEL={risk_level} RECOMMENDATION={recommendation} FACTORS={len(risk_factors)}")]
-        }
-        
-    except Exception as e:
-        logger.error(f"❌ Policy-driven risk assessment failed: {e}")
-        
-        # Fallback to basic assessment if LLM fails
-        fallback_result = {
-            "overall_risk_level": "MEDIUM",
-            "recommendation": "MANUAL_REVIEW_REQUIRED",
-            "enhanced_due_diligence_required": False,
-            "risk_factors": ["Risk assessment system error - manual review required"],
-            "confidence_score": 0.3,
-            "policy_basis": f"Fallback assessment due to system error: {str(e)}",
-            "policies_used": search_results.get('found_policies', 0),
-            "assessment_method": "fallback_error"
-        }
-        
-        return {
-            "risk_evaluation": fallback_result,
-            "messages": [HumanMessage(content="RISK_ASSESSMENT_COMPLETE: LEVEL=MEDIUM RECOMMENDATION=MANUAL_REVIEW_REQUIRED FACTORS=1")]
-        }
+    else:  # LOW
+        recommendation = "APPROVE_STANDARD"
+        enhanced_due_diligence = False
+    
+    logger.info(f"🎯 POLICY-BASED RISK ASSESSMENT RESULTS:")
+    logger.info(f"   🏷️  Risk Level: {risk_level}")
+    logger.info(f"   📋 Recommendation: {recommendation}")
+    logger.info(f"   🔍 EDD Required: {enhanced_due_diligence}")
+    logger.info(f"   ⚠️  Risk Factors ({len(risk_factors)}): {risk_factors}")
+    logger.info(f"   📜 Policy Basis: {policy_basis[:100]}...")
+    
+    risk_result = {
+        "overall_risk_level": risk_level,
+        "recommendation": recommendation,
+        "enhanced_due_diligence_required": enhanced_due_diligence,
+        "risk_factors": risk_factors,
+        "confidence_score": 0.9,
+        "policy_basis": policy_basis,
+        "policies_used": search_results.get('found_policies', 0),
+        "assessment_method": "policy_driven_llm"
+    }
+    
+    return {
+        "risk_evaluation": risk_result,
+        "messages": [HumanMessage(content=f"RISK_ASSESSMENT_COMPLETE: LEVEL={risk_level} RECOMMENDATION={recommendation} FACTORS={len(risk_factors)}")]
+    }
 
-async def risk_evaluation_worker(state: SimpleOnboardingState) -> Dict[str, Any]:
+async def risk_evaluation_worker(state: OnboardingState) -> Dict[str, Any]:
     """
     Unified risk evaluation wrapper that orchestrates the two-step process:
     1. Search KYC policies for customer risk factors
@@ -844,51 +816,25 @@ async def risk_evaluation_worker(state: SimpleOnboardingState) -> Dict[str, Any]
     customer_id = state.get("customer_id")
     customer_data = state.get("customer_data", {})
     
-    try:
-        # Step 1: Search KYC policies 
-        logger.info("🔍 Step 1: Searching KYC policies for risk factors")
-        search_result = await search_kyc_policies_worker(state)
-        
-        # Update state with search results
-        updated_state = {**state, **search_result}
-        
-        # Step 2: Assimilate search results into risk assessment
-        logger.info("🧠 Step 2: Assimilating search results into risk assessment")
-        final_result = await assimilate_kyc_results_worker(updated_state)
-        
-        logger.info("✅ Risk evaluation workflow completed successfully")
-        logger.info("=" * 60)
-        
-        return final_result
-        
-    except Exception as e:
-        logger.error(f"❌ Risk evaluation workflow failed: {e}")
-        
-        # Create fallback risk assessment
-        fallback_assessment = {
-            "overall_risk_level": "MEDIUM",
-            "numerical_risk_score": 75,
-            "recommendation": "MANUAL_REVIEW_REQUIRED",
-            "enhanced_due_diligence_required": True,
-            "human_review_required": True,
-            "confidence_score": 0.3,
-            "risk_factors": [
-                "Technical error in risk evaluation workflow",
-                "Unable to complete automated risk assessment",
-                "Manual review required due to system failure"
-            ],
-            "policy_analysis": "Risk evaluation system encountered technical difficulties",
-            "workflow_error": str(e)
-        }
-        
-        return {
-            "risk_evaluation": fallback_assessment,
-            "messages": [HumanMessage(content=f"Risk evaluation completed with fallback assessment due to technical issue")]
-        }
+    # Step 1: Search KYC policies 
+    logger.info("🔍 Step 1: Searching KYC policies for risk factors")
+    search_result = await search_kyc_policies_worker(state)
+    
+    # Update state with search results
+    updated_state = {**state, **search_result}
+    
+    # Step 2: Assimilate search results into risk assessment
+    logger.info("🧠 Step 2: Assimilating search results into risk assessment")
+    final_result = await assimilate_kyc_results_worker(updated_state)
+    
+    logger.info("✅ Risk evaluation workflow completed successfully")
+    logger.info("=" * 60)
+    
+    return final_result
 
 # ==================== GRAPH BUILDER ====================
 
-def determine_worker_return_path(state: SimpleOnboardingState) -> str:
+def determine_worker_return_path(state: OnboardingState) -> str:
     """Determine which worker should receive the policy search results"""
     messages = state.get("messages", [])
     
@@ -918,7 +864,7 @@ def create_simple_onboarding_graph():
     """Create simple onboarding workflow graph following LangGraph best practices"""
     
     # Create graph with proper LangGraph patterns
-    workflow = StateGraph(SimpleOnboardingState)
+    workflow = StateGraph(OnboardingState)
     
     # Add nodes - following LangGraph best practices
     workflow.add_node("supervisor", supervisor_node)
@@ -982,9 +928,9 @@ def create_simple_onboarding_graph():
 
 # ==================== HELPER FUNCTIONS ====================
 
-def create_simple_onboarding_state(customer_id: str, customer_data: Dict[str, Any], request_type: str = "onboarding") -> SimpleOnboardingState:
+def create_simple_onboarding_state(customer_id: str, customer_data: Dict[str, Any], request_type: str = "onboarding") -> OnboardingState:
     """Create initial simple onboarding state"""
-    return SimpleOnboardingState(
+    return OnboardingState(
         messages=[],
         customer_id=customer_id,
         customer_data=customer_data,

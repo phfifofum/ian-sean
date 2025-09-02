@@ -135,7 +135,6 @@ class KYCDatabaseService:
                 declared_source_of_wealth=customer_row.get('source_of_wealth'),
                 declared_source_of_funds=customer_row.get('source_of_funds'), 
                 investment_objectives=customer_row['investment_objectives'],
-                preferred_metals=json.loads(customer_row['preferred_metals']) if customer_row['preferred_metals'] else [],
                 trading_experience=customer_row['trading_experience'],
                 annual_trading_limit=float(customer_row['annual_trading_limit']) if customer_row['annual_trading_limit'] else None,
                 previous_sars=0,  # Would calculate from compliance history
@@ -181,7 +180,7 @@ class KYCDatabaseService:
         """Find similar customers for comparative risk analysis"""
         
         if similarity_factors is None:
-            similarity_factors = ["customer_type", "risk_category", "trading_experience", "preferred_metals"]
+            similarity_factors = ["customer_type", "risk_category", "trading_experience"]
         
         async with self.get_postgres_connection() as conn:
             # Build dynamic query based on similarity factors

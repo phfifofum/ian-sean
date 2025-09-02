@@ -251,23 +251,16 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
         
         human_msg = f"""Complete this workflow: {completion_message}"""
         
-        try:
-            response = await llm.ainvoke([
-                SystemMessage(content=system_msg),
-                HumanMessage(content=human_msg)
-            ])
-            
-            return {
-                "workflow_status": "completed",
-                "messages": [response]
-            }
-        except Exception as e:
-            logger.error(f"Failed to complete workflow: {e}")
-            # Fallback - still mark as completed
-            return {
-                "workflow_status": "completed",
-                "messages": [HumanMessage(content=f"WORKFLOW COMPLETE: {completion_message}")]
-            }
+        response = await llm.ainvoke([
+            SystemMessage(content=system_msg),
+            HumanMessage(content=human_msg)
+        ])
+        
+        return {
+            "workflow_status": "completed",
+            "customer_data": customer_data,  # Ensure updated customer data bubbles up to UI
+            "messages": [response]
+        }
     
     
     # Create LLM for supervisor routing decisions
@@ -364,45 +357,20 @@ Which specialized supervisor should handle this request? Use the handoff_to_subg
     logger.info(f"📊 {context}")
     logger.info(f"💭 Routing decision request: {human_msg[:200]}...")
     
-    try:
-        response = await llm.ainvoke(messages)
-        logger.info("🧠 Master supervisor made routing decision")
-        logger.info(f"💬 LLM Response: {response}")
-        
-        # Log tool calls if present
-        if hasattr(response, 'tool_calls') and response.tool_calls:
-            for tool_call in response.tool_calls:
-                logger.info(f"🔧 Tool Call: {tool_call['name']} -> {tool_call['args'].get('subgraph_name')}")
-        
-        logger.info("🎯 MASTER SUPERVISOR NODE COMPLETED")
-        logger.info("=" * 60)
-        return {
-            "messages": [response]
-        }
-        
-    except Exception as e:
-        logger.error(f"❌ Master supervisor routing failed: {e}")
-        
-        # Explicit routing logic - deterministic for key request types
-        if request_type == "query":
-            # ALWAYS route "query" requests to communication supervisor (staff queries)
-            fallback_subgraph = "communication_supervisor"
-        elif request_type == "onboarding":
-            fallback_subgraph = "onboarding_supervisor"
-        elif request_type == "monitoring":
-            fallback_subgraph = "monitoring_supervisor"
-        elif request_type == "investigation":
-            fallback_subgraph = "investigation_supervisor"
-        else:
-            # Default fallback: use communication supervisor for unknown request types
-            fallback_subgraph = "communication_supervisor"
-        
-        logger.info(f"🔄 Fallback routing to: {fallback_subgraph}")
-        return {
-            "assigned_supervisor": fallback_subgraph,
-            "workflow_status": "processing",
-            "messages": [HumanMessage(content=f"Fallback routing to {fallback_subgraph} due to routing error")]
-        }
+    response = await llm.ainvoke(messages)
+    logger.info("🧠 Master supervisor made routing decision")
+    logger.info(f"💬 LLM Response: {response}")
+    
+    # Log tool calls if present
+    if hasattr(response, 'tool_calls') and response.tool_calls:
+        for tool_call in response.tool_calls:
+            logger.info(f"🔧 Tool Call: {tool_call['name']} -> {tool_call['args'].get('subgraph_name')}")
+    
+    logger.info("🎯 MASTER SUPERVISOR NODE COMPLETED")
+    logger.info("=" * 60)
+    return {
+        "messages": [response]
+    }
 
 # Note: Monitoring supervisor now uses compiled subgraph - no separate node function needed
 
@@ -412,123 +380,105 @@ async def investigation_supervisor_node(state: KYCMasterState) -> Dict[str, Any]
     """Real investigation supervisor using SimpleInvestigationSupervisor"""
     logger.info("🕵️ Investigation supervisor processing formal investigation...")
     
-    try:
-        from .kyc_investigation_supervisor import SimpleInvestigationSupervisor
+    from .kyc_investigation_supervisor import SimpleInvestigationSupervisor
+    
+    # Extract customer data and investigation triggers
+    customer_id = state.get("customer_id", "")
+    customer_data = state.get("customer_data", {})
+    
+    # Determine investigation triggers based on risk evaluation and customer data
+    investigation_triggers = []
+    
+    # Check risk evaluation results from onboarding
+    risk_eval = state.get("risk_evaluation", {})
+    if risk_eval:
+        risk_level = risk_eval.get("risk_level", "").lower()
+        if risk_level in ["high", "very_high"]:
+            investigation_triggers.append("high_risk_customer")
         
-        # Extract customer data and investigation triggers
-        customer_id = state.get("customer_id", "")
-        customer_data = state.get("customer_data", {})
-        
-        # Determine investigation triggers based on risk evaluation and customer data
-        investigation_triggers = []
-        
-        # Check risk evaluation results from onboarding
-        risk_eval = state.get("risk_evaluation", {})
-        if risk_eval:
-            risk_level = risk_eval.get("risk_level", "").lower()
-            if risk_level in ["high", "very_high"]:
-                investigation_triggers.append("high_risk_customer")
+        risk_score = risk_eval.get("risk_score", 0)
+        if risk_score >= 80:
+            investigation_triggers.append("high_risk_score")
             
-            risk_score = risk_eval.get("risk_score", 0)
-            if risk_score >= 80:
-                investigation_triggers.append("high_risk_score")
-                
-            pep_risk = risk_eval.get("pep_risk", {})
-            if pep_risk.get("is_pep", False):
-                investigation_triggers.append("pep_exposure")
-                
-            sanctions_risk = risk_eval.get("sanctions_risk", {})
-            if sanctions_risk.get("potential_match", False):
-                investigation_triggers.append("sanctions_potential_match")
-        
-        # Check customer data for additional triggers
-        if customer_data.get("sanctions_match_found", False):
-            investigation_triggers.append("sanctions_potential_match")
-        if customer_data.get("high_value_customer", False):
-            investigation_triggers.append("high_value_transactions")
-        if customer_data.get("pep_status", False):
+        pep_risk = risk_eval.get("pep_risk", {})
+        if pep_risk.get("is_pep", False):
             investigation_triggers.append("pep_exposure")
             
-        # Country-based risk
-        high_risk_countries = ["IRN", "PRK", "RUS", "BLR", "VEN", "AFG", "SYR", "MMR"]
-        customer_country = customer_data.get("country", "")
-        if customer_country in high_risk_countries:
-            investigation_triggers.append("high_risk_jurisdiction")
-            
-        # Default triggers if none found
-        if not investigation_triggers:
-            investigation_triggers = ["routine_investigation", "compliance_review"]
-            
-        logger.info(f"🚨 Investigation triggers identified: {investigation_triggers}")
+        sanctions_risk = risk_eval.get("sanctions_risk", {})
+        if sanctions_risk.get("potential_match", False):
+            investigation_triggers.append("sanctions_potential_match")
+    
+    # Check customer data for additional triggers
+    if customer_data.get("sanctions_screened", False):
+        investigation_triggers.append("sanctions_potential_match")
+    if customer_data.get("expected_monthly_volume", 0) > 100000:  # High value threshold
+        investigation_triggers.append("high_value_transactions")
+    if customer_data.get("is_pep", False):
+        investigation_triggers.append("pep_exposure")
         
-        # Create investigation supervisor and run investigation
-        supervisor = SimpleInvestigationSupervisor()
-        result = await supervisor.process_investigation(
-            customer_id=customer_id,
-            customer_data=customer_data,
-            investigation_triggers=investigation_triggers
-        )
+    # Country-based risk
+    high_risk_countries = ["IRN", "PRK", "RUS", "BLR", "VEN", "AFG", "SYR", "MMR"]
+    customer_country = customer_data.get("country", "")
+    if customer_country in high_risk_countries:
+        investigation_triggers.append("high_risk_jurisdiction")
         
-        # Format result for master supervisor
-        investigation_result = {
-            "supervisor": "investigation_supervisor",
-            "status": "completed",
-            "case_id": result.get("case_id", ""),
-            "investigation_complete": result.get("investigation_supervisor_task_status") == "task_complete",
-            "current_stage": result.get("current_stage", ""),
-            "summary": f"Formal investigation completed - Case: {result.get('case_id', 'N/A')}",
-            "investigation_triggers": investigation_triggers,
-            "evidence_collection": result.get("evidence_collection", {}),
-            "pattern_analysis": result.get("pattern_analysis", {}),
-            "network_analysis": result.get("network_analysis", {}),
-            "risk_assessment": result.get("risk_assessment", {}),
-            "sar_preparation": result.get("sar_preparation", {}),
-            "final_assessment": result.get("final_assessment", {}),
-            "full_investigation_result": result,
-            "confidence_score": 0.95
-        }
+    # Default triggers if none found
+    if not investigation_triggers:
+        investigation_triggers = ["routine_investigation", "compliance_review"]
         
-        # Update task status
-        task_status = "task_complete" if result.get("investigation_supervisor_task_status") == "task_complete" else "failed"
-        
-        logger.info(f"✅ Investigation completed: {investigation_result['summary']}")
-        logger.info(f"📊 Investigation triggers: {len(investigation_triggers)} triggers")
-        logger.info(f"🎯 Task status: {task_status}")
-        
-        # LOG EDD STATE RECEIVED FROM INVESTIGATION SUBGRAPH
-        received_edd = result.get("edd_guidance")
-        logger.info("🔄 === MASTER SUPERVISOR - INVESTIGATION RESULT RECEIVED ===")
-        logger.info(f"📋 EDD guidance received from subgraph: {type(received_edd)} = {received_edd is not None}")
-        if received_edd:
-            logger.info(f"📋 EDD keys received: {list(received_edd.keys()) if isinstance(received_edd, dict) else 'Not a dict'}")
-            logger.info(f"📋 EDD case_id received: {received_edd.get('case_id', 'No case_id') if isinstance(received_edd, dict) else 'N/A'}")
-        logger.info(f"📋 All investigation result keys: {list(result.keys()) if result else 'No result'}")
-        logger.info("🔄 === END MASTER SUPERVISOR INVESTIGATION RECEIVED ===")
-        
-        return {
-            "final_result": investigation_result,
-            "investigation_supervisor_task_status": task_status,
-            "workflow_status": "completed",
-            "messages": [HumanMessage(content=f"INVESTIGATION_SUPERVISOR TASK COMPLETE: {investigation_result['summary']}")]
-        }
-        
-    except Exception as e:
-        logger.error(f"❌ Investigation supervisor failed: {e}")
-        
-        fallback_result = {
-            "supervisor": "investigation_supervisor",
-            "status": "error",
-            "summary": f"Investigation failed: {str(e)}",
-            "error": str(e),
-            "confidence_score": 0.0
-        }
-        
-        return {
-            "final_result": fallback_result,
-            "investigation_supervisor_task_status": "failed",
-            "workflow_status": "completed",
-            "messages": [HumanMessage(content=f"INVESTIGATION_SUPERVISOR TASK FAILED: Investigation failed due to error")]
-        }
+    logger.info(f"🚨 Investigation triggers identified: {investigation_triggers}")
+    
+    # Create investigation supervisor and run investigation
+    supervisor = SimpleInvestigationSupervisor()
+    result = await supervisor.process_investigation(
+        customer_id=customer_id,
+        customer_data=customer_data,
+        investigation_triggers=investigation_triggers
+    )
+    
+    # Format result for master supervisor
+    investigation_result = {
+        "supervisor": "investigation_supervisor",
+        "status": "completed",
+        "case_id": result.get("case_id", ""),
+        "investigation_complete": result.get("investigation_supervisor_task_status") == "task_complete",
+        "current_stage": result.get("current_stage", ""),
+        "summary": f"Formal investigation completed - Case: {result.get('case_id', 'N/A')}",
+        "investigation_triggers": investigation_triggers,
+        "evidence_collection": result.get("evidence_collection", {}),
+        "pattern_analysis": result.get("pattern_analysis", {}),
+        "network_analysis": result.get("network_analysis", {}),
+        "risk_assessment": result.get("risk_assessment", {}),
+        "sar_preparation": result.get("sar_preparation", {}),
+        "final_assessment": result.get("final_assessment", {}),
+        "full_investigation_result": result,
+        "confidence_score": 0.95
+    }
+    
+    # Update task status
+    task_status = "task_complete" if result.get("investigation_supervisor_task_status") == "task_complete" else "failed"
+    
+    logger.info(f"✅ Investigation completed: {investigation_result['summary']}")
+    logger.info(f"📊 Investigation triggers: {len(investigation_triggers)} triggers")
+    logger.info(f"🎯 Task status: {task_status}")
+    
+    # LOG EDD STATE RECEIVED FROM INVESTIGATION SUBGRAPH
+    received_edd = result.get("edd_guidance")
+    logger.info("🔄 === MASTER SUPERVISOR - INVESTIGATION RESULT RECEIVED ===")
+    logger.info(f"📋 EDD guidance received from subgraph: {type(received_edd)} = {received_edd is not None}")
+    if received_edd:
+        logger.info(f"📋 EDD keys received: {list(received_edd.keys()) if isinstance(received_edd, dict) else 'Not a dict'}")
+        logger.info(f"📋 EDD case_id received: {received_edd.get('case_id', 'No case_id') if isinstance(received_edd, dict) else 'N/A'}")
+    logger.info(f"📋 All investigation result keys: {list(result.keys()) if result else 'No result'}")
+    logger.info("🔄 === END MASTER SUPERVISOR INVESTIGATION RECEIVED ===")
+    
+    return {
+        "final_result": investigation_result,
+        "investigation_supervisor_task_status": task_status,
+        "workflow_status": "completed",
+        "customer_data": customer_data,  # Ensure updated customer data bubbles up to UI
+        "messages": [HumanMessage(content=f"INVESTIGATION_SUPERVISOR TASK COMPLETE: {investigation_result['summary']}")]
+    }
 
 # ==================== GRAPH BUILDER ====================
 
@@ -548,12 +498,12 @@ def create_kyc_master_workflow():
     # Add subgraph nodes
     from .kyc_onboarding_supervisor import SimpleOnboardingSupervisor
     from .kyc_communication_supervisor import CommunicationSupervisor
-    from .kyc_investigation_supervisor import create_simple_investigation_graph
+    from .kyc_investigation_supervisor import create_simplified_investigation_workflow
     from .kyc_monitoring_supervisor import create_simple_monitoring_graph
     
     onboarding_subgraph = SimpleOnboardingSupervisor.create_compiled_subgraph()
     communication_subgraph = CommunicationSupervisor.create_compiled_subgraph()
-    investigation_subgraph = create_simple_investigation_graph()
+    investigation_subgraph = create_simplified_investigation_workflow()
     monitoring_subgraph = create_simple_monitoring_graph()  # Now using compiled subgraph!
     
     workflow.add_node("onboarding_supervisor", onboarding_subgraph)
@@ -756,70 +706,63 @@ async def test_high_risk_customer_full_workflow():
     print("3. Investigation Supervisor → Full formal investigation")
     print("4. Master Supervisor → Completion with full results")
     
-    try:
-        # Create and run the master workflow
-        master_workflow = create_kyc_master_workflow()
+    # Create and run the master workflow
+    master_workflow = create_kyc_master_workflow()
+    
+    print(f"\n🚀 Starting workflow for customer {onboarding_request['customer_id']}...")
+    
+    # Execute the workflow
+    result = await master_workflow.ainvoke(onboarding_request)
+    
+    print("\n" + "="*80)
+    print("🎯 FINAL WORKFLOW RESULTS")
+    print("="*80)
+    
+    # Show final workflow status
+    print(f"📊 Workflow Status: {result.get('workflow_status', 'Unknown')}")
+    print(f"🆔 Request ID: {result.get('request_id', 'N/A')}")
+    print(f"👤 Customer ID: {result.get('customer_id', 'N/A')}")
+    print(f"📍 Final Request Type: {result.get('request_type', 'N/A')}")
+    print(f"🎯 Assigned Supervisor: {result.get('assigned_supervisor', 'N/A')}")
+    
+    # Show sub-supervisor completion statuses
+    print(f"\n📋 SUB-SUPERVISOR COMPLETION STATUS:")
+    print(f"   Onboarding: {result.get('onboarding_supervisor_task_status', 'N/A')}")
+    print(f"   Investigation: {result.get('investigation_supervisor_task_status', 'N/A')}")
+    print(f"   Monitoring: {result.get('monitoring_supervisor_task_status', 'N/A')}")
+    print(f"   Communication: {result.get('communication_supervisor_task_status', 'N/A')}")
+    
+    # Show final result details
+    final_result = result.get('final_result', {})
+    if final_result:
+        print(f"\n🎯 FINAL RESULT SUMMARY:")
+        print(f"   Supervisor: {final_result.get('supervisor', 'N/A')}")
+        print(f"   Status: {final_result.get('status', 'N/A')}")
+        print(f"   Summary: {final_result.get('summary', 'N/A')}")
         
-        print(f"\n🚀 Starting workflow for customer {onboarding_request['customer_id']}...")
-        
-        # Execute the workflow
-        result = await master_workflow.ainvoke(onboarding_request)
-        
-        print("\n" + "="*80)
-        print("🎯 FINAL WORKFLOW RESULTS")
-        print("="*80)
-        
-        # Show final workflow status
-        print(f"📊 Workflow Status: {result.get('workflow_status', 'Unknown')}")
-        print(f"🆔 Request ID: {result.get('request_id', 'N/A')}")
-        print(f"👤 Customer ID: {result.get('customer_id', 'N/A')}")
-        print(f"📍 Final Request Type: {result.get('request_type', 'N/A')}")
-        print(f"🎯 Assigned Supervisor: {result.get('assigned_supervisor', 'N/A')}")
-        
-        # Show sub-supervisor completion statuses
-        print(f"\n📋 SUB-SUPERVISOR COMPLETION STATUS:")
-        print(f"   Onboarding: {result.get('onboarding_supervisor_task_status', 'N/A')}")
-        print(f"   Investigation: {result.get('investigation_supervisor_task_status', 'N/A')}")
-        print(f"   Monitoring: {result.get('monitoring_supervisor_task_status', 'N/A')}")
-        print(f"   Communication: {result.get('communication_supervisor_task_status', 'N/A')}")
-        
-        # Show final result details
-        final_result = result.get('final_result', {})
-        if final_result:
-            print(f"\n🎯 FINAL RESULT SUMMARY:")
-            print(f"   Supervisor: {final_result.get('supervisor', 'N/A')}")
-            print(f"   Status: {final_result.get('status', 'N/A')}")
-            print(f"   Summary: {final_result.get('summary', 'N/A')}")
-            
-            if 'investigation_triggers' in final_result:
-                triggers = final_result['investigation_triggers']
-                print(f"   Investigation Triggers: {len(triggers)} triggers")
-                for trigger in triggers:
-                    print(f"     • {trigger}")
-                    
-            if 'case_id' in final_result:
-                print(f"   Investigation Case ID: {final_result['case_id']}")
-                print(f"   Investigation Complete: {final_result.get('investigation_complete', False)}")
-        
-        # Show onboarding results if available
-        risk_evaluation = result.get('risk_evaluation', {})
-        if risk_evaluation:
-            print(f"\n⚖️ RISK EVALUATION:")
-            print(f"   Risk Level: {risk_evaluation.get('risk_level', 'N/A')}")
-            print(f"   Risk Score: {risk_evaluation.get('risk_score', 'N/A')}")
-            print(f"   Investigation Required: {risk_evaluation.get('investigation_required', 'N/A')}")
-        
-        print(f"\n✅ WORKFLOW COMPLETION TEST SUCCESSFUL!")
-        print(f"Expected: onboarding → high risk detection → investigation → completion")
-        print(f"Achieved: {result.get('workflow_status', 'Unknown')} workflow")
-        
-        return result
-        
-    except Exception as e:
-        print(f"\n❌ WORKFLOW TEST FAILED: {e}")
-        import traceback
-        traceback.print_exc()
-        return None
+        if 'investigation_triggers' in final_result:
+            triggers = final_result['investigation_triggers']
+            print(f"   Investigation Triggers: {len(triggers)} triggers")
+            for trigger in triggers:
+                print(f"     • {trigger}")
+                
+        if 'case_id' in final_result:
+            print(f"   Investigation Case ID: {final_result['case_id']}")
+            print(f"   Investigation Complete: {final_result.get('investigation_complete', False)}")
+    
+    # Show onboarding results if available
+    risk_evaluation = result.get('risk_evaluation', {})
+    if risk_evaluation:
+        print(f"\n⚖️ RISK EVALUATION:")
+        print(f"   Risk Level: {risk_evaluation.get('risk_level', 'N/A')}")
+        print(f"   Risk Score: {risk_evaluation.get('risk_score', 'N/A')}")
+        print(f"   Investigation Required: {risk_evaluation.get('investigation_required', 'N/A')}")
+    
+    print(f"\n✅ WORKFLOW COMPLETION TEST SUCCESSFUL!")
+    print(f"Expected: onboarding → high risk detection → investigation → completion")
+    print(f"Achieved: {result.get('workflow_status', 'Unknown')} workflow")
+    
+    return result
 
 async def run_high_risk_workflow_demo():
     """Demo function to show complete high-risk customer processing"""

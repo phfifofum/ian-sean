@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import MessageBubble from '../shared/MessageBubble';
 import InputField from '../shared/InputField';
-import CustomerRegistrationModal from './CustomerRegistrationModal';
+import CustomerRegistrationModal from '../CustomerRegistrationModal';
 
 const CustomerOnboardingChat = () => {
   const [messages, setMessages] = useState([]);

@@ -20,7 +20,7 @@ Key Components:
 from .kyc_workflows import create_master_supervisor_workflow, create_kyc_request
 from .kyc_onboarding_supervisor import SimpleOnboardingSupervisor
 from .kyc_monitoring_supervisor import SimpleMonitoringSupervisor
-from .kyc_investigation_supervisor import SimpleInvestigationSupervisor
+from .kyc_investigation_supervisor import run_simplified_investigation, create_simple_investigation_state
 # from .kyc_swarm_agents import KYCSwarmCoordinator  # DEPRECATED - contained mock data
 from .kyc_state_schemas import KYCAgentState, RequestType, WorkflowStatus
 
@@ -29,7 +29,8 @@ __all__ = [
     'create_kyc_request',
     'SimpleOnboardingSupervisor',
     'SimpleMonitoringSupervisor', 
-    'SimpleInvestigationSupervisor',
+    'run_simplified_investigation',
+    'create_simple_investigation_state',
     # 'KYCSwarmCoordinator',  # DEPRECATED
     'KYCAgentState',
     'RequestType',

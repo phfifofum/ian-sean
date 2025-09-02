@@ -201,7 +201,6 @@ class CustomerProfile(BaseModel):
     # Trading Profile
     trading_experience: Optional[str] = None
     investment_objectives: Optional[str] = None
-    preferred_metals: List[str] = Field(default_factory=list)
     storage_preferences: Optional[str] = None
     risk_tolerance: Optional[str] = None
     expected_trading_frequency: Optional[str] = None
@@ -843,7 +842,7 @@ def update_workflow_status(state: KYCAgentState, status: WorkflowStatus):
 def create_customer_profile_from_db(db_record: Dict[str, Any]) -> CustomerProfile:
     """Create CustomerProfile from PostgreSQL database record"""
     # Handle JSONB fields
-    jsonb_fields = ['preferred_metals', 'risk_factors', 'identity_documents', 
+    jsonb_fields = ['risk_factors', 'identity_documents', 
                    'address_documents', 'communication_history', 'workflow_history']
     
     for field in jsonb_fields:
@@ -880,7 +879,6 @@ def create_customer_profile_from_db(db_record: Dict[str, Any]) -> CustomerProfil
         'source_of_funds': db_record.get('source_of_funds'),
         'trading_experience': db_record.get('trading_experience'),
         'investment_objectives': db_record.get('investment_objectives'),
-        'preferred_metals': db_record.get('preferred_metals', []),
         'risk_tolerance': db_record.get('risk_tolerance'),
         'expected_monthly_volume': db_record.get('expected_monthly_volume'),
         'account_status': db_record.get('account_status'),
@@ -931,7 +929,7 @@ def create_db_update_from_profile(customer_profile: CustomerProfile) -> Dict[str
             update_data[db_field] = value
     
     # Handle list fields that need JSON serialization
-    list_fields = ['preferred_metals', 'risk_factors']
+    list_fields = ['risk_factors']
     for field in list_fields:
         value = getattr(customer_profile, field, None)
         if value is not None:
