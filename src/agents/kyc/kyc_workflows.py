@@ -173,12 +173,23 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     logger.info("🎯 KYC MASTER SUPERVISOR STARTING")  
     logger.info("=" * 60)
     
+    # DEBUG: Complete state analysis
+    logger.info("🔍 MASTER SUPERVISOR - COMPLETE STATE ANALYSIS:")
+    logger.info(f"📊 State Keys: {list(state.keys())}")
+    logger.info(f"📊 State Size: {len(state)} total keys")
+    
     # STATE-BASED COMPLETION DETECTION (LangGraph Best Practice)
     request_type = state.get("request_type")
     customer_id = state.get("customer_id")
     customer_data = state.get("customer_data", {})
     user_query = state.get("user_query")
     current_status = state.get("workflow_status", "pending")
+    
+    logger.info(f"📋 Core State Values:")
+    logger.info(f"   request_type: {request_type}")
+    logger.info(f"   customer_id: {customer_id}")
+    logger.info(f"   workflow_status: {current_status}")
+    logger.info(f"   customer_data available: {customer_data is not None}")
     
     # CASCADING COMPLETION LOGIC - Track all sub-supervisor statuses
     onboarding_status = state.get("onboarding_supervisor_task_status", "processing")
@@ -187,6 +198,27 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     communication_status = state.get("communication_supervisor_task_status", "processing")
     
     logger.info(f"📊 Sub-supervisor statuses: onboarding={onboarding_status}, monitoring={monitoring_status}, investigation={investigation_status}, communication={communication_status}")
+    
+    # DEBUG: Onboarding subgraph results analysis
+    assessment_result = state.get("assessment_result")
+    sumsub_verification = state.get("sumsub_verification") 
+    risk_evaluation = state.get("risk_evaluation")
+    
+    logger.info(f"🔍 Onboarding Results Analysis:")
+    logger.info(f"   assessment_result exists: {assessment_result is not None}")
+    if assessment_result:
+        logger.info(f"   assessment_result keys: {list(assessment_result.keys())}")
+        logger.info(f"   collection_status: {assessment_result.get('collection_status')}")
+    
+    logger.info(f"   sumsub_verification exists: {sumsub_verification is not None}")
+    if sumsub_verification:
+        logger.info(f"   sumsub_verification keys: {list(sumsub_verification.keys())}")
+        logger.info(f"   verification_status: {sumsub_verification.get('verification_status')}")
+    
+    logger.info(f"   risk_evaluation exists: {risk_evaluation is not None}")
+    if risk_evaluation:
+        logger.info(f"   risk_evaluation keys: {list(risk_evaluation.keys())}")
+        logger.info(f"   overall_risk_level: {risk_evaluation.get('overall_risk_level')}")
     
     # WORKFLOW COMPLETION DECISION LOGIC
     workflow_complete = False
