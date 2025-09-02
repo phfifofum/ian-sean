@@ -163,29 +163,54 @@ Please try again with a different question or check if the compliance service is
     // Use the rich message from CustomerRegistrationModal if available, otherwise create basic message
     let messageContent;
     
-    if (customerData.enriched_success_message) {
-      // Use the enhanced message with investigation details from CustomerRegistrationModal
-      console.log('📨 ComplianceQueryChat: Using enriched message from CustomerRegistrationModal');
-      messageContent = `${customerData.enriched_success_message}
-
-*Ready for your next compliance question or customer processing request!*`;
-    } else {
-      // Fallback to basic message if enriched message not available
-      console.log('📨 ComplianceQueryChat: Using fallback basic message');
-      messageContent = `🎉 **Customer Successfully Created & Processed!**
+    // Create rich message using the available customer data and KYC workflow results
+    console.log('📨 ComplianceQueryChat: Building rich message from complete customer data');
+    
+    const customerInfo = customerData.complete_customer_data || {};
+    const kycWorkflow = customerData.kyc_workflow_result || {};
+    
+    // Extract key verification status
+    const kycStatus = customerInfo.kyc_status || 'unknown';
+    const identityVerified = customerInfo.identity_verified ? '✅ Verified' : '❌ Pending';
+    const addressVerified = customerInfo.address_verified ? '✅ Verified' : '❌ Pending';
+    const complianceStatus = customerInfo.compliance_status || 'unknown';
+    const riskLevel = customerInfo.compliance_risk_level || 'unknown';
+    
+    // Extract workflow results
+    const workflowStatus = kycWorkflow.workflow_status || 'unknown';
+    const onboardingStatus = kycWorkflow.onboarding_supervisor_task_status || 'unknown';
+    
+    messageContent = `🎉 **Customer Successfully Created & KYC Processed!**
 
 📋 **Customer Profile:**
 • **Name:** ${customerData.name}
 • **Email:** ${customerData.email}
-• **Customer ID:** ${customerData.customer_number || customerData.customer_id || 'Assigned'}
+• **Customer ID:** ${customerData.customer_number}
+• **Customer Type:** ${customerInfo.customer_type || 'individual'}
+
+🔐 **KYC Verification Status:**
+• **Overall KYC Status:** ${kycStatus.toUpperCase()}
+• **Identity Verification:** ${identityVerified}
+• **Address Verification:** ${addressVerified}
+• **Compliance Status:** ${complianceStatus.toUpperCase()}
+• **Risk Level:** ${riskLevel.toUpperCase()}
+
+🏛️ **Workflow Results:**
+• **Workflow Status:** ${workflowStatus.toUpperCase()}
+• **Onboarding Status:** ${onboardingStatus.replace('_', ' ').toUpperCase()}
+• **Sanctions Screened:** ${customerInfo.sanctions_screened ? '✅ Complete' : '❌ Pending'}
+• **Watchlist Screened:** ${customerInfo.watchlist_screened ? '✅ Complete' : '❌ Pending'}
+
+💰 **Trading Profile:**
+• **Experience Level:** ${customerInfo.trading_experience || 'Not specified'}
+• **Expected Monthly Volume:** £${customerInfo.expected_monthly_volume?.toLocaleString() || 'Not specified'}
+• **Annual Trading Limit:** £${customerInfo.annual_trading_limit?.toLocaleString() || 'Not specified'}
 
 🔄 **KYC Workflow Status:**
-• **Status:** ${customerData.workflow_status === 'completed' ? '✅ Completed (100%)' : '🔄 In Progress'}
-• **Progress:** ${customerData.progress_percentage || 0}%
-• **Assigned to:** ${customerData.assigned_supervisor || 'KYC Team'}
+• **Workflow Status:** ${workflowStatus.toUpperCase()}
+• **Compliance Notes:** ${customerInfo.compliance_notes ? customerInfo.compliance_notes.substring(0, 100) + '...' : 'None'}
 
 *Ready for your next compliance question or customer processing request!*`;
-    }
     
     const successMessage = {
       id: Date.now(),
