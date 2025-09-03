@@ -4,7 +4,7 @@ A comprehensive LangGraph-based multi-agent system for Know Your Customer (KYC) 
 
 ## System Overview
 
-The KYC Agent System implements a hierarchical multi-agent architecture with intelligent decision-making, human-in-the-loop (HITL) approval workflows, and specialized swarm agents for complex analysis tasks. Built using LangGraph and Claude Sonnet 4, the system provides automated compliance monitoring, risk assessment, and regulatory reporting capabilities.
+The KYC Agent System implements a hierarchical multi-supervisor architecture with intelligent decision-making, human-in-the-loop (HITL) approval workflows, and specialized analysis capabilities. Built using LangGraph and Claude Sonnet 4, the system provides automated compliance monitoring, risk assessment, and regulatory reporting capabilities.
 
 ## Architecture
 
@@ -12,21 +12,26 @@ The KYC Agent System implements a hierarchical multi-agent architecture with int
 
 ```
 📁 kyc/
-├── kyc_system_architecture.md     # Complete system design documentation
-├── kyc_workflows.py              # Master workflow orchestration
-├── kyc_state_schemas.py          # Pydantic state models and schemas
-├── kyc_swarm_agents.py           # Specialized task agents
-├── kyc_onboarding_supervisor.py  # Customer onboarding workflows
-├── kyc_monitoring_supervisor.py  # Transaction monitoring agent
-└── kyc_investigation_supervisor.py # Investigation and EDD workflows
+├── README.md                      # This comprehensive documentation
+├── kyc_workflows.py              # Master supervisor orchestration and routing
+├── kyc_state_schemas.py          # Complete Pydantic state models and schemas  
+├── kyc_onboarding_supervisor.py  # Customer onboarding workflow with KYC verification
+├── kyc_monitoring_supervisor.py  # Real-time transaction monitoring and risk assessment
+├── kyc_edd_supervisor.py         # Enhanced Due Diligence (EDD) workflow supervisor
+├── kyc_investigation_supervisor.py # Complex compliance investigations and SAR preparation
+├── kyc_communication_supervisor.py # Query processing and knowledge retrieval
+├── kyc_search_tools.py           # Elasticsearch and Neo4j search integration
+├── kyc_query_expander.py         # Query enhancement and expansion utilities
+└── onboarding_state.py           # Legacy onboarding state definitions
 ```
 
-### 🏗️ System Architecture
+### 🏗️ Current System Architecture (Updated)
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                        KYC COMPLIANCE AGENT SYSTEM                         │
-│                         Master Supervisor Agent                            │
+│                   KYC COMPLIANCE SYSTEM - ACTUAL IMPLEMENTATION           │
+│                          Master Supervisor Router                          │
+│                              (kyc_workflows.py)                            │
 └─────────────────────────────┬───────────────────────────────────────────────┘
                               │
 ┌─────────────────────────────▼───────────────────────────────────────────────┐
@@ -52,57 +57,104 @@ The KYC Agent System implements a hierarchical multi-agent architecture with int
 └─────────────────┴─────────────────┴─────────────────┴──────────────────────┘
 ```
 
-## Key Features
+## Current Implementation (Actual System)
 
-### 🚀 Master Supervisor Agent
-- **Intelligent Request Routing**: Classifies and routes requests to appropriate sub-supervisors
-- **Dynamic Todo Management**: LLM-powered task planning and progress tracking (Claude Code-style)
-- **Sequential Orchestration**: Maintains control until original inquiry is fully addressed
-- **Query Processing**: Handles staff compliance/policy/legal questions 
-- **Report Generation**: Coordinates customer KYC reports
-- **Cross-functional Workflows**: Manages complex cases spanning multiple domains
-- **ReAct Pattern**: Uses reasoning-action-observation for complex decisions
+### 🎯 Master Supervisor (`kyc_workflows.py`)
+The master supervisor implements intelligent request routing with LLM-driven decision making:
 
-### 🎛️ Sub-Supervisor Agents
+- **Request Classification**: Automatically determines request type (onboarding, monitoring, investigation)
+- **State Coordination**: Manages shared state between specialized supervisors
+- **Sequential Processing**: Routes requests through appropriate supervisor workflows
+- **Completion Assessment**: Determines when complex multi-stage requests are fully addressed
+- **HITL Integration**: Coordinates human-in-the-loop approval workflows
+
+### 🏗️ Current Supervisor Architecture
 
 #### 1. **Onboarding Supervisor** (`kyc_onboarding_supervisor.py`)
-- Customer verification and approval workflows
-- Document collection coordination
-- KYC provider integration (Onfido, Sumsub simulation)
-- Risk assessment and auto-approval decisions
-- HITL triggers for high-risk customers
+**Purpose**: New customer verification and approval workflow
 
-#### 2. **Monitoring Supervisor** (`kyc_monitoring_supervisor.py`) 
-- Real-time transaction monitoring
-- Pattern detection and anomaly analysis
-- Threshold breach monitoring
-- Cross-border transaction tracking
-- Suspicious activity flagging
+**Key Features**:
+- Document assessment worker for KYC document collection
+- Third-party KYC verification (Onfido/Sumsub simulation)
+- Risk evaluation using LLM-powered assessment
+- Auto-approval for LOW risk customers (≤70 risk score)
+- EDD routing for MEDIUM/HIGH risk customers (>70 risk score)
+- Complete customer data updates with verification flags
 
-#### 3. **Investigation Supervisor** (`kyc_investigation_supervisor.py`)
-- Enhanced Due Diligence (EDD) workflows
-- Suspicious Activity Report (SAR) preparation  
-- Evidence gathering and case management
-- Regulatory reporting coordination
-- Account blocking recommendations
+**Current Risk Assessment Logic**:
+- LOW risk → Standard KYC complete, customer approved
+- MEDIUM/HIGH risk → Route to EDD Supervisor for enhanced verification
 
-#### 4. **Communication Supervisor** (in `kyc_workflows.py`)
-- **Internal Staff Queries**: Immediate compliance/policy/legal guidance (no HITL)
-- **Deep Research Mode**: Multi-source investigation using LangChain Open Deep Research
-- **External Customer Communications**: Draft generation requiring human approval
-- **Knowledge Retrieval**: Graph RAG + Elasticsearch + deep research capabilities
-- **Report Generation**: Standard reports + comprehensive research reports
-- **Gmail Integration**: Automated internal notifications + supervised customer emails
+#### 2. **Enhanced Due Diligence (EDD) Supervisor** (`kyc_edd_supervisor.py`)
+**Purpose**: Enhanced verification for high-risk customers flagged by onboarding
 
-### 🤖 Swarm Agents (`kyc_swarm_agents.py`)
+**Key Features**:
+- Document collection worker for additional verification materials
+- Enhanced KYC re-verification with stricter standards
+- Source of wealth/funds verification
+- Compliance assessment and policy checking
+- Comprehensive EDD field updates (7 new EDD-specific fields)
+- Risk-based EDD requirements (notarized docs, labor contracts, etc.)
 
-Specialized task agents for complex analysis:
+**EDD Field Management** (New Implementation):
+- `edd_notarized_documents_required`: High-risk customers only
+- `edd_labor_contract_required`: All EDD cases
+- `edd_wage_slips_required`: All EDD cases
+- `edd_quarterly_funds_proof_required`: High-risk customers only
+- `edd_ubo_interviews_completed`: Corporate customers only
+- `edd_character_references_obtained`: High-risk customers only
+- `edd_professional_references_obtained`: All EDD cases
 
-- **Document Analysis Agent**: OCR, validation, fraud detection
-- **Network Analysis Agent**: Relationship mapping, cluster analysis  
-- **Risk Assessment Agent**: ML-style risk scoring, pattern recognition, transaction analysis
-- **Communication Analysis Agent**: NLP analysis of customer communications
-- **Regulatory Research Agent**: Policy lookup and interpretation
+#### 3. **Monitoring Supervisor** (`kyc_monitoring_supervisor.py`)
+**Purpose**: Real-time transaction monitoring and compliance analysis
+
+**Current Architecture** (Completely Revised):
+- **Transaction Risk Analysis Worker**: LLM-powered transaction risk assessment
+- **Customer History Analysis Worker**: Pattern detection and volume analysis
+- **Policy Compliance Worker**: Regulatory policy search and compliance checking
+- **Risk Scoring Engine**: Final qualitative risk determination (LOW/HIGH only)
+- **No Fallbacks**: System fails fast with clear error messages rather than defaulting
+
+**Risk Assessment Model**:
+- Uses Claude Sonnet 4 for all risk determinations
+- Structured output with PolicyComplianceDecision schema
+- Two-stage LLM process: natural language analysis → structured data extraction
+- Binary decision model: LOW risk (standard processing) vs HIGH risk (EDD required)
+
+#### 4. **Investigation Supervisor** (`kyc_investigation_supervisor.py`)
+**Purpose**: Complex compliance investigations and SAR preparation
+
+**Capabilities**:
+- Evidence collection and case management
+- Network analysis for related entity discovery
+- SAR preparation and regulatory reporting
+- Comprehensive investigation documentation
+
+#### 5. **Communication Supervisor** (`kyc_communication_supervisor.py`)
+**Purpose**: Knowledge retrieval and query processing
+
+**Features**:
+- Elasticsearch integration for fast document retrieval
+- Neo4j Graph RAG for relationship-based knowledge discovery
+- Policy and regulation lookup
+- Staff query processing and guidance generation
+
+### 🔧 Supporting Services
+
+#### Search & Knowledge Integration (`kyc_search_tools.py`)
+- **Elasticsearch Integration**: Fast full-text search across compliance documents
+- **Neo4j Graph RAG**: Relationship-based knowledge discovery
+- **Query Expansion** (`kyc_query_expander.py`): Intelligent query enhancement for better search results
+- **Unified Search Interface**: Combined search across multiple knowledge sources
+
+#### State Management (`kyc_state_schemas.py`)
+**Comprehensive Pydantic schemas for type-safe workflows**:
+- `KYCMasterState`: Master supervisor state with shared keys across all sub-supervisors
+- `OnboardingState`: Customer onboarding workflow state
+- `EDDState`: Enhanced Due Diligence workflow state
+- `MonitoringState`: Transaction monitoring state
+- `InvestigationState`: Investigation workflow state
+- Complete enum definitions for risk levels, request types, and workflow statuses
 
 ### 🕸️ Neo4j Graph RAG Integration
 

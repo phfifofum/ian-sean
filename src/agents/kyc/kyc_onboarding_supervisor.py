@@ -268,10 +268,17 @@ SUPERVISOR DECISION REQUIRED:
             updated_customer_data = {
                 **customer_data,
                 "kyc_status": "approved",
-                "compliance_status": "compliant", 
+                "compliance_status": "compliant",
+                "identity_verified": True,  # Mark identity as verified
+                "address_verified": True,   # Mark address as verified
+                "source_verification_status": "verified",  # Mark source verification complete
+                "sanctions_screened": True,  # Mark sanctions screening complete
+                "watchlist_screened": True,  # Mark watchlist screening complete
                 "compliance_notes": f"Standard KYC onboarding approved successfully. Risk Level: {risk_level}. All verification stages passed. Completion timestamp: {datetime.now().isoformat()}"
             }
             logger.info(f"📝 CustomerData updated: kyc_status → approved, compliance_status → compliant")
+            logger.info(f"📝 Verification flags updated: identity_verified → True, address_verified → True")
+            logger.info(f"📝 Screening completed: sanctions_screened → True, watchlist_screened → True")
             
         elif risk_level in ["MEDIUM", "HIGH"]:
             task_status = "task_complete"
