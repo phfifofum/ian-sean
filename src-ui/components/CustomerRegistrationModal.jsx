@@ -5,7 +5,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
   const [formData, setFormData] = useState({
     // Core identifiers
     customer_type: 'individual',
-    compliance_risk_level: 'medium',
+    compliance_risk_level: 'low',
     
     // Personal information (individuals)
     first_name: '',
@@ -77,6 +77,15 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
     watchlist_screened: false,
     adverse_media_screened: false,
     edd_completed: false,
+    
+    // Enhanced Due Diligence (EDD) fields
+    edd_notarized_documents_required: false,
+    edd_labor_contract_required: false,
+    edd_wage_slips_required: false,
+    edd_quarterly_funds_proof_required: false,
+    edd_ubo_interviews_completed: false,
+    edd_character_references_obtained: false,
+    edd_professional_references_obtained: false,
     compliance_status: 'pending',
     compliance_notes: ''
   });
@@ -478,13 +487,11 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                   className={errors.compliance_risk_level ? 'error' : ''}
                 >
                   <option value="low">Low Risk - Basic KYC</option>
-                  <option value="medium">Medium Risk - Standard KYC</option>
                   <option value="high">High Risk - Enhanced KYC</option>
                 </select>
                 {errors.compliance_risk_level && <span className="error-text">{errors.compliance_risk_level}</span>}
                 <small className="field-help">
                   📊 {formData.compliance_risk_level === 'low' ? 'Basic KYC - essential information only' : 
-                       formData.compliance_risk_level === 'medium' ? 'Standard KYC - includes employment and financial information' :
                        'Enhanced KYC - comprehensive due diligence including PEP screening'}
                 </small>
               </div>
@@ -1340,6 +1347,87 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                     <input
                       type="text"
                       value={formData.source_verification_status}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                </div>
+
+                {/* Enhanced Due Diligence (EDD) Fields */}
+                <h4 style={{marginTop: '30px', marginBottom: '20px', color: '#666'}}>Enhanced Due Diligence (EDD) Requirements</h4>
+                
+                <div className="form-row">
+                  <div className="form-group readonly">
+                    <label>Notarized Documents Required</label>
+                    <input
+                      type="text"
+                      value={formData.edd_notarized_documents_required ? 'Required' : 'Not Required'}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                  
+                  <div className="form-group readonly">
+                    <label>Labor Contract Required</label>
+                    <input
+                      type="text"
+                      value={formData.edd_labor_contract_required ? 'Required' : 'Not Required'}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group readonly">
+                    <label>Wage Slips Required</label>
+                    <input
+                      type="text"
+                      value={formData.edd_wage_slips_required ? 'Required' : 'Not Required'}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                  
+                  <div className="form-group readonly">
+                    <label>Quarterly Funds Proof Required</label>
+                    <input
+                      type="text"
+                      value={formData.edd_quarterly_funds_proof_required ? 'Required' : 'Not Required'}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group readonly">
+                    <label>UBO Interviews Completed</label>
+                    <input
+                      type="text"
+                      value={formData.edd_ubo_interviews_completed ? 'Completed' : 'Not Completed'}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                  
+                  <div className="form-group readonly">
+                    <label>Character References Obtained</label>
+                    <input
+                      type="text"
+                      value={formData.edd_character_references_obtained ? 'Obtained' : 'Not Obtained'}
+                      disabled
+                      className="readonly-field"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group readonly">
+                    <label>Professional References Obtained</label>
+                    <input
+                      type="text"
+                      value={formData.edd_professional_references_obtained ? 'Obtained' : 'Not Obtained'}
                       disabled
                       className="readonly-field"
                     />

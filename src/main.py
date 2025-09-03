@@ -189,7 +189,7 @@ class CustomerData(BaseModel):
     account_open_date: Optional[str] = Field(default=None, description="Relationship start date")
     account_close_date: Optional[str] = Field(default=None, description="Relationship end date")
     
-    # KYC Process Status - EXACT MATCH to database
+    # Standard KYC Process Status - EXACT MATCH to database
     kyc_status: str = Field(default="pending", description="KYC status: pending, initiated, in_progress, pending_documents, under_review, additional_info_required, approved, rejected, expired")
     identity_verified: bool = Field(default=False, description="Identity verified status")
     address_verified: bool = Field(default=False, description="Address verified status")
@@ -198,7 +198,16 @@ class CustomerData(BaseModel):
     sanctions_screened: bool = Field(default=False, description="Sanctions screened status")   
     watchlist_screened: bool = Field(default=False, description="Watchlist screened status")
     adverse_media_screened: bool = Field(default=False, description="Adverse media screened status")
+    
+    # Enhanced Due Diligence (EDD) Fields - EXACT MATCH to database
     edd_completed: bool = Field(default=False, description="EDD completed status")
+    edd_notarized_documents_required: bool = Field(default=False, description="Notarized documents required for EDD")
+    edd_labor_contract_required: bool = Field(default=False, description="Labor contract verification required for EDD")
+    edd_wage_slips_required: bool = Field(default=False, description="Wage slips required for EDD")
+    edd_quarterly_funds_proof_required: bool = Field(default=False, description="Quarterly proof of funds required for EDD")
+    edd_ubo_interviews_completed: bool = Field(default=False, description="UBO interviews completed for EDD")
+    edd_character_references_obtained: bool = Field(default=False, description="Character references obtained for EDD")
+    edd_professional_references_obtained: bool = Field(default=False, description="Professional references obtained for EDD")
     
     # Compliance & Regulatory - EXACT MATCH to database
     compliance_risk_level: str = Field(default="medium", description="Compliance risk level: low, medium, high")

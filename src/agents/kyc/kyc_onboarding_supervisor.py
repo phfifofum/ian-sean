@@ -589,18 +589,17 @@ async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
     # Update customer data with verification results
     updated_customer_data = {
         **customer_data,
-        # KYC Process Status updates
+        # Standard KYC Process Status updates
         "kyc_status": final_kyc_status,
         "identity_verified": verification_passed,
         "address_verified": verification_passed,  # Assume address verified if identity verified
         "source_verification_status": "verified" if verification_passed else "under_review",
-        
-        # Screening status updates (simulate completed screening)
+        "is_pep": customer_data.get("is_pep", False),  # Keep existing PEP status
         "sanctions_screened": True,
         "watchlist_screened": True, 
         "adverse_media_screened": True,
         
-        # EDD status
+        # EDD status (basic completion only - detailed EDD fields handled by EDD supervisor)
         "edd_completed": edd_required,
         
         # Compliance updates

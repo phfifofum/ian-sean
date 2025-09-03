@@ -219,22 +219,32 @@ async def edd_third_party_kyc_worker(state: EDDState) -> Dict[str, Any]:
         "recommendation": "Approve for enhanced customer tier with standard monitoring"
     }
     
-    # Update all KYC Process Status fields with enhanced verification
+    # Update all KYC Process Status fields with enhanced verification PLUS new EDD fields
     updated_customer_data = {
         **customer_data,
-        # Re-verify all KYC Process Status fields with enhanced standards
+        # Re-verify all Standard KYC Process Status fields with enhanced standards
         "kyc_status": "approved",
         "identity_verified": True,  # Re-verified with enhanced standards
         "address_verified": True,
         "source_verification_status": "verified",  # Enhanced source verification
+        "is_pep": customer_data.get("is_pep", False),  # Keep existing PEP status
         "sanctions_screened": True,  # Re-screened with enhanced databases
         "watchlist_screened": True,
         "adverse_media_screened": True,
-        "edd_completed": True,  # Mark EDD as completed
+        
+        # Enhanced Due Diligence (EDD) Fields - Set specific EDD requirements based on risk level
+        "edd_completed": True,  # Mark overall EDD as completed
+        "edd_notarized_documents_required": risk_level == "high",  # High risk requires notarized docs
+        "edd_labor_contract_required": True,  # All EDD cases require employment verification
+        "edd_wage_slips_required": True,  # All EDD cases require wage verification  
+        "edd_quarterly_funds_proof_required": risk_level == "high",  # High risk requires quarterly proof
+        "edd_ubo_interviews_completed": customer_data.get("customer_type") == "corporate",  # Corporate customers need UBO interviews
+        "edd_character_references_obtained": risk_level == "high",  # High risk requires character refs
+        "edd_professional_references_obtained": True,  # All EDD cases require professional refs
         
         # Update compliance status
         "compliance_status": "compliant",
-        "compliance_notes": f"Enhanced Due Diligence verification completed. All KYC fields re-verified with enhanced standards. Source verification passed. Risk Score: {enhanced_verification['risk_score']}/100. Verification timestamp: {datetime.now().isoformat()}"
+        "compliance_notes": f"Enhanced Due Diligence verification completed. All KYC fields re-verified with enhanced standards. EDD requirements completed: notarized_docs={risk_level == 'high'}, labor_contract=True, wage_slips=True, quarterly_funds={risk_level == 'high'}, ubo_interviews={customer_data.get('customer_type') == 'corporate'}, character_refs={risk_level == 'high'}, professional_refs=True. Risk Score: {enhanced_verification['risk_score']}/100. Verification timestamp: {datetime.now().isoformat()}"
     }
     
     logger.info(f"✅ EDD KYC re-verification complete for {customer_id}")

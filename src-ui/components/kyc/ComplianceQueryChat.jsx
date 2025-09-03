@@ -188,24 +188,37 @@ Please try again with a different question or check if the compliance service is
 • **Customer ID:** ${customerData.customer_number}
 • **Customer Type:** ${customerInfo.customer_type || 'individual'}
 
-🔐 **KYC Verification Status:**
+🔐 **Standard KYC Verification Status:**
 • **Overall KYC Status:** ${kycStatus.toUpperCase()}
 • **Identity Verification:** ${identityVerified}
 • **Address Verification:** ${addressVerified}
-• **Compliance Status:** ${complianceStatus.toUpperCase()}
-• **Risk Level:** ${riskLevel.toUpperCase()}
+• **Source Verification:** ${customerInfo.source_verification_status === 'verified' ? '✅ Verified' : '❌ Pending'}
+• **PEP Status:** ${customerInfo.is_pep ? '⚠️ PEP Identified' : '✅ No PEP Status'}
+• **Sanctions Screening:** ${customerInfo.sanctions_screened ? '✅ Complete' : '❌ Pending'}
+• **Watchlist Screening:** ${customerInfo.watchlist_screened ? '✅ Complete' : '❌ Pending'}
+• **Adverse Media Screening:** ${customerInfo.adverse_media_screened ? '✅ Complete' : '❌ Pending'}
 
 🏛️ **Workflow Results:**
 • **Workflow Status:** ${workflowStatus.toUpperCase()}
 • **Onboarding Status:** ${onboardingStatus.replace('_', ' ').toUpperCase()}
 • **EDD Required:** ${kycWorkflow.request_type === 'edd_required' ? '✅ Yes' : '❌ No'}
-• **EDD Completed:** ${customerInfo.edd_completed ? '✅ Complete' : '❌ Pending'}
-• **EDD Status:** ${kycWorkflow.edd_supervisor_task_status ? kycWorkflow.edd_supervisor_task_status.replace('_', ' ').toUpperCase() : 'Not Started'}
+• **EDD Completed:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_completed ? '✅ Complete' : '❌ Pending') : '✅ Complete (Not Required)'}
+• **EDD Status:** ${kycWorkflow.request_type === 'edd_required' ? (kycWorkflow.edd_supervisor_task_status ? kycWorkflow.edd_supervisor_task_status.replace('_', ' ').toUpperCase() : 'Not Started') : 'Not Required'}
 
-🔍 **Screening Results:**
-• **Sanctions Screened:** ${customerInfo.sanctions_screened ? '✅ Complete' : '❌ Pending'}
-• **Watchlist Screened:** ${customerInfo.watchlist_screened ? '✅ Complete' : '❌ Pending'}
-• **Adverse Media Screened:** ${customerInfo.adverse_media_screened ? '✅ Complete' : '❌ Pending'}
+🔒 **Enhanced Due Diligence (EDD) Requirements:**
+${kycWorkflow.request_type === 'edd_required' || customerInfo.edd_completed ? 
+  `• **Notarized Documents:** ${customerInfo.edd_notarized_documents_required ? '⚠️ Required' : '✅ Not Required'}
+• **Labor Contract Verification:** ${customerInfo.edd_labor_contract_required ? '⚠️ Required' : '✅ Not Required'}
+• **Wage Slips Verification:** ${customerInfo.edd_wage_slips_required ? '⚠️ Required' : '✅ Not Required'}
+• **Quarterly Funds Proof:** ${customerInfo.edd_quarterly_funds_proof_required ? '⚠️ Required' : '✅ Not Required'}
+• **UBO Interviews:** ${customerInfo.edd_ubo_interviews_completed ? '✅ Completed' : customerInfo.customer_type === 'corporate' ? '⚠️ Required' : '➖ Not Applicable'}
+• **Character References:** ${customerInfo.edd_character_references_obtained ? '✅ Obtained' : customerInfo.edd_character_references_obtained === false ? '⚠️ Required' : '➖ Standard Process'}
+• **Professional References:** ${customerInfo.edd_professional_references_obtained ? '✅ Obtained' : customerInfo.edd_professional_references_obtained === false ? '⚠️ Required' : '➖ Standard Process'}` 
+  : '• **EDD Status:** Not Required - Standard KYC Process'}
+
+⚖️ **Compliance & Risk Assessment:**
+• **Compliance Status:** ${complianceStatus.toUpperCase()}
+• **Risk Level:** ${riskLevel.toUpperCase()}
 
 💰 **Trading Profile:**
 • **Experience Level:** ${customerInfo.trading_experience || 'Not specified'}
@@ -222,11 +235,11 @@ Please try again with a different question or check if the compliance service is
 
 ${kycWorkflow.onboarding_policies_used?.length > 0 ? 
   `\n📋 **Onboarding Policy List:**\n${kycWorkflow.onboarding_policies_used.map((p, i) => 
-    `• **${p.title}** (Score: ${p.relevance_score?.toFixed ? p.relevance_score.toFixed(1) : p.relevance_score})\n  📄 Source: ${p.source || 'Internal Policy'}\n  📝 ${(p.content_preview || '').substring(0, 100)}...`
-  ).join('\n\n')}\n` : ''}${kycWorkflow.edd_policies_used?.length > 0 ? 
+    `${i + 1}. ${p.title}`
+  ).join('\n')}\n` : ''}${kycWorkflow.edd_policies_used?.length > 0 ? 
   `\n📋 **EDD Policy List:**\n${kycWorkflow.edd_policies_used.map((p, i) => 
-    `• **${p.title}** (Score: ${p.relevance_score?.toFixed ? p.relevance_score.toFixed(1) : p.relevance_score})\n  📄 Source: ${p.source || 'EDD Framework'}\n  📝 ${(p.content_preview || '').substring(0, 100)}...`
-  ).join('\n\n')}\n` : ''}
+    `${i + 1}. ${p.title}`
+  ).join('\n')}\n` : ''}
 
 *Ready for your next compliance question or customer processing request!*`;
     
