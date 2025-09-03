@@ -263,6 +263,16 @@ SUPERVISOR DECISION REQUIRED:
             logger.info(f"✅ LOW RISK CUSTOMER - STANDARD ONBOARDING COMPLETE")
             logger.info(f"   🎯 Risk Level: {risk_level}")
             logger.info(f"   📋 Recommendation: {risk_evaluation.get('recommendation', 'N/A')}")
+            
+            # Update customer data to mark KYC as approved for LOW risk customers
+            updated_customer_data = {
+                **customer_data,
+                "kyc_status": "approved",
+                "compliance_status": "compliant", 
+                "compliance_notes": f"Standard KYC onboarding approved successfully. Risk Level: {risk_level}. All verification stages passed. Completion timestamp: {datetime.now().isoformat()}"
+            }
+            logger.info(f"📝 CustomerData updated: kyc_status → approved, compliance_status → compliant")
+            
         elif risk_level in ["MEDIUM", "HIGH"]:
             task_status = "task_complete"
             updated_request_type = "edd_required"
@@ -270,10 +280,15 @@ SUPERVISOR DECISION REQUIRED:
             logger.info(f"   🎯 Risk Level: {risk_level}")
             logger.info(f"   📋 Risk Factors: {risk_evaluation.get('risk_factors', [])}")
             logger.info(f"   🔄 Routing to EDD Supervisor for enhanced due diligence")
+            
+            # Keep customer data as-is - EDD supervisor will handle final completion
+            updated_customer_data = customer_data
+            
         else:
             logger.warning(f"⚠️ UNKNOWN RISK LEVEL: {risk_level} - defaulting to EDD")
             task_status = "task_complete"
             updated_request_type = "edd_required"
+            updated_customer_data = customer_data
     
     # The LLM response should contain tool calls that will be handled by the supervisor_tools node
     # The handoff_to_worker tool will return a Command that routes to the appropriate worker
@@ -287,6 +302,7 @@ SUPERVISOR DECISION REQUIRED:
         "sumsub_verification": sumsub_verification,
         "risk_evaluation": risk_evaluation,
         "onboarding_policies_used": state.get("onboarding_policies_used"),  # Pass policies to master
+        "customer_data": updated_customer_data if task_status == "task_complete" else customer_data,  # Return updated customer data when complete
         "messages": [response]
     }
 
@@ -604,6 +620,7 @@ async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
         
         # Compliance updates
         "compliance_status": final_compliance_status,
+        "compliance_risk_level": "high" if edd_required else "low",  # Set based on risk score
         "compliance_notes": f"Third-party KYC verification completed via Sumsub simulation. Status: {verification_status}, Confidence: {sumsub_response.confidence_score:.2f}, Risk Score: {sumsub_response.risk_score}/100. {'EDD completed due to high risk score.' if edd_required else 'Standard verification completed.'} Verification timestamp: {datetime.now().isoformat()}"
     }
     
@@ -611,6 +628,7 @@ async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
     logger.info(f"   kyc_status: {customer_data.get('kyc_status')} → {final_kyc_status}")
     logger.info(f"   identity_verified: {customer_data.get('identity_verified')} → {verification_passed}")
     logger.info(f"   compliance_status: {customer_data.get('compliance_status')} → {final_compliance_status}")
+    logger.info(f"   compliance_risk_level: {customer_data.get('compliance_risk_level')} → {'high' if edd_required else 'low'}")
     logger.info(f"   edd_completed: {customer_data.get('edd_completed')} → {edd_required}")
     
     return {

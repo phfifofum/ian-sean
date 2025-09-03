@@ -225,247 +225,6 @@ class CustomerData(BaseModel):
     deleted_at: Optional[str] = Field(default=None, description="Deleted timestamp")
     deleted_by: Optional[str] = Field(default=None, description="Deleted by UUID")    
 
-class CustomerDataOld(BaseModel):
-    """Complete customer data matching EXACTLY the PostgreSQL database schema"""
-    
-    # Core Identifiers - EXACT MATCH to database
-    id: Optional[str] = Field(default=None, description="UUID primary key (auto-generated)")
-    customer_number: Optional[str] = Field(default_factory=lambda: str(int(time.time())), description="Unique customer number using UNIX timestamp")
-    customer_type: str = Field(default="individual", description="Customer type: individual or corporate")
-    
-    # Personal Information (Individuals) - EXACT MATCH to database
-    first_name: Optional[str] = Field(default=None, description="Customer's first name")
-    middle_name: Optional[str] = Field(default=None, description="Middle name (optional)")
-    last_name: Optional[str] = Field(default=None, description="Customer's last name")
-    date_of_birth: Optional[str] = Field(default=None, description="Date of birth (YYYY-MM-DD)")
-    gender: Optional[str] = Field(default=None, description="Gender: male, female, other, prefer_not_to_say")
-    nationality: Optional[str] = Field(default=None, description="3-letter nationality code (ISO 3166-1 alpha-3)")
-    place_of_birth: Optional[str] = Field(default=None, description="Place of birth")
-    
-    # Corporate Information - EXACT MATCH to database
-    company_name: Optional[str] = Field(default=None, description="Company name for corporate customers")
-    incorporation_date: Optional[str] = Field(default=None, description="Date of incorporation (YYYY-MM-DD)")
-    jurisdiction_of_incorporation: Optional[str] = Field(default=None, description="3-letter jurisdiction code")
-    company_registration_number: Optional[str] = Field(default=None, description="Company registration number")
-    
-    # Contact Information - EXACT MATCH to database
-    email: str = Field(description="Email address (required)")
-    phone: Optional[str] = Field(default=None, description="Primary phone number")
-    phone_secondary: Optional[str] = Field(default=None, description="Secondary phone number")
-    address_line1: str = Field(description="Address line 1 (required)")
-    address_line2: Optional[str] = Field(default=None, description="Address line 2")
-    city: str = Field(description="City (required)")
-    postal_code: str = Field(description="Postal/ZIP code (required)")
-    country: str = Field(description="3-letter country code (ISO 3166-1 alpha-3, required)")
-    
-    # Mailing Address (if different) - EXACT MATCH to database
-    mailing_same_as_primary: bool = Field(default=True, description="Mailing address same as primary")
-    mailing_address_line1: Optional[str] = Field(default=None, description="Mailing address line 1")
-    mailing_address_line2: Optional[str] = Field(default=None, description="Mailing address line 2")
-    mailing_city: Optional[str] = Field(default=None, description="Mailing city")
-    mailing_postal_code: Optional[str] = Field(default=None, description="Mailing postal code")
-    mailing_country: Optional[str] = Field(default=None, description="Mailing country code")
-    
-    # Employment & Financial Information - EXACT MATCH to database
-    occupation: Optional[str] = Field(default=None, description="Current occupation")
-    employer_name: Optional[str] = Field(default=None, description="Employer name")
-    employer_address: Optional[str] = Field(default=None, description="Employer address")
-    employment_status: Optional[str] = Field(default=None, description="Employment status: employed, self_employed, unemployed, retired, student, other")
-    annual_income_range: Optional[str] = Field(default=None, description="Annual income range")
-    net_worth_range: Optional[str] = Field(default=None, description="Net worth range")
-    source_of_wealth: Optional[str] = Field(default=None, description="Source of wealth description")
-    source_of_funds: Optional[str] = Field(default=None, description="Source of funds description")
-    
-    # Trading Profile - EXACT MATCH to database
-    trading_experience: Optional[str] = Field(default=None, description="Trading experience: novice, intermediate, experienced, professional")
-    investment_objectives: Optional[str] = Field(default=None, description="Investment objectives description")
-    storage_preferences: Optional[str] = Field(default=None, description="Storage preferences: allocated, unallocated, home_delivery, vault_storage")
-    risk_tolerance: Optional[str] = Field(default=None, description="Risk tolerance: low, medium, high")
-    expected_trading_frequency: Optional[int] = Field(default=None, description="Expected trading frequency (times per month)")
-    expected_monthly_volume: Optional[float] = Field(default=None, description="Expected monthly trading volume")
-    
-    # Account Management - EXACT MATCH to database
-    account_status: str = Field(default="pending", description="Account status: pending, active, inactive, suspended, closed, rejected")
-    account_tier: str = Field(default="standard", description="Account tier: standard, premium, vip")
-    relationship_start_date: Optional[str] = Field(default=None, description="Relationship start date")
-    relationship_end_date: Optional[str] = Field(default=None, description="Relationship end date")
-    
-    # Financial Limits - EXACT MATCH to database
-    annual_trading_limit: Optional[float] = Field(default=None, description="Annual trading limit")
-    single_transaction_limit: Optional[float] = Field(default=None, description="Single transaction limit")
-    credit_limit: float = Field(default=0, description="Credit limit")
-    
-    # KYC Process Status - EXACT MATCH to database
-    kyc_status: str = Field(default="pending", description="KYC status: pending, initiated, in_progress, pending_documents, under_review, additional_info_required, approved, rejected, expired")
-    kyc_started_at: Optional[str] = Field(default=None, description="KYC started timestamp")
-    kyc_completed_at: Optional[str] = Field(default=None, description="KYC completed timestamp")
-    kyc_approved_by: Optional[str] = Field(default=None, description="KYC approved by user")
-    kyc_rejected_by: Optional[str] = Field(default=None, description="KYC rejected by user")
-    kyc_rejection_reason: Optional[str] = Field(default=None, description="KYC rejection reason")
-    kyc_notes: Optional[str] = Field(default=None, description="KYC notes")
-    verification_level: str = Field(default="standard", description="Verification level: basic, standard, enhanced, high_risk")
-    
-    # Risk Assessment - EXACT MATCH to database
-    risk_score: Optional[int] = Field(default=None, description="Risk score (0-100)")
-    risk_level: str = Field(default="medium", description="Risk level: low, medium, high, very_high")
-    risk_factors: Optional[List[str]] = Field(default=None, description="Risk factors list")
-    risk_assessment_date: Optional[str] = Field(default=None, description="Risk assessment date")
-    risk_assessment_notes: Optional[str] = Field(default=None, description="Risk assessment notes")
-    
-    # Identity Verification - EXACT MATCH to database
-    identity_verified: bool = Field(default=False, description="Identity verified status")
-    identity_verification_status: str = Field(default="pending", description="Identity verification status")
-    identity_verification_method: Optional[str] = Field(default=None, description="Identity verification method")
-    identity_documents: Optional[List[dict]] = Field(default=None, description="Identity documents metadata")
-    identity_verification_date: Optional[str] = Field(default=None, description="Identity verification date")
-    identity_verified_by: Optional[str] = Field(default=None, description="Identity verified by user")
-    identity_verification_score: Optional[int] = Field(default=None, description="Identity verification score (0-100)")
-    
-    # Address Verification - EXACT MATCH to database
-    address_verified: bool = Field(default=False, description="Address verified status")
-    address_verification_status: str = Field(default="pending", description="Address verification status")
-    address_verification_method: Optional[str] = Field(default=None, description="Address verification method")
-    address_documents: Optional[List[dict]] = Field(default=None, description="Address documents metadata")
-    address_verification_date: Optional[str] = Field(default=None, description="Address verification date")
-    
-    # Source of Wealth/Funds Verification - EXACT MATCH to database
-    source_verification_status: str = Field(default="pending", description="Source verification status")
-    source_documentation_received: Optional[List[dict]] = Field(default=None, description="Source documentation received")
-    source_verification_date: Optional[str] = Field(default=None, description="Source verification date")
-    
-    # PEP (Politically Exposed Person) Status - EXACT MATCH to database
-    is_pep: bool = Field(default=False, description="Is politically exposed person")
-    pep_category: Optional[str] = Field(default=None, description="PEP category if applicable")
-    pep_position: Optional[str] = Field(default=None, description="PEP position if applicable")
-    pep_country: Optional[str] = Field(default=None, description="PEP country if applicable")
-    pep_screening_status: str = Field(default="pending", description="PEP screening status")
-    pep_screening_result: Optional[str] = Field(default=None, description="PEP screening result")
-    pep_matches: Optional[List[dict]] = Field(default=None, description="PEP matches")
-    pep_screening_date: Optional[str] = Field(default=None, description="PEP screening date")
-    pep_verification_date: Optional[str] = Field(default=None, description="PEP verification date")
-    pep_notes: Optional[str] = Field(default=None, description="PEP notes")
-    
-    # Sanctions & Watchlist Screening - EXACT MATCH to database
-    sanctions_screened: bool = Field(default=False, description="Sanctions screened status")
-    sanctions_screening_status: str = Field(default="pending", description="Sanctions screening status")
-    sanctions_screening_result: Optional[str] = Field(default=None, description="Sanctions screening result")
-    sanctions_screening_date: Optional[str] = Field(default=None, description="Sanctions screening date")
-    sanctions_match_found: bool = Field(default=False, description="Sanctions match found")
-    sanctions_matches: Optional[List[dict]] = Field(default=None, description="Sanctions matches")
-    
-    watchlist_screened: bool = Field(default=False, description="Watchlist screened status")
-    adverse_media_screening_status: str = Field(default="pending", description="Adverse media screening status")
-    adverse_media_screening_result: Optional[str] = Field(default=None, description="Adverse media screening result")
-    adverse_media_matches: Optional[List[dict]] = Field(default=None, description="Adverse media matches")
-    adverse_media_screening_date: Optional[str] = Field(default=None, description="Adverse media screening date")
-    
-    # Enhanced Due Diligence (EDD) - EXACT MATCH to database
-    edd_required: bool = Field(default=False, description="EDD required status")
-    edd_completed: bool = Field(default=False, description="EDD completed status")
-    edd_reason: Optional[str] = Field(default=None, description="EDD reason")
-    edd_status: Optional[str] = Field(default=None, description="EDD status")
-    edd_completion_date: Optional[str] = Field(default=None, description="EDD completion date")
-    edd_triggers: Optional[List[str]] = Field(default=None, description="EDD triggers")
-    edd_documents: Optional[List[dict]] = Field(default=None, description="EDD documents")
-    edd_findings: Optional[str] = Field(default=None, description="EDD findings")
-    edd_notes: Optional[str] = Field(default=None, description="EDD notes")
-    
-    # Third-Party Verification Services - EXACT MATCH to database
-    sumsub_applicant_id: Optional[str] = Field(default=None, description="SumSub applicant ID")
-    sumsub_check_ids: Optional[List[str]] = Field(default=None, description="SumSub check IDs")
-    sumsub_status: Optional[str] = Field(default=None, description="SumSub status")
-    sumsub_result: Optional[str] = Field(default=None, description="SumSub result")
-    sumsub_review_status: Optional[str] = Field(default=None, description="SumSub review status")
-    sumsub_rejection_labels: Optional[List[str]] = Field(default=None, description="SumSub rejection labels")
-    sumsub_verification_level: Optional[str] = Field(default=None, description="SumSub verification level")
-    sumsub_webhook_received: Optional[str] = Field(default=None, description="SumSub webhook received timestamp")
-    sumsub_last_sync: Optional[str] = Field(default=None, description="SumSub last sync timestamp")
-    sumsub_webhook_data: Optional[dict] = Field(default=None, description="SumSub webhook data")
-    
-    # Trading Limits and Restrictions - EXACT MATCH to database
-    trading_limits_applied: bool = Field(default=False, description="Trading limits applied")
-    restricted_products: Optional[List[str]] = Field(default=None, description="Restricted products")
-    restricted_countries: Optional[List[str]] = Field(default=None, description="Restricted countries")
-    
-    # Monitoring and Review - EXACT MATCH to database
-    periodic_review_required: bool = Field(default=True, description="Periodic review required")
-    next_review_date: Optional[str] = Field(default=None, description="Next review date")
-    last_review_date: Optional[str] = Field(default=None, description="Last review date")
-    review_frequency_months: int = Field(default=12, description="Review frequency in months")
-    
-    # Document Management - EXACT MATCH to database
-    document_folder_path: Optional[str] = Field(default=None, description="Document folder path")
-    encrypted_document_refs: Optional[List[dict]] = Field(default=None, description="Encrypted document references")
-    document_retention_date: Optional[str] = Field(default=None, description="Document retention date")
-    uploaded_documents: Optional[List[dict]] = Field(default=None, description="Uploaded documents metadata")
-    document_verification_status: Optional[dict] = Field(default=None, description="Document verification status")
-    missing_documents: Optional[List[str]] = Field(default=None, description="Missing documents list")
-    
-    # Communication Preferences & History - EXACT MATCH to database
-    communication_method: str = Field(default="email", description="Communication method: email, phone, whatsapp, post")
-    marketing_consent: bool = Field(default=False, description="Marketing consent")
-    price_alert_consent: bool = Field(default=True, description="Price alert consent")
-    communication_history: Optional[List[dict]] = Field(default=None, description="Communication history")
-    last_contact_date: Optional[str] = Field(default=None, description="Last contact date")
-    
-    # Customer Response Management - EXACT MATCH to database
-    customer_notified: bool = Field(default=False, description="Customer notified status")
-    notification_date: Optional[str] = Field(default=None, description="Notification date")
-    customer_response_required: bool = Field(default=False, description="Customer response required")
-    customer_response_deadline: Optional[str] = Field(default=None, description="Customer response deadline")
-    customer_response_received: bool = Field(default=False, description="Customer response received")
-    
-    # Compliance & Regulatory - EXACT MATCH to database
-    compliance_status: str = Field(default="pending", description="Compliance status: pending, compliant, non_compliant, under_review")
-    compliance_notes: Optional[str] = Field(default=None, description="Compliance notes")
-    aml_status: str = Field(default="pending", description="AML status: pending, cleared, flagged, under_investigation")
-    cdd_completed: bool = Field(default=False, description="CDD completed status")
-    cdd_completion_date: Optional[str] = Field(default=None, description="CDD completion date")
-    regulatory_requirements: Optional[List[str]] = Field(default=None, description="Regulatory requirements")
-    internal_risk_notes: Optional[str] = Field(default=None, description="Internal risk notes")
-    special_handling_instructions: Optional[str] = Field(default=None, description="Special handling instructions")
-    
-    # Regulatory Reporting - EXACT MATCH to database
-    regulatory_reporting_required: bool = Field(default=False, description="Regulatory reporting required")
-    sar_filed: bool = Field(default=False, description="SAR filed status")
-    sar_filing_date: Optional[str] = Field(default=None, description="SAR filing date")
-    other_regulatory_filings: Optional[List[dict]] = Field(default=None, description="Other regulatory filings")
-    
-    # Agent & Workflow Information - EXACT MATCH to database
-    assigned_agent_id: Optional[str] = Field(default=None, description="Assigned agent UUID")
-    workflow_state: Optional[str] = Field(default=None, description="Workflow state")
-    workflow_history: Optional[List[dict]] = Field(default=None, description="Workflow history")
-    current_workflow_step: Optional[str] = Field(default=None, description="Current workflow step")
-    workflow_notes: Optional[str] = Field(default=None, description="Workflow notes")
-    pending_approval_by: Optional[str] = Field(default=None, description="Pending approval by user")
-    approved_by: Optional[str] = Field(default=None, description="Approved by user")
-    approval_date: Optional[str] = Field(default=None, description="Approval date")
-    approval_notes: Optional[str] = Field(default=None, description="Approval notes")
-    rejection_date: Optional[str] = Field(default=None, description="Rejection date")
-    
-    # System Integration - EXACT MATCH to database
-    external_kyc_reference: Optional[str] = Field(default=None, description="External KYC reference")
-    third_party_risk_scores: Optional[dict] = Field(default=None, description="Third party risk scores")
-    status_change_history: Optional[List[dict]] = Field(default=None, description="Status change history")
-    
-    # System & Metadata - EXACT MATCH to database
-    data_source: str = Field(default="manual_entry", description="Data source")
-    ip_address: Optional[str] = Field(default=None, description="IP address")
-    user_agent: Optional[str] = Field(default=None, description="User agent")
-    referral_source: Optional[str] = Field(default=None, description="Referral source")
-    utm_parameters: Optional[dict] = Field(default=None, description="UTM parameters")
-    
-    # Audit Fields - EXACT MATCH to database
-    created_at: Optional[str] = Field(default=None, description="Created timestamp")
-    updated_at: Optional[str] = Field(default=None, description="Updated timestamp")
-    created_by: Optional[str] = Field(default=None, description="Created by user")
-    updated_by: Optional[str] = Field(default=None, description="Updated by user")
-    last_modified_by: Optional[str] = Field(default=None, description="Last modified by UUID")
-    version: int = Field(default=1, description="Version number")
-    
-    # Soft Delete - EXACT MATCH to database
-    deleted_at: Optional[str] = Field(default=None, description="Deleted timestamp")
-    deleted_by: Optional[str] = Field(default=None, description="Deleted by UUID")
 
 class SaleData(BaseModel):
     """Complete sales data matching EXACTLY the PostgreSQL sales table schema"""
@@ -1934,13 +1693,34 @@ async def dev_generate_sale_data(request: GenerateSaleDataRequest):
             )
             await db_service.initialize()
             
-            # Get existing customers and products
-            customers_result = await db_service.postgres_pool.fetch("SELECT id FROM customers LIMIT 10")
+            # Smart customer selection based on requested risk profile
+            customer_query = """
+                SELECT id, compliance_risk_level, first_name, last_name, is_pep, kyc_status,
+                       expected_monthly_volume, annual_trading_limit, single_transaction_limit,
+                       identity_verified, address_verified, source_verification_status,
+                       country, city, address_line1, address_line2, postal_code
+                FROM customers 
+                WHERE compliance_risk_level = $1 AND kyc_status IN ('approved', 'pending')
+                ORDER BY created_at DESC
+                LIMIT 10
+            """
+            
+            # Map request risk profile to customer compliance_risk_level
+            target_risk_level = "low"
+            if request.risk_profile in ["high", "medium"]:
+                # For high/medium risk transactions, we need high-risk customers (PEPs, EDD cases)
+                # OR low-risk customers who will exceed their declared limits
+                target_risk_level = "high" if request.risk_profile == "high" else "low"
+            
+            customers_result = await db_service.postgres_pool.fetch(customer_query, target_risk_level)
             products_result = await db_service.postgres_pool.fetch("SELECT id FROM products LIMIT 10")
             
+            selected_customer = None
             if customers_result:
-                existing_customer_id = str(random.choice(customers_result)["id"])
-                logger.info(f"🎯 Selected existing customer: {existing_customer_id}")
+                selected_customer = random.choice(customers_result)
+                existing_customer_id = str(selected_customer["id"])
+                logger.info(f"🎯 Selected {target_risk_level}-risk customer: {existing_customer_id} ({selected_customer['first_name']} {selected_customer['last_name']}, PEP: {selected_customer['is_pep']}, KYC: {selected_customer['kyc_status']})")
+                logger.info(f"   Customer limits: Monthly: ${selected_customer['expected_monthly_volume']}, Annual: ${selected_customer['annual_trading_limit']}, Single: ${selected_customer['single_transaction_limit']}")
             
             if products_result:
                 existing_product_id = str(random.choice(products_result)["id"])
@@ -1955,10 +1735,14 @@ async def dev_generate_sale_data(request: GenerateSaleDataRequest):
                 except:
                     pass
         
-        # Generate UUIDs as fallback or if no existing data
-        import uuid
-        final_customer_id = existing_customer_id or request.customer_id or str(uuid.uuid4())
-        final_product_id = existing_product_id or str(uuid.uuid4())
+        # Only use real customers and products - no fallbacks
+        if not existing_customer_id:
+            raise HTTPException(status_code=400, detail=f"No {target_risk_level}-risk customers found in database")
+        if not existing_product_id:
+            raise HTTPException(status_code=400, detail="No products found in database")
+            
+        final_customer_id = existing_customer_id
+        final_product_id = existing_product_id
         
         logger.info(f"🔑 Using customer_id: {final_customer_id}")
         logger.info(f"🔑 Using product_id: {final_product_id}")
@@ -1973,8 +1757,42 @@ async def dev_generate_sale_data(request: GenerateSaleDataRequest):
         # Use structured output for reliable JSON parsing
         structured_llm = llm.with_structured_output(SaleData)
         
+        # Build customer context for intelligent transaction generation
+        customer_context = ""
+        if selected_customer:
+            customer_context = f"""
+SELECTED CUSTOMER PROFILE:
+- Name: {selected_customer['first_name']} {selected_customer['last_name']}
+- Compliance Risk Level: {selected_customer['compliance_risk_level']}
+- PEP Status: {selected_customer['is_pep']}
+- KYC Status: {selected_customer['kyc_status']}
+- Identity Verified: {selected_customer['identity_verified']}
+- Address Verified: {selected_customer['address_verified']}
+- Source Verification: {selected_customer['source_verification_status']}
+
+CUSTOMER'S REGISTERED ADDRESS:
+- Country: {selected_customer['country']}
+- City: {selected_customer['city']}
+- Address: {selected_customer['address_line1']}{', ' + selected_customer['address_line2'] if selected_customer.get('address_line2') else ''}
+- Postal Code: {selected_customer['postal_code']}
+
+CUSTOMER'S DECLARED LIMITS:
+- Expected Monthly Volume: ${selected_customer['expected_monthly_volume']}
+- Annual Trading Limit: ${selected_customer['annual_trading_limit']}
+- Single Transaction Limit: ${selected_customer['single_transaction_limit']}
+
+TRANSACTION RISK LOGIC:
+For {request.risk_profile} risk transaction:
+- HIGH risk customer ({selected_customer['compliance_risk_level']} compliance_risk_level) = Automatically HIGH risk transaction regardless of amount
+- HIGH risk if customer is PEP ({selected_customer['is_pep']}) with incomplete verification
+- HIGH risk if transaction exceeds customer's declared limits
+- HIGH risk if delivery address is in different country from customer's registered address
+- LOW risk only if low-risk customer with complete verification within their limits AND same-country delivery
+"""
+
         # Create comprehensive sale generation prompt
         prompt = f"""Generate a complete, realistic precious metals sale for KYC/AML monitoring with ALL required fields populated.
+{customer_context}
 
 Sale Requirements:
 - Customer ID: {final_customer_id}
@@ -1993,11 +1811,21 @@ SALE DETAILS:
 - Set sale_date to current date/time in format: YYYY-MM-DD HH:MM:SS (NO timezone info)
 - Choose appropriate sale_type based on risk profile
 
-QUANTITY AND PRICING (based on {request.amount_range} range):
-- small: $1,000-$5,000 total
-- medium: $15,000-$50,000 total  
-- large: $500,000-$2,000,000 total (EXTREME HIGH-VALUE TRANSACTIONS)
-- suspicious: $3,000,000+ total (EXTREMELY SUSPICIOUS - potential money laundering)
+QUANTITY AND PRICING - SMART RISK GENERATION:
+For {request.risk_profile} risk profile with {request.amount_range} range:
+
+CUSTOMER LIMITS CONTEXT:
+- Single Transaction Limit: ${selected_customer["single_transaction_limit"]}
+- Monthly Volume Limit: ${selected_customer["expected_monthly_volume"]}
+- Annual Trading Limit: ${selected_customer["annual_trading_limit"]}
+
+AMOUNT GENERATION STRATEGY:
+- LOW risk + small: Stay well within single transaction limit (50-80% of limit)
+- LOW risk + medium: Approach but don't exceed single transaction limit (80-95% of limit)  
+- MEDIUM risk + any range: Slightly exceed single transaction limit (110-150% of limit)
+- HIGH risk + any range: Significantly exceed limits (200-500% of single transaction limit)
+
+IMPORTANT: Only use REAL customer data - no fallback amounts or mock data generation.
 
 Calculate realistic:
 - Quantity (ounces for gold/silver, smaller amounts for platinum/palladium)
@@ -2006,11 +1834,22 @@ Calculate realistic:
 - Premium percentage (typically 2-8% over spot)
 - All costs and fees (shipping, insurance, handling based on amount/delivery)
 
-PAYMENT AND DELIVERY:
-- Low risk: bank_transfer, credit_card, check
+PAYMENT AND DELIVERY CONSTRAINTS:
+
+CRITICAL DELIVERY ADDRESS REQUIREMENTS:
+For {request.risk_profile} risk profile:
+- LOW risk: Delivery address MUST be in the SAME COUNTRY as customer's registered address ({selected_customer['country'] if selected_customer else 'unknown'})
+- LOW risk: Use customer's registered city or nearby city in same country
+- MEDIUM risk: Same country delivery preferred, slight address variations acceptable
+- HIGH risk: Cross-border delivery acceptable (different countries create legitimate high risk flags)
+
+PAYMENT METHOD REQUIREMENTS:
+- Low risk: bank_transfer, credit_card, check  
 - Medium risk: wire_transfer, bank_transfer
 - High risk: cryptocurrency, cash, multiple_wire_transfers, offshore_account
 - Payment method MUST match risk profile extremeness
+
+IMPORTANT: For LOW risk transactions, the delivery address MUST be in {selected_customer['country'] if selected_customer else 'customer country'} to avoid cross-border shipping flags that would incorrectly escalate risk level.
 
 COMPLIANCE FLAGS (based on {request.risk_profile} risk profile):
 - Low risk: Standard processing, no special flags
@@ -2041,6 +1880,68 @@ Create a detailed, realistic sale that would trigger appropriate KYC monitoring.
         sale_data = await structured_llm.ainvoke([HumanMessage(content=prompt)])
         
         logger.info(f"✅ Generated sale data: {sale_data.sale_reference} - ${sale_data.total_amount}")
+        
+        # Comprehensive logging: Compare generated transaction vs customer profile
+        logger.info("=" * 80)
+        logger.info("🔍 TRANSACTION vs CUSTOMER PROFILE ANALYSIS")
+        logger.info("=" * 80)
+        
+        if selected_customer:
+            # Risk Assessment Logic
+            logger.info(f"📊 CUSTOMER PROFILE:")
+            logger.info(f"   Name: {selected_customer['first_name']} {selected_customer['last_name']}")
+            logger.info(f"   Compliance Risk Level: {selected_customer['compliance_risk_level']}")
+            logger.info(f"   PEP Status: {selected_customer['is_pep']}")
+            logger.info(f"   KYC Status: {selected_customer['kyc_status']}")
+            logger.info(f"   Identity Verified: {selected_customer['identity_verified']}")
+            logger.info(f"   Address Verified: {selected_customer['address_verified']}")
+            
+            logger.info(f"💰 CUSTOMER DECLARED LIMITS:")
+            logger.info(f"   Single Transaction Limit: ${selected_customer['single_transaction_limit']}")
+            logger.info(f"   Expected Monthly Volume: ${selected_customer['expected_monthly_volume']}")
+            logger.info(f"   Annual Trading Limit: ${selected_customer['annual_trading_limit']}")
+            
+            logger.info(f"📝 GENERATED TRANSACTION:")
+            logger.info(f"   Transaction Amount: ${sale_data.total_amount}")
+            logger.info(f"   Payment Method: {getattr(sale_data, 'payment_method', 'Not specified')}")
+            logger.info(f"   Product: {getattr(sale_data, 'product_name', 'Not specified')}")
+            
+            # Calculate limit comparisons
+            single_limit = float(selected_customer['single_transaction_limit'])
+            transaction_amount = float(sale_data.total_amount)
+            percentage_of_limit = (transaction_amount / single_limit) * 100 if single_limit > 0 else float('inf')
+            
+            logger.info(f"⚡ RISK ANALYSIS:")
+            logger.info(f"   Requested Risk Profile: {request.risk_profile}")
+            logger.info(f"   Transaction vs Single Limit: {percentage_of_limit:.1f}% ({transaction_amount:,.2f} / {single_limit:,.2f})")
+            
+            # Risk factors
+            risk_factors = []
+            if selected_customer['compliance_risk_level'] == 'high':
+                risk_factors.append("HIGH-RISK CUSTOMER (EDD/PEP)")
+            if selected_customer['is_pep']:
+                risk_factors.append("POLITICALLY EXPOSED PERSON")
+            if selected_customer['kyc_status'] != 'approved':
+                risk_factors.append(f"KYC NOT APPROVED ({selected_customer['kyc_status']})")
+            if not selected_customer['identity_verified']:
+                risk_factors.append("IDENTITY NOT VERIFIED")
+            if not selected_customer['address_verified']:
+                risk_factors.append("ADDRESS NOT VERIFIED")
+            if percentage_of_limit > 100:
+                risk_factors.append(f"EXCEEDS SINGLE TRANSACTION LIMIT ({percentage_of_limit:.1f}%)")
+            
+            if risk_factors:
+                logger.info(f"🚨 RISK INDICATORS PRESENT:")
+                for factor in risk_factors:
+                    logger.info(f"   • {factor}")
+                logger.info(f"   → EXPECTED MONITORING RESULT: HIGH RISK TRANSACTION")
+            else:
+                logger.info(f"✅ NO MAJOR RISK INDICATORS:")
+                logger.info(f"   • Low-risk customer with completed verification")
+                logger.info(f"   • Transaction within declared limits")
+                logger.info(f"   → EXPECTED MONITORING RESULT: LOW RISK TRANSACTION")
+                
+        logger.info("=" * 80)
         
         return {
             "success": True,

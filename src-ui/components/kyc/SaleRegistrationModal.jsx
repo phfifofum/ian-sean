@@ -83,7 +83,7 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
   const [errors, setErrors] = useState({});
   const [step, setStep] = useState(1);
   const [generatingData, setGeneratingData] = useState(false);
-  const [selectedRiskTier, setSelectedRiskTier] = useState('medium');
+  const [selectedRiskTier, setSelectedRiskTier] = useState('low');
   const [showRiskSelector, setShowRiskSelector] = useState(false);
   const [success, setSuccess] = useState(false);
   const [customers, setCustomers] = useState([]);
@@ -99,7 +99,6 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
 
   const riskTierOptions = [
     { value: 'low', label: 'Low Risk', description: 'Standard transactions, UK/EU countries, £1K-£8K' },
-    { value: 'medium', label: 'Medium Risk', description: 'International transactions, £8K-£25K' },
     { value: 'high', label: 'High Risk', description: 'High-risk countries, crypto, £25K+' }
   ];
 
@@ -439,7 +438,7 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
     setLoading(false);
     setGeneratingData(false);
     setShowRiskSelector(false);
-    setSelectedRiskTier('medium');
+    setSelectedRiskTier('low');
     setSuccess(false);
     onClose();
   };
@@ -967,7 +966,7 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
           background: white;
           border-radius: 16px;
           width: 100%;
-          max-width: 800px;
+          max-width: 500px;
           max-height: 90vh;
           overflow-y: auto;
           box-shadow: 0 25px 80px rgba(0, 0, 0, 0.4);
@@ -1004,21 +1003,25 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
         }
 
         .risk-options {
-          padding: 24px;
-          display: flex;
-          flex-direction: column;
+          padding: 20px;
+          display: grid;
+          grid-template-columns: 1fr 1fr;
           gap: 16px;
         }
 
         .risk-option {
           display: flex;
+          flex-direction: column;
           align-items: center;
-          padding: 20px;
+          text-align: center;
+          padding: 24px 16px;
           border: 2px solid #e9ecef;
           border-radius: 12px;
           cursor: pointer;
           transition: all 0.3s ease;
           background: white;
+          min-height: 140px;
+          justify-content: center;
         }
 
         .risk-option:hover {
@@ -1028,29 +1031,42 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
           box-shadow: 0 4px 20px rgba(153, 15, 61, 0.15);
         }
 
+        .risk-option.low:hover {
+          border-color: #28a745;
+          box-shadow: 0 4px 20px rgba(40, 167, 69, 0.15);
+        }
+
+        .risk-option.high:hover {
+          border-color: #dc3545;
+          box-shadow: 0 4px 20px rgba(220, 53, 69, 0.15);
+        }
+
         .risk-icon {
-          font-size: 48px;
-          margin-right: 20px;
+          font-size: 40px;
+          margin-bottom: 12px;
           flex-shrink: 0;
         }
 
         .risk-details h4 {
           margin: 0 0 8px 0;
           color: #333;
-          font-size: 18px;
+          font-size: 16px;
           font-weight: 600;
         }
 
         .risk-details p {
-          margin: 4px 0;
+          margin: 2px 0;
           color: #666;
-          font-size: 14px;
+          font-size: 12px;
+          line-height: 1.4;
         }
 
         .risk-details small {
           color: #999;
-          font-size: 12px;
+          font-size: 11px;
           font-style: italic;
+          margin-top: 6px;
+          display: block;
         }
 
         .modal-header h2 {
@@ -1393,6 +1409,16 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
           .progress-step span {
             font-size: 11px;
           }
+
+          .risk-options {
+            grid-template-columns: 1fr;
+            gap: 12px;
+          }
+
+          .risk-option {
+            min-height: 120px;
+            padding: 20px 16px;
+          }
         }
       `}</style>
       
@@ -1400,7 +1426,7 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
         <div className="risk-selector-overlay">
           <div className="risk-selector-popup">
             <div className="risk-selector-header">
-              <h3>🎯 Select Risk Level for Test Data</h3>
+              <h3>🎯 Choose Risk Level</h3>
               <button 
                 type="button" 
                 className="risk-close-btn" 
@@ -1424,31 +1450,11 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
               >
                 <div className="risk-icon">🟢</div>
                 <div className="risk-details">
-                  <h4>Low Risk Sale</h4>
-                  <p>Standard transactions, UK/EU regions</p>
-                  <p>Amount range: £1,000 - £8,000</p>
-                  <p>Standard payment methods</p>
-                  <small>Legitimate businesses, established banks</small>
-                </div>
-              </div>
-              
-              <div 
-                className="risk-option medium"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (!generatingData) {
-                    console.log('🟡 SaleModal: Medium risk selected');
-                    handleRiskLevelSelect('medium');
-                  }
-                }}
-              >
-                <div className="risk-icon">🟡</div>
-                <div className="risk-details">
-                  <h4>Medium Risk Sale</h4>
-                  <p>International transactions, wire transfers</p>
-                  <p>Amount range: £8,000 - £25,000</p>
-                  <p>Some offshore involvement</p>
-                  <small>Investment firms, international companies</small>
+                  <h4>Low Risk</h4>
+                  <p>Standard transactions</p>
+                  <p>UK/EU regions</p>
+                  <p>£1K - £8K</p>
+                  <small>Bank transfers, legitimate businesses</small>
                 </div>
               </div>
               
@@ -1464,11 +1470,11 @@ const SaleRegistrationModal = ({ isOpen, onClose, onSaleCreated }) => {
               >
                 <div className="risk-icon">🔴</div>
                 <div className="risk-details">
-                  <h4>High Risk Sale</h4>
-                  <p>High-risk countries, cryptocurrency</p>
-                  <p>Amount range: £25,000+</p>
-                  <p>Unusual payment methods</p>
-                  <small>Sanctions jurisdictions, shell companies</small>
+                  <h4>High Risk</h4>
+                  <p>Cryptocurrency payments</p>
+                  <p>High-risk countries</p>
+                  <p>£25K+</p>
+                  <small>Triggers Enhanced Due Diligence</small>
                 </div>
               </div>
             </div>

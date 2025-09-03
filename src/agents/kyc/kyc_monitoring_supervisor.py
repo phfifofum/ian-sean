@@ -134,12 +134,11 @@ class SimpleMonitoringSupervisor:
             }
         )
         
-        # Monitoring thresholds
-        self.thresholds = {
-            "high_amount": 10000,    # £10k+ requires enhanced monitoring
+        # No arbitrary thresholds - use customer's declared limits only
+        self.analysis_thresholds = {
             "velocity_multiplier": 10.0,  # 10x normal velocity is suspicious (was 3.0 - too sensitive)
             "high_risk_indicators": 3,   # 3+ risk indicators = HIGH
-            "medium_risk_indicators": 1  # 1-2 risk indicators = MEDIUM, 0 = LOW
+            "low_risk_indicators": 2  # 1-2 risk indicators = LOW, 3+ = HIGH
         }
     
     # ==================== CHECKLIST CONTEXT SYSTEM ====================
@@ -265,17 +264,17 @@ class SimpleMonitoringSupervisor:
             final_checklist = self._generate_monitoring_checklist(state)
             logger.info(f"📊 FINAL STATUS: {final_checklist['progress']['completed']}/{final_checklist['progress']['total']} phases completed")
             
-            # Only mark workflow as completed if no investigation is required
+            # Only mark workflow as completed if no EDD is required
             current_decision = state.get('final_decision')
             if current_decision == "edd_required":
-                workflow_status = "processing"  # More work needed - investigation required
+                workflow_status = "processing"  # More work needed - EDD supervisor required
             else:
                 workflow_status = "completed"   # Monitoring workflow can end here
             
             return {
                 "monitoring_supervisor_task_status": "task_complete",
                 "workflow_status": workflow_status,
-                "messages": (state.get("messages") or []) + [HumanMessage(content=f"MONITORING SUPERVISOR COMPLETE: Decision {current_decision}")]
+                "messages": (state.get("messages") or []) + [HumanMessage(content=f"MONITORING SUPERVISOR {'EDD REQUIRED' if current_decision == 'edd_required' else 'COMPLETE'}: Decision {current_decision}")]
             }
         
         # Check if we need to load transaction data first
@@ -383,20 +382,17 @@ class SimpleMonitoringSupervisor:
             policy_compliance = state.get("policy_compliance_check", {})
             risk_scoring = state.get("risk_scoring_results", {})
             
-            # Get qualitative risk level from risk scoring - NO FALLBACK
-            final_risk_level = risk_scoring.get("risk_level")
+            # Get qualitative risk level from risk scoring with safe fallback
+            final_risk_level = risk_scoring.get("risk_level", "HIGH")  # Conservative default
             
-            # Make final decision based on qualitative risk assessment
-            if final_risk_level == "HIGH" or final_risk_level == "CRITICAL":
+            # Make final decision based on qualitative risk assessment (LOW vs HIGH only)
+            if final_risk_level == "HIGH":
                 final_decision = "edd_required"
-                decision_reason = f"{final_risk_level} risk level requires investigation"
+                decision_reason = f"{final_risk_level} risk level requires Enhanced Due Diligence"
             elif any("error" in analysis for analysis in [transaction_risk, customer_history, policy_compliance, risk_scoring] if analysis):
                 final_decision = "edd_required"
-                decision_reason = "System errors during analysis require manual review"
-            elif final_risk_level == "MEDIUM":
-                final_decision = "edd_required"
-                decision_reason = f"{final_risk_level} risk level requires investigation"
-            else:
+                decision_reason = "System errors during analysis require Enhanced Due Diligence review"
+            else:  # LOW risk
                 final_decision = "pass"
                 decision_reason = f"{final_risk_level} risk level allows transaction to proceed"
             
@@ -407,7 +403,7 @@ class SimpleMonitoringSupervisor:
             
             # Set appropriate workflow status based on decision
             if final_decision == "edd_required":
-                workflow_status = "processing"  # More work needed - investigation required
+                workflow_status = "processing"  # More work needed - EDD supervisor required
             else:
                 workflow_status = "completed"   # Monitoring workflow can end here
             
@@ -501,91 +497,198 @@ class SimpleMonitoringSupervisor:
     # ==================== WORKER NODES ====================
     
     async def transaction_risk_analyzer_worker(self, state: MonitoringState) -> Dict[str, Any]:
-        """Analyze transaction-specific risk factors (amount, payment method, addresses)"""
-        logger.info("=== WORKER: Transaction Risk Analyzer ===")
+        """Analyze transaction-specific risk factors using LLM inference"""
+        logger.info("=== WORKER: Transaction Risk Analyzer (LLM-Powered) ===")
         
         # Log handoff context from supervisor
         transaction_id = state.get("transaction_id", "unknown")
-        checklist = self._generate_monitoring_checklist(state)
         logger.info(f"🔄 HANDOFF RECEIVED: Transaction Risk Analysis for {transaction_id}")
-        logger.info(f"📊 CHECKLIST CONTEXT: Phase 1/6 - Analyzing transaction-specific risk factors")
-        logger.info(f"🎯 WORKER OBJECTIVE: {checklist['phases']['transaction_risk']['description']}")
+        logger.info(f"📊 CHECKLIST CONTEXT: Phase 1/6 - LLM analyzing transaction-specific risk factors")
+        logger.info(f"🎯 WORKER OBJECTIVE: Analyze individual transaction for risk flags")
+        
+        # Add detailed state logging
+        logger.info(f"🔍 STATE ANALYSIS:")
+        logger.info(f"   Transaction ID: {transaction_id}")
+        logger.info(f"   Customer ID: {state.get('customer_id', 'Not found')}")
+        logger.info(f"   Transaction Data Keys: {list(state.get('transaction_data', {}).keys())}")
         
         try:
+            logger.info("📋 Step 1: Extracting transaction data from state...")
             transaction = state.get("transaction_data", {})
-            risk_indicators = []
+            customer_id_raw = state.get("customer_id", "")
             
-            # Extract transaction-specific data
+            # Convert customer_id to string if it's a UUID object
+            customer_id = str(customer_id_raw) if customer_id_raw else ""
+            logger.info(f"✅ Step 1 Complete: Customer ID converted to string: {customer_id}")
+            
+            logger.info("📋 Step 2: Extracting transaction details...")
+            # Extract transaction data for LLM analysis
             amount = float(transaction.get("amount", 0))
+            currency = transaction.get("currency", "USD")
             payment_method = transaction.get("payment_method", "")
-            country_code = transaction.get("country_code", "GB")
-            timestamp_str = str(transaction.get("timestamp", datetime.now().isoformat()))
+            delivery_address = transaction.get("sale_data", {}).get("delivery_address", "")
+            logger.info(f"✅ Step 2 Complete: Amount={amount}, Currency={currency}, Payment={payment_method}")
             
-            logger.info(f"💰 Transaction Details:")
-            logger.info(f"   Amount: £{amount:,.2f}")
+            logger.info("📋 Step 3: Getting customer profile from database...")
+            # Get customer profile for comparison
+            await self.database_service.initialize()
+            customer_profile = await self.database_service.get_customer_profile(customer_id)
+            logger.info(f"✅ Step 3 Complete: Customer profile retrieved: {customer_profile is not None}")
+            
+            logger.info("📋 Step 4: Building customer context...")
+            customer_country = customer_profile.address['country'] if customer_profile and customer_profile.address else 'Unknown'
+            customer_address = f"{customer_profile.address['line1']}, {customer_profile.address['city']}, {customer_profile.address['country']}" if customer_profile and customer_profile.address else 'Unknown'
+            customer_name = customer_profile.name if customer_profile else 'Unknown'
+            
+            logger.info(f"🤖 LLM Transaction Risk Analysis:")
+            logger.info(f"   Amount: {currency}{amount:,.2f}")
             logger.info(f"   Payment Method: {payment_method}")
-            logger.info(f"   Country: {country_code}")
+            logger.info(f"   Customer Country: {customer_country}")
+            logger.info(f"   Delivery Address: {delivery_address}")
+            logger.info(f"✅ Step 4 Complete: Customer context built")
             
-            # Transaction amount risk assessment
-            if amount > self.thresholds["high_amount"]:
-                risk_indicators.append("high_amount_transaction")
-                logger.info(f"⚠️ High amount transaction: £{amount:,.2f} > £{self.thresholds['high_amount']:,.2f}")
+            logger.info("📋 Step 5: Initializing default risk values...")
+            # Initialize default values in case of early failure
+            risk_level = "HIGH"  # Conservative default
+            risk_reasoning = "Analysis incomplete - defaulting to HIGH risk for safety"
+            llm_risk_decision = "Analysis not completed"
+            logger.info(f"✅ Step 5 Complete: Default values set - risk_level={risk_level}")
             
-            # Payment method risk assessment
-            if payment_method in ["cash", "cryptocurrency", "money_transfer"]:
-                risk_indicators.append("high_risk_payment_method")
-                logger.info(f"⚠️ High-risk payment method: {payment_method}")
-            
-            # Transaction country risk (from transaction location, not customer profile)
-            high_risk_countries = ["AF", "IR", "KP", "SY", "RU", "BY"]
-            if country_code in high_risk_countries:
-                risk_indicators.append("high_risk_transaction_jurisdiction")
-                logger.info(f"⚠️ Transaction from high-risk jurisdiction: {country_code}")
-            
-            # Transaction timing analysis (if timestamp available)
+            # Comprehensive LLM transaction risk analysis prompt
+            transaction_risk_prompt = f"""
+You are an expert AML compliance analyst for precious metals transactions. Analyze this transaction for risk factors and return ONLY "LOW RISK" or "HIGH RISK".
+
+TRANSACTION DETAILS:
+- Amount: {currency}{amount:,.2f}
+- Payment Method: {payment_method}
+- Customer Registered Country: {customer_country}
+- Customer Registered Address: {customer_address}
+- Customer Name: {customer_name}
+- Delivery Address: {delivery_address}
+- Transaction Type: Precious metals purchase
+
+ANALYZE FOR THESE RISK PATTERNS:
+
+1. CROSS-BORDER DELIVERY RISK:
+   - Compare customer registered country vs delivery address country
+   - Identify if delivery crosses international borders
+   - Assess if delivery routing is unusual or suspicious
+
+2. GEOGRAPHIC RISK ASSESSMENT:
+   - Identify if delivery address is in known tax havens using your knowledge
+   - Check if delivery country has sanctions, political instability, or AML concerns
+   - Evaluate if geographic pattern suggests risk avoidance
+
+3. PAYMENT METHOD RISK:
+   - Assess payment method risk (crypto/cash = higher risk, bank transfers = lower risk)
+   - Consider if payment method matches transaction size appropriately
+   - Evaluate traceability and regulatory oversight of payment method
+
+4. THIRD-PARTY INDICATORS:
+   - Compare customer registered address vs delivery address for third-party delivery
+   - Assess if transaction pattern suggests straw purchases or nominees
+
+5. TRANSACTION VALUE RISK:
+   - Evaluate if transaction amount is appropriate for declared customer profile
+   - Consider reporting thresholds and unusual patterns
+
+Based on your expert analysis of these factors, return ONLY:
+- "LOW RISK" - if transaction appears normal and compliant
+- "HIGH RISK" - if any significant risk factors are identified
+
+DECISION:"""
+
             try:
-                timestamp = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
-                if timestamp.hour < 6 or timestamp.hour > 23:
-                    risk_indicators.append("unusual_transaction_time")
-                    logger.info(f"⚠️ Transaction at unusual time: {timestamp.hour}:00")
-            except:
-                logger.warning("Could not parse timestamp for timing analysis")
+                logger.info("📋 Step 6: Starting Claude Sonnet 4 LLM analysis...")
+                # Use Claude Sonnet 4 for transaction risk analysis
+                from langchain_anthropic import ChatAnthropic
+                from langchain_core.messages import SystemMessage, HumanMessage
+                
+                transaction_llm = ChatAnthropic(
+                    model="claude-sonnet-4-20250514",
+                    temperature=0.1,  # Low temperature for consistent risk assessment
+                    max_tokens=1000
+                )
+                
+                logger.info("🧠 Invoking Claude Sonnet 4 for transaction risk analysis...")
+                
+                llm_response = await transaction_llm.ainvoke([
+                    SystemMessage(content="You are an expert AML compliance analyst specializing in precious metals transaction risk assessment."),
+                    HumanMessage(content=transaction_risk_prompt)
+                ])
+                
+                llm_risk_decision = llm_response.content.strip().upper()
+                logger.info(f"🎯 LLM Risk Decision: {llm_risk_decision}")
+                logger.info(f"✅ Step 6 Complete: LLM analysis successful")
+                
+                logger.info("📋 Step 7: Processing LLM response...")
+                # Extract risk level from LLM response
+                if "HIGH RISK" in llm_risk_decision:
+                    risk_level = "HIGH"
+                    risk_reasoning = "LLM identified significant transaction risk factors"
+                elif "LOW RISK" in llm_risk_decision:
+                    risk_level = "LOW" 
+                    risk_reasoning = "LLM found no significant transaction risk factors"
+                else:
+                    # Fallback if LLM response unclear
+                    risk_level = "HIGH"  # Conservative default
+                    risk_reasoning = f"LLM response unclear: {llm_risk_decision} - defaulting to HIGH risk"
+                logger.info(f"✅ Step 7 Complete: Risk level determined - {risk_level}")
+                
+            except Exception as llm_error:
+                logger.error(f"❌ Step 6 FAILED: LLM transaction risk analysis failed: {llm_error}")
+                # Conservative fallback
+                risk_level = "HIGH"
+                risk_reasoning = f"LLM analysis failed - defaulting to HIGH risk for safety"
+                llm_risk_decision = "LLM analysis unavailable"
+                logger.info(f"✅ Step 6 Fallback: Using conservative defaults - risk_level={risk_level}")
             
-            # Note: No risk level determination here - will be done in risk scoring engine
+            logger.info("📋 Step 8: Building analysis result...")
             analysis_result = {
-                "risk_indicators": risk_indicators,
+                "risk_level": risk_level,
+                "risk_reasoning": risk_reasoning,
                 "amount": amount,
+                "currency": currency,
                 "payment_method": payment_method,
-                "country_code": country_code,
+                "customer_country": customer_country,
+                "delivery_address": delivery_address,
+                "llm_decision": llm_risk_decision,
                 "analysis_timestamp": datetime.now().isoformat()
             }
             
-            reasoning = f"Transaction analysis: {len(risk_indicators)} risk indicators from transaction data: {risk_indicators}"
+            reasoning = f"LLM Transaction analysis: {risk_level} - {risk_reasoning}"
+            logger.info(f"✅ Step 8 Complete: Analysis result built with risk_level={risk_level}")
             
-            # Log completion
-            logger.info(f"✅ WORKER COMPLETE: Transaction Risk Analysis finished - {len(risk_indicators)} indicators")
-            logger.info(f"🔄 HANDOFF BACK: Returning to supervisor with transaction analysis results")
-            
-            # LOG WORKER OUTPUT BEFORE RETURN
-            logger.info("📤 TRANSACTION RISK ANALYZER WORKER OUTPUT:")
-            logger.info(f"   Analysis Result: {analysis_result}")
-            logger.info(f"   Decision Reasoning: {reasoning}")
-            logger.info(f"   Key Return Values:")
-            logger.info(f"     - risk_indicators: {risk_indicators} (count: {len(risk_indicators)})")
-            
-            return {
+            logger.info("📋 Step 9: Building return state...")
+            return_state = {
                 "transaction_risk_analysis": analysis_result,
                 "decision_reasoning": (state.get("decision_reasoning") or []) + [reasoning],
                 "messages": (state.get("messages") or []) + [HumanMessage(content=f"TRANSACTION RISK ANALYZER COMPLETE: {reasoning}")],
-                # Shared keys for combining across workers
-                "combined_risk_indicators": (state.get("combined_risk_indicators") or []) + risk_indicators,
-                "all_risk_factors": (state.get("all_risk_factors") or []) + [f"Transaction: {indicator}" for indicator in risk_indicators]
+                # Pass risk level for aggregation
+                "transaction_risk_level": risk_level
             }
+            logger.info(f"✅ Step 9 Complete: Return state built")
+            
+            # Log completion
+            logger.info(f"✅ WORKER COMPLETE: LLM Transaction Risk Analysis - {risk_level}")
+            logger.info(f"🔄 HANDOFF BACK: Returning to supervisor with LLM analysis results")
+            
+            return return_state
             
         except Exception as e:
-            logger.error(f"Transaction risk analysis failed: {e}")
+            logger.error(f"❌ TRANSACTION RISK ANALYZER FAILED: {e}")
+            logger.error(f"❌ Exception Type: {type(e).__name__}")
+            logger.error(f"❌ Exception Args: {e.args}")
+            import traceback
+            logger.error(f"❌ Full Traceback: {traceback.format_exc()}")
             # NO FALLBACKS - let error propagate
             raise e
+        finally:
+            # Close database connection
+            try:
+                await self.database_service.close()
+            except:
+                pass
     
     async def customer_history_analyzer_worker(self, state: MonitoringState) -> Dict[str, Any]:
         """Analyze customer profile and trading history for risk assessment"""
@@ -622,13 +725,13 @@ class SimpleMonitoringSupervisor:
                 }
             
             # PEP (Politically Exposed Person) Status
-            if getattr(customer_profile, 'is_pep', False):
+            if customer_profile.is_pep if customer_profile else False:
                 customer_risk_indicators.append("politically_exposed_person")
-                logger.info(f"⚠️ Customer is PEP: {getattr(customer_profile, 'pep_category', 'N/A')}")
+                logger.info(f"⚠️ Customer is PEP: {getattr(customer_profile, 'pep_category', 'N/A')}")  # pep_category might not exist
             
-            # Risk Level from customer profile
-            risk_level_value = getattr(customer_profile, 'risk_level', 'medium')
-            customer_risk_level = (risk_level_value or 'medium').upper()
+            # Risk Level from customer profile (using risk_category)
+            compliance_risk_level_value = customer_profile.risk_category.value if customer_profile and customer_profile.risk_category else 'medium'
+            customer_risk_level = (compliance_risk_level_value or 'medium').upper()
             if customer_risk_level == 'HIGH':
                 customer_risk_indicators.append("high_risk_customer_profile")
                 logger.info(f"⚠️ Customer has HIGH risk profile")
@@ -647,19 +750,19 @@ class SimpleMonitoringSupervisor:
                 logger.info(f"⚠️ Customer has sanctions screening matches")
             
             # Country Risk (from customer profile)
-            customer_country = getattr(customer_profile, 'country', 'GB')
+            customer_country = customer_profile.address['country'] if customer_profile and customer_profile.address else 'GB'
             high_risk_countries = ["AF", "IR", "KP", "SY", "RU", "BY"]
             if customer_country in high_risk_countries:
                 customer_risk_indicators.append("high_risk_jurisdiction_customer")
                 logger.info(f"⚠️ Customer from high-risk jurisdiction: {customer_country}")
             
             # Identity Verification Status
-            if not getattr(customer_profile, 'identity_verified', False):
+            if not (customer_profile.identity_verified if customer_profile else False):
                 customer_risk_indicators.append("identity_not_verified")
                 logger.info(f"⚠️ Customer identity not fully verified")
             
             # Address Verification Status  
-            if not getattr(customer_profile, 'address_verified', False):
+            if not (customer_profile.address_verified if customer_profile else False):
                 customer_risk_indicators.append("address_not_verified")
                 logger.info(f"⚠️ Customer address not verified")
             
@@ -670,17 +773,18 @@ class SimpleMonitoringSupervisor:
                 logger.info(f"⚠️ Customer account status: {account_status}")
             
             # Compliance Status
-            compliance_status = getattr(customer_profile, 'compliance_status', 'compliant')
+            compliance_status = customer_profile.compliance_status if customer_profile else 'compliant'
+            logger.info(f"⚠️ Customer compliance status: {compliance_status}")
             if compliance_status != 'compliant':
                 customer_risk_indicators.append("non_compliant_status")
-                logger.info(f"⚠️ Customer compliance status: {compliance_status}")
+                logger.info(f"⚠️ Customer has non-compliant status: {compliance_status}")
             
             # Source of Wealth/Funds Issues
-            if not getattr(customer_profile, 'source_of_wealth', ''):
+            if not (customer_profile.declared_source_of_wealth if customer_profile else ''):
                 customer_risk_indicators.append("undeclared_source_of_wealth")
                 logger.info(f"⚠️ Customer has not declared source of wealth")
                 
-            if getattr(customer_profile, 'source_verification_status', 'pending') != 'verified':
+            if (customer_profile.source_verification_status if customer_profile else 'pending') != 'verified':
                 customer_risk_indicators.append("unverified_source_of_funds")
                 logger.info(f"⚠️ Customer source of funds not verified")
             
@@ -688,9 +792,9 @@ class SimpleMonitoringSupervisor:
             logger.info(f"📈 Trading Volume Analysis:")
             try:
                 # Get customer's declared trading limits from profile
-                expected_monthly_volume = getattr(customer_profile, 'expected_monthly_volume', 0) or 0
-                annual_trading_limit = getattr(customer_profile, 'annual_trading_limit', 0) or 0
-                single_transaction_limit = getattr(customer_profile, 'single_transaction_limit', 0) or 0
+                expected_monthly_volume = customer_profile.expected_monthly_volume or 0
+                annual_trading_limit = customer_profile.annual_trading_limit or 0
+                single_transaction_limit = customer_profile.single_transaction_limit or 0
                 
                 logger.info(f"   Expected Monthly Volume: £{expected_monthly_volume:,.2f}")
                 logger.info(f"   Annual Trading Limit: £{annual_trading_limit:,.2f}")
@@ -761,12 +865,12 @@ class SimpleMonitoringSupervisor:
             analysis_result = {
                 "customer_risk_indicators": customer_risk_indicators,
                 "customer_risk_level": customer_risk_level,
-                "is_pep": getattr(customer_profile, 'is_pep', False),
+                "is_pep": customer_profile.is_pep if customer_profile else False,
                 "country": customer_country,
-                "identity_verified": getattr(customer_profile, 'identity_verified', False),
-                "address_verified": getattr(customer_profile, 'address_verified', False),
-                "edd_required": getattr(customer_profile, 'edd_required', False),
-                "sanctions_match": getattr(customer_profile, 'sanctions_match_found', False),
+                "identity_verified": customer_profile.identity_verified if customer_profile else False,
+                "address_verified": customer_profile.address_verified if customer_profile else False,
+                "edd_required": getattr(customer_profile, 'edd_required', False),  # This field might not exist
+                "sanctions_match": len(customer_profile.sanctions_matches) > 0 if customer_profile and customer_profile.sanctions_matches else False,
                 "analysis_timestamp": datetime.now().isoformat()
             }
             
@@ -1095,75 +1199,131 @@ Provide a structured compliance decision with clear reasoning.
                 pass
     
     async def risk_scoring_engine_worker(self, state: MonitoringState) -> Dict[str, Any]:
-        """Aggregate all risk indicators from workers and provide final assessment"""
-        logger.info("=== WORKER: Risk Scoring Engine ===")
+        """Aggregate all analyses and provide final LLM-based LOW/HIGH risk assessment"""
+        logger.info("=== WORKER: Risk Scoring Engine (LLM Decision Aggregation) ===")
         
         try:
-            # Get combined risk indicators from all workers
-            combined_risk_indicators = state.get("combined_risk_indicators", [])
-            all_risk_factors = state.get("all_risk_factors", [])
+            # Get all analysis results from workers
+            transaction_risk = state.get("transaction_risk_analysis", {})
+            customer_history = state.get("customer_history_analysis", {})
+            policy_compliance = state.get("policy_compliance_check", {})
             
-            logger.info("🔍 COMBINED RISK ANALYSIS:")
-            logger.info(f"   📊 Total Risk Indicators: {len(combined_risk_indicators)}")
-            logger.info(f"   📋 All Risk Indicators: {combined_risk_indicators}")
-            logger.info(f"   🎯 Detailed Risk Factors:")
-            for factor in all_risk_factors:
-                logger.info(f"      • {factor}")
+            # Get individual risk levels
+            transaction_risk_level = state.get("transaction_risk_level", "UNKNOWN")
+            customer_risk_level = customer_history.get("customer_risk_level", "UNKNOWN")
+            compliance_violations = policy_compliance.get("compliance_violations", [])
             
-            # Apply the same risk assessment logic from transaction_risk_analyzer_worker
-            # First check for automatic HIGH risk indicators
-            automatic_high_risk_indicators = [
-                "high_risk_payment_method",  # Cash, cryptocurrency, money_transfer
-                "politically_exposed_person",  # PEP from customer profile
-                "high_risk_jurisdiction_customer",  # High-risk countries from customer profile
-                "sanctions_match_found"  # Sanctions matches
-            ]
+            logger.info("🤖 LLM Final Risk Assessment:")
+            logger.info(f"   Transaction Risk Level: {transaction_risk_level}")
+            logger.info(f"   Customer Risk Level: {customer_risk_level}")
+            logger.info(f"   Compliance Violations: {len(compliance_violations)}")
             
-            # Check if any automatic HIGH risk indicators are present
-            has_automatic_high_risk = any(indicator in combined_risk_indicators for indicator in automatic_high_risk_indicators)
-            
-            if has_automatic_high_risk:
-                final_risk_level = "HIGH"
-                logger.info(f"⚠️ AUTOMATIC HIGH RISK: Found automatic high-risk indicators")
-                for indicator in automatic_high_risk_indicators:
-                    if indicator in combined_risk_indicators:
-                        logger.info(f"      • {indicator}")
-            else:
-                # Use new tiered count-based approach for other indicators
-                indicator_count = len(combined_risk_indicators)
-                if indicator_count >= 8:  # 8+ indicators = HIGH
+            # Comprehensive LLM final risk assessment prompt
+            final_risk_prompt = f"""
+You are a senior compliance officer making the final risk determination for a precious metals transaction. Based on all analyses, return ONLY "LOW RISK" or "HIGH RISK".
+
+ANALYSIS SUMMARY:
+
+1. TRANSACTION RISK ANALYSIS:
+{transaction_risk}
+
+2. CUSTOMER HISTORY ANALYSIS:
+{customer_history}
+
+3. POLICY COMPLIANCE CHECK:
+{policy_compliance}
+
+WORKER ASSESSMENTS:
+- Transaction Risk Level: {transaction_risk_level}
+- Customer Risk Level: {customer_risk_level}  
+- Compliance Violations Found: {len(compliance_violations)}
+
+FINAL RISK DETERMINATION CRITERIA:
+
+1. AGGREGATE RISK ASSESSMENT:
+   - Consider all worker findings together
+   - Evaluate cumulative risk across transaction, customer, and compliance dimensions
+   - Apply AML best practices for precious metals trading
+
+2. REGULATORY COMPLIANCE:
+   - Assess if transaction meets regulatory thresholds for enhanced scrutiny
+   - Consider if Enhanced Due Diligence (EDD) is warranted under AML regulations
+   - Evaluate if transaction patterns suggest money laundering or sanctions evasion
+
+3. OVERALL RISK PROFILE:
+   - HIGH RISK if ANY worker identified significant risks
+   - HIGH RISK if compliance violations exist
+   - HIGH RISK if transaction pattern is suspicious or unusual
+   - LOW RISK only if all analyses indicate normal, compliant transaction
+
+Based on your comprehensive assessment, return ONLY:
+- "LOW RISK" - if transaction can proceed without Enhanced Due Diligence
+- "HIGH RISK" - if Enhanced Due Diligence (EDD) is required
+
+FINAL DECISION:"""
+
+            try:
+                # Use Claude Sonnet 4 for final risk determination
+                from langchain_anthropic import ChatAnthropic
+                from langchain_core.messages import SystemMessage, HumanMessage
+                
+                final_risk_llm = ChatAnthropic(
+                    model="claude-sonnet-4-20250514",
+                    temperature=0.1,  # Low temperature for consistent decisions
+                    max_tokens=1000
+                )
+                
+                logger.info("🧠 Invoking Claude Sonnet 4 for final risk determination...")
+                
+                llm_response = await final_risk_llm.ainvoke([
+                    SystemMessage(content="You are a senior compliance officer specializing in AML risk assessment for precious metals transactions."),
+                    HumanMessage(content=final_risk_prompt)
+                ])
+                
+                llm_final_decision = llm_response.content.strip().upper()
+                logger.info(f"🎯 LLM Final Risk Decision: {llm_final_decision}")
+                
+                # Extract final risk level from LLM response
+                if "HIGH RISK" in llm_final_decision:
                     final_risk_level = "HIGH"
-                    logger.info(f"⚠️ HIGH RISK: {indicator_count} indicators (≥8)")
-                elif indicator_count >= 3:  # 3-7 indicators = MEDIUM
-                    final_risk_level = "MEDIUM"
-                    logger.info(f"⚠️ MEDIUM RISK: {indicator_count} indicators (3-7)")
-                else:  # 1-2 indicators = LOW
+                    recommendation = "edd_required"
+                    risk_reasoning = "LLM determined HIGH risk based on comprehensive analysis"
+                elif "LOW RISK" in llm_final_decision:
                     final_risk_level = "LOW"
-                    logger.info(f"✅ LOW RISK: {indicator_count} indicators (1-2)")
-            
-            # Determine recommendation based on final risk level
-            if final_risk_level == "HIGH":
+                    recommendation = "pass"
+                    risk_reasoning = "LLM determined LOW risk based on comprehensive analysis"
+                else:
+                    # Conservative fallback if LLM response unclear
+                    final_risk_level = "HIGH"
+                    recommendation = "edd_required"
+                    risk_reasoning = f"LLM response unclear: {llm_final_decision} - defaulting to HIGH risk"
+                
+            except Exception as llm_error:
+                logger.error(f"LLM final risk assessment failed: {llm_error}")
+                # Conservative fallback
+                final_risk_level = "HIGH"
                 recommendation = "edd_required"
-            else:  # LOW or MEDIUM
-                recommendation = "pass"
+                risk_reasoning = f"LLM analysis failed - defaulting to HIGH risk for safety"
+                llm_final_decision = "LLM analysis unavailable"
             
             logger.info(f"📊 FINAL RISK ASSESSMENT:")
             logger.info(f"   Final Risk Level: {final_risk_level}")
             logger.info(f"   Recommendation: {recommendation}")
-            logger.info(f"   Total Risk Indicators: {len(combined_risk_indicators)}")
-            logger.info(f"   Policy Basis: Only HIGH risk triggers investigation")
+            logger.info(f"   Reasoning: {risk_reasoning}")
+            logger.info(f"   Policy Basis: Only HIGH risk triggers Enhanced Due Diligence (EDD)")
             
             analysis_result = {
                 "risk_level": final_risk_level,
                 "recommendation": recommendation,
-                "total_risk_indicators": len(combined_risk_indicators),
-                "all_risk_indicators": combined_risk_indicators,
-                "risk_factors_by_source": all_risk_factors,
-                "automatic_high_risk_triggered": has_automatic_high_risk,
+                "risk_reasoning": risk_reasoning,
+                "transaction_risk_level": transaction_risk_level,
+                "customer_risk_level": customer_risk_level,
+                "compliance_violations_count": len(compliance_violations),
+                "llm_final_decision": llm_final_decision,
                 "analysis_timestamp": datetime.now().isoformat()
             }
             
-            reasoning = f"Combined risk scoring: {final_risk_level} risk level ({len(combined_risk_indicators)} indicators), recommendation: {recommendation}"
+            reasoning = f"LLM Final risk assessment: {final_risk_level} - {risk_reasoning}"
             
             # LOG WORKER OUTPUT BEFORE RETURN
             logger.info("📤 RISK SCORING ENGINE WORKER OUTPUT:")
@@ -1172,7 +1332,6 @@ Provide a structured compliance decision with clear reasoning.
             logger.info(f"   Key Return Values:")
             logger.info(f"     - risk_level: {final_risk_level}")
             logger.info(f"     - recommendation: {recommendation}")
-            logger.info(f"     - total_indicators: {len(combined_risk_indicators)}")
             
             return {
                 "risk_scoring_results": analysis_result,
@@ -1284,10 +1443,10 @@ Provide a structured decision with clear regulatory compliance reasoning.
                     decision_reason = "LLM analysis recommends APPROVAL based on comprehensive risk assessment"
                 elif "investigate" in llm_analysis_lower and "decision" in llm_analysis_lower:
                     final_decision = "edd_required"  
-                    decision_reason = "LLM analysis recommends INVESTIGATION based on identified risk factors"
+                    decision_reason = "LLM analysis recommends INVESTIGATION - routing to Enhanced Due Diligence"
                 elif "reject" in llm_analysis_lower and "decision" in llm_analysis_lower:
-                    final_decision = "edd_required"  # Treat reject as investigate for safety
-                    decision_reason = "LLM analysis recommends REJECTION - routing to investigation"
+                    final_decision = "edd_required"  # Treat reject as EDD for safety
+                    decision_reason = "LLM analysis recommends REJECTION - routing to Enhanced Due Diligence"
                 else:
                     # Fallback based on risk scoring if LLM decision unclear
                     recommendation = risk_scoring.get("recommendation", "edd_required")
@@ -1321,8 +1480,8 @@ Provide a structured decision with clear regulatory compliance reasoning.
             
             # Create the appropriate completion message for master supervisor parsing
             if final_decision == "edd_required":
-                completion_message = f"MONITORING SUPERVISOR INVESTIGATION REQUIRED: {reasoning}"
-                workflow_status = "processing"  # More work needed - investigation required
+                completion_message = f"MONITORING SUPERVISOR EDD REQUIRED: {reasoning}"
+                workflow_status = "processing"  # More work needed - EDD supervisor required
             else:
                 completion_message = f"MONITORING SUPERVISOR TASK COMPLETE: {reasoning}"
                 workflow_status = "completed"   # Monitoring workflow can end here
