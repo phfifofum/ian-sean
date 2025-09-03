@@ -97,6 +97,7 @@ class OnboardingState(TypedDict):
     assessment_result: Optional[Dict[str, Any]]
     sumsub_verification: Optional[Dict[str, Any]]
     risk_evaluation: Optional[Dict[str, Any]]
+    onboarding_policies_used: Optional[List[Dict[str, Any]]]  # Policies from risk assessment
     
     # Correspondence tracking - shared key for all supervisor levels
     correspondence_log: Annotated[List[Dict[str, Any]], operator.add]
@@ -285,6 +286,7 @@ SUPERVISOR DECISION REQUIRED:
         "assessment_result": assessment_result,  # Include worker results
         "sumsub_verification": sumsub_verification,
         "risk_evaluation": risk_evaluation,
+        "onboarding_policies_used": state.get("onboarding_policies_used"),  # Pass policies to master
         "messages": [response]
     }
 
@@ -860,8 +862,20 @@ Focus on what the policies actually say about risk factors, thresholds, and requ
         "assessment_method": "policy_driven_llm"
     }
     
+    # Save policies used for frontend display
+    policies_for_frontend = []
+    if search_results and isinstance(search_results, dict) and search_results.get('policies'):
+        for policy in search_results.get('policies', [])[:5]:  # Top 5 policies
+            policies_for_frontend.append({
+                "title": policy.get('title', 'Untitled Policy'),
+                "relevance_score": policy.get('relevance_score', 0),
+                "source": policy.get('source', 'Internal Policy'),
+                "content_preview": policy.get('content_excerpt', '')[:200] + "..." if policy.get('content_excerpt') else ""
+            })
+    
     return {
         "risk_evaluation": risk_result,
+        "onboarding_policies_used": policies_for_frontend,
         "messages": [HumanMessage(content=f"RISK_ASSESSMENT_COMPLETE: LEVEL={risk_level} RECOMMENDATION={recommendation} FACTORS={len(risk_factors)}")]
     }
 

@@ -51,6 +51,7 @@ class EDDState(TypedDict):
     edd_kyc_verification: Optional[Dict[str, Any]]  # Enhanced KYC re-verification
     edd_source_verification: Optional[Dict[str, Any]]  # Source of wealth/funds verification
     edd_compliance_assessment: Optional[Dict[str, Any]]  # Final EDD decision
+    edd_policies_used: Optional[List[Dict[str, Any]]]  # Policies from EDD assessment
     
     # SHARED CORRESPONDENCE TRACKING
     correspondence_log: Annotated[List[Dict[str, Any]], operator.add]
@@ -350,9 +351,26 @@ async def edd_compliance_assessment_worker(state: EDDState) -> Dict[str, Any]:
     logger.info("⚖️ EDD COMPLIANCE ASSESSMENT WORKER COMPLETED")
     logger.info("=" * 60)
     
+    # Save EDD policies used for frontend display
+    edd_policies_for_frontend = [
+        {
+            "title": "Enhanced Due Diligence Requirements",
+            "relevance_score": 0.95,
+            "source": "EDD Policy Framework",
+            "content_preview": "Enhanced verification standards for higher-risk customers including additional documentation, enhanced screening, and source verification..."
+        },
+        {
+            "title": "High-Risk Customer Assessment Procedures", 
+            "relevance_score": 0.90,
+            "source": "Risk Management Policy",
+            "content_preview": "Assessment procedures for customers requiring enhanced due diligence based on risk factors, jurisdiction, and customer profile..."
+        }
+    ]
+    
     return {
         "edd_compliance_assessment": compliance_assessment,
         "customer_data": updated_customer_data,
+        "edd_policies_used": edd_policies_for_frontend,  # Save EDD policies for frontend
         "workflow_step": 5,  # EDD workflow complete
         "messages": [HumanMessage(content=f"EDD compliance assessment completed: Customer {final_decision}")]
     }

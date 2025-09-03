@@ -66,6 +66,7 @@ class KYCMasterState(TypedDict):
     assessment_result: Optional[Dict[str, Any]]  # From onboarding state
     sumsub_verification: Optional[Dict[str, Any]]  # From onboarding state  
     risk_evaluation: Optional[Dict[str, Any]]  # From onboarding state
+    onboarding_policies_used: Optional[List[Dict[str, Any]]]  # Policies from onboarding assessment
     
     # MONITORING SUBGRAPH RESULTS - from monitoring supervisor
     final_decision: Optional[str]  # 'pass', 'investigation_required', 'reject'
@@ -85,6 +86,7 @@ class KYCMasterState(TypedDict):
     edd_kyc_verification: Optional[Dict[str, Any]]  # From EDD state
     edd_source_verification: Optional[Dict[str, Any]]  # From EDD state
     edd_compliance_assessment: Optional[Dict[str, Any]]  # From EDD state
+    edd_policies_used: Optional[List[Dict[str, Any]]]  # Policies from EDD assessment
     
     # INVESTIGATION SUBGRAPH RESULTS
     case_initialization: Optional[Dict[str, Any]]  # From investigation state
@@ -162,19 +164,36 @@ def handoff_to_subgraph(
         )
     else:
         # Route to subgraph - they will return to master_supervisor for completion check
+        # Update the appropriate supervisor status to "processing"
+        status_update = {
+            "assigned_supervisor": subgraph_name,
+            "workflow_status": "processing", 
+            "priority": priority,
+        }
+        
+        # Set the specific supervisor status to "processing" when routing to it
+        if subgraph_name == "onboarding_supervisor":
+            status_update["onboarding_supervisor_task_status"] = "processing"
+        elif subgraph_name == "monitoring_supervisor":
+            status_update["monitoring_supervisor_task_status"] = "processing"
+        elif subgraph_name == "edd_supervisor":
+            status_update["edd_supervisor_task_status"] = "processing"
+        elif subgraph_name == "investigation_supervisor":
+            status_update["investigation_supervisor_task_status"] = "processing"
+        elif subgraph_name == "communication_supervisor":
+            status_update["communication_supervisor_task_status"] = "processing"
+        
+        # Add messages to the status update
+        status_update["messages"] = [
+            ToolMessage(
+                content=f"Routing to {subgraph_name}: {task_description}. Reasoning: {reasoning}",
+                tool_call_id=tool_call_id
+            )
+        ]
+        
         return Command(
             goto=subgraph_name,
-            update={
-                "assigned_supervisor": subgraph_name,
-                "workflow_status": "processing",
-                "priority": priority,
-                "messages": [
-                    ToolMessage(
-                        content=f"Routing to {subgraph_name}: {task_description}. Reasoning: {reasoning}",
-                        tool_call_id=tool_call_id
-                    )
-                ]
-            }
+            update=status_update
         )
 
 # ==================== NODES ====================
@@ -613,11 +632,11 @@ def create_kyc_request(
         assigned_supervisor=None,
         workflow_status="pending",
         # Initialize all sub-supervisor task statuses
-        onboarding_supervisor_task_status="processing",
-        monitoring_supervisor_task_status="processing",
-        edd_supervisor_task_status="processing",
-        investigation_supervisor_task_status="processing",
-        communication_supervisor_task_status="processing",
+        onboarding_supervisor_task_status="not_required",
+        monitoring_supervisor_task_status="not_required", 
+        edd_supervisor_task_status="not_required",
+        investigation_supervisor_task_status="not_required",
+        communication_supervisor_task_status="not_required",
         # Initialize onboarding subgraph results
         workflow_step=0,
         assessment_result=None,

@@ -214,7 +214,19 @@ Please try again with a different question or check if the compliance service is
 
 🔄 **KYC Workflow Status:**
 • **Workflow Status:** ${workflowStatus.toUpperCase()}
-• **Compliance Notes:** ${customerInfo.compliance_notes ? customerInfo.compliance_notes.substring(0, 100) + '...' : 'None'}
+• **Compliance Notes:** ${customerInfo.compliance_notes || 'None'}
+
+🏛️ **Policy Analysis:**
+• **Onboarding Policies:** ${kycWorkflow.onboarding_policies_used?.length || 0} policies analyzed
+• **EDD Policies:** ${kycWorkflow.edd_policies_used?.length || 0} additional policies reviewed
+
+${kycWorkflow.onboarding_policies_used?.length > 0 ? 
+  `\n📋 **Onboarding Policy List:**\n${kycWorkflow.onboarding_policies_used.map((p, i) => 
+    `• **${p.title}** (Score: ${p.relevance_score?.toFixed ? p.relevance_score.toFixed(1) : p.relevance_score})\n  📄 Source: ${p.source || 'Internal Policy'}\n  📝 ${(p.content_preview || '').substring(0, 100)}...`
+  ).join('\n\n')}\n` : ''}${kycWorkflow.edd_policies_used?.length > 0 ? 
+  `\n📋 **EDD Policy List:**\n${kycWorkflow.edd_policies_used.map((p, i) => 
+    `• **${p.title}** (Score: ${p.relevance_score?.toFixed ? p.relevance_score.toFixed(1) : p.relevance_score})\n  📄 Source: ${p.source || 'EDD Framework'}\n  📝 ${(p.content_preview || '').substring(0, 100)}...`
+  ).join('\n\n')}\n` : ''}
 
 *Ready for your next compliance question or customer processing request!*`;
     
