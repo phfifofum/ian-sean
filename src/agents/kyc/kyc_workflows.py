@@ -57,6 +57,7 @@ class KYCMasterState(TypedDict):
     # SUB-SUPERVISOR COMPLETION TRACKING
     onboarding_supervisor_task_status: str  # 'processing', 'task_complete', 'failed'
     monitoring_supervisor_task_status: str  # 'processing', 'task_complete', 'failed'
+    edd_supervisor_task_status: str  # 'processing', 'task_complete', 'failed'
     investigation_supervisor_task_status: str  # 'processing', 'task_complete', 'failed'
     communication_supervisor_task_status: str  # 'processing', 'task_complete', 'failed'
     
@@ -78,6 +79,12 @@ class KYCMasterState(TypedDict):
     
     # CORRESPONDENCE TRACKING - shared key for all supervisor levels
     correspondence_log: Annotated[List[Dict[str, Any]], operator.add]
+    
+    # EDD SUBGRAPH RESULTS
+    edd_document_collection: Optional[Dict[str, Any]]  # From EDD state
+    edd_kyc_verification: Optional[Dict[str, Any]]  # From EDD state
+    edd_source_verification: Optional[Dict[str, Any]]  # From EDD state
+    edd_compliance_assessment: Optional[Dict[str, Any]]  # From EDD state
     
     # INVESTIGATION SUBGRAPH RESULTS
     case_initialization: Optional[Dict[str, Any]]  # From investigation state
@@ -115,7 +122,7 @@ class KYCMasterState(TypedDict):
 
 @tool
 def handoff_to_subgraph(
-    subgraph_name: Literal["communication_supervisor", "onboarding_supervisor", "monitoring_supervisor", "investigation_supervisor", "END"],
+    subgraph_name: Literal["communication_supervisor", "onboarding_supervisor", "monitoring_supervisor", "edd_supervisor", "investigation_supervisor", "END"],
     task_description: str,
     reasoning: str,
     tool_call_id: Annotated[str, InjectedToolCallId],
@@ -127,11 +134,16 @@ def handoff_to_subgraph(
     - communication_supervisor: STAFF QUERIES, policy questions, compliance guidance, general knowledge requests, "query" request_type
     - onboarding_supervisor: NEW CUSTOMER ONBOARDING with actual customer data and documents
     - monitoring_supervisor: Transaction monitoring, suspicious activity detection
-    - investigation_supervisor: Formal compliance investigations, SAR preparation
+    - edd_supervisor: ENHANCED DUE DILIGENCE for higher-risk customers, additional document collection, enhanced screening
+    - investigation_supervisor: Formal compliance investigations, SAR preparation, suspicious activity analysis
     - END: Use when workflow is complete and results are ready to return
     
     CRITICAL ROUTING RULES:
     - If request_type="query" OR no customer_data provided OR asking about policies/procedures → use communication_supervisor
+    - If request_type="onboarding" → use onboarding_supervisor for new customer KYC assessment
+    - If request_type="monitoring" → use monitoring_supervisor for transaction analysis
+    - If request_type="edd_required" → use edd_supervisor for enhanced due diligence
+    - If request_type="investigation" → use investigation_supervisor for suspicious activity analysis
     - If workflow is complete with final results available → use END
     """
     if subgraph_name == "END":
@@ -193,11 +205,12 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     
     # CASCADING COMPLETION LOGIC - Track all sub-supervisor statuses
     onboarding_status = state.get("onboarding_supervisor_task_status", "processing")
-    monitoring_status = state.get("monitoring_supervisor_task_status", "processing") 
+    monitoring_status = state.get("monitoring_supervisor_task_status", "processing")
+    edd_status = state.get("edd_supervisor_task_status", "processing")
     investigation_status = state.get("investigation_supervisor_task_status", "processing")
     communication_status = state.get("communication_supervisor_task_status", "processing")
     
-    logger.info(f"📊 Sub-supervisor statuses: onboarding={onboarding_status}, monitoring={monitoring_status}, investigation={investigation_status}, communication={communication_status}")
+    logger.info(f"📊 Sub-supervisor statuses: onboarding={onboarding_status}, monitoring={monitoring_status}, edd={edd_status}, investigation={investigation_status}, communication={communication_status}")
     
     # DEBUG: Onboarding subgraph results analysis
     assessment_result = state.get("assessment_result")
@@ -232,15 +245,16 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
             
     elif request_type == "onboarding":
         if onboarding_status == "task_complete":
-            # Check if onboarding changed request_type to investigation
+            # Check if onboarding changed request_type to edd_required
             current_request_type = state.get("request_type", request_type)
-            if current_request_type == "investigation":
-                logger.info("🔄 Onboarding complete - investigation phase required")
-                if investigation_status == "task_complete":
+            if current_request_type == "edd_required":
+                logger.info("🔄 Onboarding complete - EDD phase required")
+                edd_status = state.get("edd_supervisor_task_status", "processing")
+                if edd_status == "task_complete":
                     workflow_complete = True
-                    completion_message = "Onboarding + Investigation workflow completed"
+                    completion_message = "Onboarding + EDD workflow completed"
                 else:
-                    logger.info("⏳ Waiting for investigation supervisor to complete")
+                    logger.info("⏳ Waiting for EDD supervisor to complete")
             else:
                 workflow_complete = True
                 completion_message = "Standard onboarding workflow completed"
@@ -248,22 +262,30 @@ async def master_supervisor_node(state: KYCMasterState) -> Dict[str, Any]:
     elif request_type == "monitoring":
         # Check monitoring task status from the state - this is set by the monitoring subgraph
         if monitoring_status == "task_complete" or state.get("final_decision"):
-            # Check if monitoring triggered investigation
+            # Check if monitoring triggered EDD
             final_decision = state.get("final_decision")
-            if final_decision == "investigation_required":
-                logger.info("🔄 Monitoring complete - investigation phase required")
-                if investigation_status == "task_complete":
+            if final_decision == "edd_required":
+                logger.info("🔄 Monitoring complete - EDD phase required")
+                edd_status = state.get("edd_supervisor_task_status", "processing")
+                if edd_status == "task_complete":
                     workflow_complete = True
-                    completion_message = "Monitoring + Investigation workflow completed"
+                    completion_message = "Monitoring + EDD workflow completed"
                 else:
-                    # Update request type to investigation to route to investigation supervisor
-                    if state.get("request_type") != "investigation":
-                        logger.info("⚡ Updating request type from monitoring to investigation")
-                    logger.info("⏳ Waiting for investigation supervisor to complete")
+                    # Update request type to edd_required to route to EDD supervisor
+                    if state.get("request_type") != "edd_required":
+                        logger.info("⚡ Updating request type from monitoring to edd_required")
+                    logger.info("⏳ Waiting for EDD supervisor to complete")
             else:
                 workflow_complete = True
                 completion_message = f"Monitoring workflow completed - Decision: {final_decision or 'pass'}"
                 
+    elif request_type == "edd_required":
+        # EDD workflow: Complete when EDD supervisor finishes
+        edd_status = state.get("edd_supervisor_task_status", "processing")
+        if edd_status == "task_complete":
+            workflow_complete = True
+            completion_message = "EDD supervisor completed - enhanced due diligence finished"
+            
     elif request_type == "investigation":
         if investigation_status == "task_complete":
             workflow_complete = True
@@ -530,16 +552,19 @@ def create_kyc_master_workflow():
     # Add subgraph nodes
     from .kyc_onboarding_supervisor import SimpleOnboardingSupervisor
     from .kyc_communication_supervisor import CommunicationSupervisor
+    from .kyc_edd_supervisor import SimpleEDDSupervisor
     from .kyc_investigation_supervisor import create_simplified_investigation_workflow
     from .kyc_monitoring_supervisor import create_simple_monitoring_graph
     
     onboarding_subgraph = SimpleOnboardingSupervisor.create_compiled_subgraph()
     communication_subgraph = CommunicationSupervisor.create_compiled_subgraph()
+    edd_subgraph = SimpleEDDSupervisor.create_compiled_subgraph()
     investigation_subgraph = create_simplified_investigation_workflow()
     monitoring_subgraph = create_simple_monitoring_graph()  # Now using compiled subgraph!
     
     workflow.add_node("onboarding_supervisor", onboarding_subgraph)
     workflow.add_node("communication_supervisor", communication_subgraph)
+    workflow.add_node("edd_supervisor", edd_subgraph)
     workflow.add_node("monitoring_supervisor", monitoring_subgraph)  # Using compiled subgraph
     workflow.add_node("investigation_supervisor", investigation_subgraph)
     
@@ -560,6 +585,7 @@ def create_kyc_master_workflow():
     # Return paths FROM subgraphs back to master supervisor for completion processing
     workflow.add_edge("onboarding_supervisor", "master_supervisor")
     workflow.add_edge("communication_supervisor", "master_supervisor")
+    workflow.add_edge("edd_supervisor", "master_supervisor")
     workflow.add_edge("monitoring_supervisor", "master_supervisor")
     workflow.add_edge("investigation_supervisor", "master_supervisor")
     
@@ -588,7 +614,8 @@ def create_kyc_request(
         workflow_status="pending",
         # Initialize all sub-supervisor task statuses
         onboarding_supervisor_task_status="processing",
-        monitoring_supervisor_task_status="processing", 
+        monitoring_supervisor_task_status="processing",
+        edd_supervisor_task_status="processing",
         investigation_supervisor_task_status="processing",
         communication_supervisor_task_status="processing",
         # Initialize onboarding subgraph results
@@ -596,6 +623,11 @@ def create_kyc_request(
         assessment_result=None,
         sumsub_verification=None,
         risk_evaluation=None,
+        # Initialize EDD subgraph results
+        edd_document_collection=None,
+        edd_kyc_verification=None,
+        edd_source_verification=None,
+        edd_compliance_assessment=None,
         # Correspondence tracking - shared across all supervisor levels
         correspondence_log=[],
         # Initialize investigation subgraph results

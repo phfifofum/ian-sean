@@ -60,7 +60,7 @@ class MonitoringState(TypedDict):
     risk_scoring_results: Dict[str, Any]
     
     # DECISION RESULTS
-    final_decision: str  # "pass" or "investigation_required"
+    final_decision: str  # "pass" or "edd_required"
     decision_reasoning: List[str]
     risk_level: str  # "LOW", "MEDIUM", "HIGH" - shared with master state
     
@@ -267,7 +267,7 @@ class SimpleMonitoringSupervisor:
             
             # Only mark workflow as completed if no investigation is required
             current_decision = state.get('final_decision')
-            if current_decision == "investigation_required":
+            if current_decision == "edd_required":
                 workflow_status = "processing"  # More work needed - investigation required
             else:
                 workflow_status = "completed"   # Monitoring workflow can end here
@@ -388,13 +388,13 @@ class SimpleMonitoringSupervisor:
             
             # Make final decision based on qualitative risk assessment
             if final_risk_level == "HIGH" or final_risk_level == "CRITICAL":
-                final_decision = "investigation_required"
+                final_decision = "edd_required"
                 decision_reason = f"{final_risk_level} risk level requires investigation"
             elif any("error" in analysis for analysis in [transaction_risk, customer_history, policy_compliance, risk_scoring] if analysis):
-                final_decision = "investigation_required"
+                final_decision = "edd_required"
                 decision_reason = "System errors during analysis require manual review"
             elif final_risk_level == "MEDIUM":
-                final_decision = "investigation_required"
+                final_decision = "edd_required"
                 decision_reason = f"{final_risk_level} risk level requires investigation"
             else:
                 final_decision = "pass"
@@ -406,7 +406,7 @@ class SimpleMonitoringSupervisor:
             logger.info(f"📊 FINAL STATUS: 6/6 phases completed (100%)")
             
             # Set appropriate workflow status based on decision
-            if final_decision == "investigation_required":
+            if final_decision == "edd_required":
                 workflow_status = "processing"  # More work needed - investigation required
             else:
                 workflow_status = "completed"   # Monitoring workflow can end here
@@ -1143,7 +1143,7 @@ Provide a structured compliance decision with clear reasoning.
             
             # Determine recommendation based on final risk level
             if final_risk_level == "HIGH":
-                recommendation = "investigation_required"
+                recommendation = "edd_required"
             else:  # LOW or MEDIUM
                 recommendation = "pass"
             
@@ -1283,22 +1283,22 @@ Provide a structured decision with clear regulatory compliance reasoning.
                     final_decision = "pass"
                     decision_reason = "LLM analysis recommends APPROVAL based on comprehensive risk assessment"
                 elif "investigate" in llm_analysis_lower and "decision" in llm_analysis_lower:
-                    final_decision = "investigation_required"  
+                    final_decision = "edd_required"  
                     decision_reason = "LLM analysis recommends INVESTIGATION based on identified risk factors"
                 elif "reject" in llm_analysis_lower and "decision" in llm_analysis_lower:
-                    final_decision = "investigation_required"  # Treat reject as investigate for safety
+                    final_decision = "edd_required"  # Treat reject as investigate for safety
                     decision_reason = "LLM analysis recommends REJECTION - routing to investigation"
                 else:
                     # Fallback based on risk scoring if LLM decision unclear
-                    recommendation = risk_scoring.get("recommendation", "investigation_required")
-                    final_decision = "investigation_required" if recommendation == "investigation_required" else "pass"
+                    recommendation = risk_scoring.get("recommendation", "edd_required")
+                    final_decision = "edd_required" if recommendation == "edd_required" else "pass"
                     decision_reason = f"LLM decision unclear - falling back to risk scoring: {recommendation}"
                 
             except Exception as llm_error:
                 logger.error(f"LLM final decision analysis failed: {llm_error}")
                 # Fallback to risk scoring results
-                recommendation = risk_scoring.get("recommendation", "investigation_required")
-                final_decision = "investigation_required" if recommendation == "investigation_required" else "pass"
+                recommendation = risk_scoring.get("recommendation", "edd_required")
+                final_decision = "edd_required" if recommendation == "edd_required" else "pass"
                 decision_reason = f"LLM unavailable - using risk scoring recommendation: {recommendation}"
                 llm_decision_analysis = "LLM analysis unavailable - decision based on risk scoring"
             
@@ -1320,7 +1320,7 @@ Provide a structured decision with clear regulatory compliance reasoning.
             }
             
             # Create the appropriate completion message for master supervisor parsing
-            if final_decision == "investigation_required":
+            if final_decision == "edd_required":
                 completion_message = f"MONITORING SUPERVISOR INVESTIGATION REQUIRED: {reasoning}"
                 workflow_status = "processing"  # More work needed - investigation required
             else:
@@ -1461,7 +1461,7 @@ Provide a structured decision with clear regulatory compliance reasoning.
             
             return {
                 "transaction_id": transaction_id,
-                "decision": result.get("final_decision", "investigation_required"),
+                "decision": result.get("final_decision", "edd_required"),
                 "risk_level": result.get("risk_scoring_results", {}).get("risk_level"),
                 "reasoning": result.get("decision_reasoning", []),
                 "monitoring_supervisor_task_status": result.get("monitoring_supervisor_task_status", "task_complete"),

@@ -156,7 +156,7 @@ async def supervisor_node(state: OnboardingState) -> Dict[str, Any]:
     system_msg = """You are a KYC TRIAGE AND COMPLETION SUPERVISOR. Your role is to:
 1. DELEGATE tasks to specialized workers (never do the work yourself)
 2. MONITOR completion status of all workflow stages
-3. DETERMINE final workflow outcome (COMPLETION or INVESTIGATION)
+3. DETERMINE final workflow outcome (COMPLETION or EDD REQUIRED)
 
 AVAILABLE WORKERS:
 - document_assessment_worker: Collects required customer documents
@@ -171,15 +171,15 @@ DELEGATION RULES:
 COMPLETION DETECTION:
 When ALL three stages show "Completed" status, check the risk_evaluation result:
 
-📋 STANDARD COMPLETION (LOW or MEDIUM risk):
-- overall_risk_level = "LOW" OR "MEDIUM" → Response: "ONBOARDING_SUPERVISOR TASK COMPLETE"
+📋 STANDARD COMPLETION (LOW risk only):
+- overall_risk_level = "LOW" → Response: "ONBOARDING_SUPERVISOR TASK COMPLETE"
 - Do NOT use any tools
 
-⚠️ INVESTIGATION REQUIRED (HIGH risk only):
-- overall_risk_level = "HIGH" → Response: "ONBOARDING_SUPERVISOR INVESTIGATION REQUIRED"
+📋 EDD REQUIRED (MEDIUM/HIGH risk):
+- overall_risk_level = "MEDIUM" OR "HIGH" → Response: "ONBOARDING_SUPERVISOR EDD REQUIRED"
 - Do NOT use any tools
 
-CRITICAL: Only HIGH risk customers require investigation. LOW and MEDIUM risk customers get standard completion.
+CRITICAL: MEDIUM and HIGH risk customers require enhanced due diligence. Only LOW risk customers get standard completion.
 
 You are a SUPERVISOR - delegate tasks and monitor completion. Do not perform worker tasks yourself."""
     
@@ -189,8 +189,8 @@ You are a SUPERVISOR - delegate tasks and monitor completion. Do not perform wor
 
 SUPERVISOR DECISION REQUIRED:
 - If stage incomplete: Route to appropriate worker
-- If all complete + normal risk: TASK COMPLETE  
-- If all complete + high risk: INVESTIGATION REQUIRED"""
+- If all complete + low risk: TASK COMPLETE  
+- If all complete + medium/high risk: EDD REQUIRED"""
     
     messages = [
         SystemMessage(content=system_msg),
@@ -256,22 +256,23 @@ SUPERVISOR DECISION REQUIRED:
         # All stages complete - determine final outcome
         risk_level = risk_evaluation.get("overall_risk_level", "UNKNOWN")
         
-        if risk_level == "HIGH":
+        if risk_level == "LOW":
             task_status = "task_complete"
-            updated_request_type = "investigation"
-            logger.info("🚨 HIGH RISK CUSTOMER DETECTED - TRIGGERING INVESTIGATION")
-            logger.info(f"   🎯 Risk Level: {risk_level}")
-            logger.info(f"   📋 Risk Factors: {risk_evaluation.get('risk_factors', [])}")
-        elif risk_level in ["LOW", "MEDIUM"]:
-            task_status = "task_complete"
-            # Keep original request_type (no investigation needed)
-            logger.info(f"✅ {risk_level} RISK CUSTOMER - STANDARD ONBOARDING COMPLETE")
+            # Keep original request_type (standard onboarding complete)
+            logger.info(f"✅ LOW RISK CUSTOMER - STANDARD ONBOARDING COMPLETE")
             logger.info(f"   🎯 Risk Level: {risk_level}")
             logger.info(f"   📋 Recommendation: {risk_evaluation.get('recommendation', 'N/A')}")
-        else:
-            logger.warning(f"⚠️ UNKNOWN RISK LEVEL: {risk_level} - defaulting to investigation")
+        elif risk_level in ["MEDIUM", "HIGH"]:
             task_status = "task_complete"
-            updated_request_type = "investigation"
+            updated_request_type = "edd_required"
+            logger.info(f"📋 {risk_level} RISK CUSTOMER - EDD REQUIRED")
+            logger.info(f"   🎯 Risk Level: {risk_level}")
+            logger.info(f"   📋 Risk Factors: {risk_evaluation.get('risk_factors', [])}")
+            logger.info(f"   🔄 Routing to EDD Supervisor for enhanced due diligence")
+        else:
+            logger.warning(f"⚠️ UNKNOWN RISK LEVEL: {risk_level} - defaulting to EDD")
+            task_status = "task_complete"
+            updated_request_type = "edd_required"
     
     # The LLM response should contain tool calls that will be handled by the supervisor_tools node
     # The handoff_to_worker tool will return a Command that routes to the appropriate worker
@@ -690,6 +691,16 @@ async def assimilate_kyc_results_worker(state: OnboardingState) -> Dict[str, Any
     customer_data = state.get("customer_data", {})
     search_results = state.get("search_results", {})
     
+    # DEBUG: Track search_results flow
+    logger.info(f"🔍 DEBUG: assimilate_kyc_results_worker starting")
+    logger.info(f"🔍 DEBUG: search_results exists: {search_results is not None}")
+    logger.info(f"🔍 DEBUG: search_results type: {type(search_results)}")
+    if search_results:
+        logger.info(f"🔍 DEBUG: search_results keys: {list(search_results.keys())}")
+        logger.info(f"🔍 DEBUG: found_policies value: {search_results.get('found_policies', 'KEY_MISSING')}")
+    else:
+        logger.warning(f"🔍 DEBUG: search_results is None or empty!")
+    
     # Create LLM for structured risk assessment using policy search results
     llm = get_worker_llm()
     
@@ -707,29 +718,40 @@ async def assimilate_kyc_results_worker(state: OnboardingState) -> Dict[str, Any
     - Annual Income: {customer_data.get('annual_income', 'Not specified')}
     - Expected Monthly Volume: {customer_data.get('expected_monthly_volume', 0):,}
     - PEP Status: {customer_data.get('is_pep', False)}
-    - Source of Wealth: {customer_data.get('source_of_wealth', 'Not specified')[:200]}...
-    - Source of Funds: {customer_data.get('source_of_funds', 'Not specified')[:200]}...
+    - Source of Wealth: {(customer_data.get('source_of_wealth') or 'Not specified')[:200]}...
+    - Source of Funds: {(customer_data.get('source_of_funds') or 'Not specified')[:200]}...
     - Trading Experience: {customer_data.get('trading_experience', 'Not specified')}
     """
     
     # Extract policy guidance from search results
+    logger.info(f"🔍 DEBUG: Building policy guidance")
+    logger.info(f"🔍 DEBUG: search_results for policy guidance: {search_results is not None}")
+    
     policy_guidance = ""
     if search_results and search_results.get('success') and search_results.get('found_policies', 0) > 0:
         policies = search_results.get('policies', [])
+        logger.info(f"🔍 DEBUG: policies extracted: {policies is not None}, count: {len(policies) if policies else 0}")
+        
         policy_guidance = f"""
         Compliance Policy Guidance ({len(policies)} relevant policies found):
         """
         
         for i, policy in enumerate(policies[:5]):  # Use top 5 most relevant policies
-            title = policy.get('title', 'Untitled Policy')
-            content = policy.get('content_excerpt', 'No content')
-            score = policy.get('relevance_score', 0)
-            policy_guidance += f"""
+            logger.info(f"🔍 DEBUG: Processing policy {i+1}: {policy is not None}")
+            if policy:
+                title = policy.get('title', 'Untitled Policy')
+                content = policy.get('content_excerpt', 'No content')
+                score = policy.get('relevance_score', 0)
+                logger.info(f"🔍 DEBUG: Policy {i+1} - title: {title[:50]}..., content length: {len(content) if content else 0}")
+                policy_guidance += f"""
         
         Policy {i+1}: {title} (Relevance: {score})
         Content: {content[:500]}...
         """
+            else:
+                logger.warning(f"🔍 DEBUG: Policy {i+1} is None!")
     else:
+        logger.info(f"🔍 DEBUG: Using fallback policy guidance")
         policy_guidance = "No specific compliance policies found for this customer profile."
     
     # Create risk assessment prompt based on policies
@@ -747,7 +769,7 @@ Based ONLY on the compliance policies provided above and the customer profile, d
 4. POLICY BASIS: Which specific policies informed your decision
 
 Risk Level Guidelines based on compliance policies:
-- HIGH: Customer triggers any high-risk criteria mentioned in the policies (investigation required)
+- HIGH: Customer triggers any high-risk criteria mentioned in the policies (enhanced due diligence required)
 - MEDIUM: Customer has elevated risk factors but not high-risk triggers (enhanced monitoring)
 - LOW: Standard customer profile with no significant risk factors (standard processing)
 
@@ -762,7 +784,7 @@ ENHANCED_DUE_DILIGENCE: [true/false - only true for HIGH risk]
 Focus on what the policies actually say about risk factors, thresholds, and requirements. Do not make assumptions beyond what's stated in the policies."""
 
     logger.info(f"🔍 POLICY-DRIVEN RISK ASSESSMENT for {customer_data.get('customer_id', 'Unknown')}")
-    logger.info(f"   📋 Using {search_results.get('found_policies', 0)} compliance policies")
+    logger.info(f"   📋 Using {search_results.get('found_policies', 0) if search_results else 0} compliance policies")
     
     # Get LLM risk assessment based on policies
     llm_response = await llm.ainvoke([HumanMessage(content=risk_assessment_prompt)])
@@ -799,7 +821,7 @@ Focus on what the policies actually say about risk factors, thresholds, and requ
         
     # Map recommendations based on risk level
     if risk_level == "HIGH":
-        recommendation = "INVESTIGATION_REQUIRED"
+        recommendation = "EDD_REQUIRED"
         enhanced_due_diligence = True
     elif risk_level == "MEDIUM":
         recommendation = "APPROVE_WITH_ENHANCED_MONITORING"
@@ -815,6 +837,18 @@ Focus on what the policies actually say about risk factors, thresholds, and requ
     logger.info(f"   ⚠️  Risk Factors ({len(risk_factors)}): {risk_factors}")
     logger.info(f"   📜 Policy Basis: {policy_basis[:100]}...")
     
+    # DEBUG: Final search_results check before creating result
+    logger.info(f"🔍 DEBUG: About to create risk_result")
+    logger.info(f"🔍 DEBUG: search_results before risk_result: {search_results is not None}")
+    logger.info(f"🔍 DEBUG: search_results type before risk_result: {type(search_results)}")
+    
+    policies_used_count = 0
+    if search_results and isinstance(search_results, dict):
+        policies_used_count = search_results.get('found_policies', 0)
+        logger.info(f"🔍 DEBUG: Successfully extracted policies_used: {policies_used_count}")
+    else:
+        logger.warning(f"🔍 DEBUG: search_results is invalid, using 0 for policies_used")
+    
     risk_result = {
         "overall_risk_level": risk_level,
         "recommendation": recommendation,
@@ -822,7 +856,7 @@ Focus on what the policies actually say about risk factors, thresholds, and requ
         "risk_factors": risk_factors,
         "confidence_score": 0.9,
         "policy_basis": policy_basis,
-        "policies_used": search_results.get('found_policies', 0),
+        "policies_used": policies_used_count,
         "assessment_method": "policy_driven_llm"
     }
     

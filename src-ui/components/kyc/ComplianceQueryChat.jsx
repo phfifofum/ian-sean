@@ -198,8 +198,14 @@ Please try again with a different question or check if the compliance service is
 🏛️ **Workflow Results:**
 • **Workflow Status:** ${workflowStatus.toUpperCase()}
 • **Onboarding Status:** ${onboardingStatus.replace('_', ' ').toUpperCase()}
+• **EDD Required:** ${kycWorkflow.request_type === 'edd_required' ? '✅ Yes' : '❌ No'}
+• **EDD Completed:** ${customerInfo.edd_completed ? '✅ Complete' : '❌ Pending'}
+• **EDD Status:** ${kycWorkflow.edd_supervisor_task_status ? kycWorkflow.edd_supervisor_task_status.replace('_', ' ').toUpperCase() : 'Not Started'}
+
+🔍 **Screening Results:**
 • **Sanctions Screened:** ${customerInfo.sanctions_screened ? '✅ Complete' : '❌ Pending'}
 • **Watchlist Screened:** ${customerInfo.watchlist_screened ? '✅ Complete' : '❌ Pending'}
+• **Adverse Media Screened:** ${customerInfo.adverse_media_screened ? '✅ Complete' : '❌ Pending'}
 
 💰 **Trading Profile:**
 • **Experience Level:** ${customerInfo.trading_experience || 'Not specified'}
