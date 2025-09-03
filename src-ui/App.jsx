@@ -96,7 +96,9 @@ const App = () => {
 
   const handleNavigate = (destination) => {
     if (destination === 'news') {
+      // Go directly to news agent - skip sub-menu
       setAgentFilter('news');
+      setSelectedAgent('news_agent');
       setCurrentTab('agents');
     } else if (destination === 'kyc') {
       // Go directly to compliance chat - skip sub-menu
@@ -107,9 +109,9 @@ const App = () => {
 
   const handleNewRowAgentSelect = (category) => {
     if (category === 'news') {
-      // Show news agents submenu
+      // Go directly to news intelligence agent
       setAgentFilter('news');
-      setSelectedAgent(null);
+      setSelectedAgent('news_agent');
       setCurrentTab('agents');
     } else if (category === 'kyc') {
       // Go directly to compliance assistant

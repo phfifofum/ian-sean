@@ -103,10 +103,12 @@ class LinkedInLongFormWorker:
             
             # Structure LinkedIn content for supervisor
             linkedin_content = {
-                "post_content": article_content.get("content", ""),
+                "content": article_content.get("content", ""),  # Use 'content' key expected by test
+                "post_content": article_content.get("content", ""),  # Keep both for compatibility
                 "title": article_content.get("title", f"Professional Insights: {topic}"),
                 "hook": article_content.get("hook", ""),
                 "topic": topic,
+                "target_audience": target_audience,  # Fix key name for test compatibility
                 "audience": target_audience,
                 "style": style,
                 "tone": tone,

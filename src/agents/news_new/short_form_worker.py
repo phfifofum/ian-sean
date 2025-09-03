@@ -77,11 +77,11 @@ class ShortFormWorker:
             
             if include_sources and self.content_storage:
                 try:
-                    # Search for relevant articles
-                    search_results = await self.content_storage.search_articles(
-                        query=topic,
-                        limit=5
-                    )
+                    # Search for relevant articles  
+                    search_results = await self.content_storage.search_articles({
+                        "q": topic,
+                        "limit": 5
+                    })
                     
                     if search_results:
                         sources_used = search_results[:3]  # Use top 3 sources

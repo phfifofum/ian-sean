@@ -6,8 +6,6 @@ import { formatNewsResponse } from '../../utils/agentApi';
 const NewsAgentChat = () => {
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [showAgentDropdown, setShowAgentDropdown] = useState(false);
-  const [selectedAgent, setSelectedAgent] = useState('comprehensive_news_agent');
 
   useEffect(() => {
     // Welcome message
@@ -18,10 +16,10 @@ const NewsAgentChat = () => {
 
 I specialize in comprehensive news analysis and content generation across multiple formats:
 
-**🔍 Comprehensive News Research**
-**📝 LinkedIn Long-Form Content**  
-**⚡ Short-Form Summaries**
-**📊 Daily Content Analysis**
+**🔍 Market Intelligence & Research**
+**📝 Professional Content Creation**  
+**⚡ Quick News Analysis**
+**📊 Daily Market Monitoring**
 
 I can help with:
 • In-depth research on precious metals, market trends, and financial news
@@ -31,17 +29,10 @@ I can help with:
 • Multi-source news analysis with clickable references
 • Trend analysis and market intelligence reporting
 
-Select an agent type or just ask me about any news topic - I'll route to the best specialist for your needs!`,
+Just ask me about any news topic or request - I'll automatically route to the best specialist for your needs!`,
       timestamp: new Date()
     }]);
   }, []);
-
-  const agentOptions = [
-    { value: 'comprehensive_news_agent', label: '🔍 Comprehensive Research', description: 'Deep analysis with multiple sources' },
-    { value: 'linkedin_long_form_agent', label: '📝 LinkedIn Long-Form', description: 'Professional articles and insights' },
-    { value: 'short_form_agent', label: '⚡ Short-Form Content', description: 'Quick summaries and updates' },
-    { value: 'daily_crawl_agent', label: '📊 Daily Processing', description: 'Automated content collection' }
-  ];
 
   const quickSuggestions = [
     "Latest gold price trends and market analysis",
@@ -71,8 +62,8 @@ Select an agent type or just ask me about any news topic - I'll route to the bes
       // API call to news agent endpoint
       const apiUrl = 'http://localhost:8000/api/agents/news';
       const requestBody = {
-        agent_type: selectedAgent,
-        request_type: 'research_query', // Let backend determine specific routing
+        agent_type: 'comprehensive_news_agent', // Default - master supervisor will route appropriately
+        request_type: 'research_query', // Let master supervisor determine specific routing
         user_query: query,
         search_options: {
           include_analysis: true,
@@ -83,7 +74,6 @@ Select an agent type or just ask me about any news topic - I'll route to the bes
       
       console.log('🌐 News: Making API call to:', apiUrl);
       console.log('📤 News: Request payload:', JSON.stringify(requestBody, null, 2));
-      console.log('🤖 News: Selected agent:', selectedAgent);
       
       const response = await fetch(apiUrl, {
         method: 'POST',
@@ -150,45 +140,12 @@ Please try again once the service is available.`,
     }
   };
 
-  const AgentSelector = () => (
-    <div className="agent-selector">
-      <label className="agent-selector-label">Select News Agent:</label>
-      <div className="agent-dropdown-container">
-        <button 
-          className="agent-dropdown-trigger"
-          onClick={() => setShowAgentDropdown(!showAgentDropdown)}
-        >
-          {agentOptions.find(opt => opt.value === selectedAgent)?.label || selectedAgent}
-          <span className="dropdown-arrow">▼</span>
-        </button>
-        
-        {showAgentDropdown && (
-          <div className="agent-dropdown-menu">
-            {agentOptions.map(option => (
-              <div
-                key={option.value}
-                className={`agent-dropdown-item ${selectedAgent === option.value ? 'selected' : ''}`}
-                onClick={() => {
-                  setSelectedAgent(option.value);
-                  setShowAgentDropdown(false);
-                }}
-              >
-                <div className="agent-option-label">{option.label}</div>
-                <div className="agent-option-description">{option.description}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
 
   return (
     <div className="chat-container">
       <div className="chat-header">
         <h2>📰 News Intelligence Agent</h2>
         <p>Comprehensive news research, analysis, and content generation</p>
-        <AgentSelector />
       </div>
 
       <div className="chat-messages">
@@ -200,7 +157,7 @@ Please try again once the service is available.`,
             message={{
               id: 'loading',
               type: 'assistant',
-              content: `🔄 Processing your request with ${agentOptions.find(opt => opt.value === selectedAgent)?.label}...
+              content: `🔄 Processing your request...
 
 This may take a moment as I search through multiple news sources and perform comprehensive analysis.`,
               timestamp: new Date()
@@ -231,88 +188,6 @@ This may take a moment as I search through multiple news sources and perform com
       </div>
 
       <style jsx>{`
-        .agent-selector {
-          margin-bottom: 15px;
-          padding: 10px;
-          background: #f8f9fa;
-          border-radius: 6px;
-          border: 1px solid #e9ecef;
-        }
-
-        .agent-selector-label {
-          display: block;
-          font-weight: 600;
-          margin-bottom: 8px;
-          color: #495057;
-          font-size: 0.9em;
-        }
-
-        .agent-dropdown-container {
-          position: relative;
-        }
-
-        .agent-dropdown-trigger {
-          width: 100%;
-          padding: 8px 12px;
-          background: white;
-          border: 1px solid #ced4da;
-          border-radius: 4px;
-          cursor: pointer;
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          font-size: 0.9em;
-        }
-
-        .agent-dropdown-trigger:hover {
-          border-color: #80bdff;
-          background-color: #f8f9fa;
-        }
-
-        .dropdown-arrow {
-          font-size: 0.8em;
-          color: #6c757d;
-        }
-
-        .agent-dropdown-menu {
-          position: absolute;
-          top: 100%;
-          left: 0;
-          right: 0;
-          background: white;
-          border: 1px solid #ced4da;
-          border-radius: 4px;
-          box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-          z-index: 1000;
-          max-height: 300px;
-          overflow-y: auto;
-        }
-
-        .agent-dropdown-item {
-          padding: 10px 12px;
-          cursor: pointer;
-          border-bottom: 1px solid #f8f9fa;
-        }
-
-        .agent-dropdown-item:hover {
-          background-color: #f8f9fa;
-        }
-
-        .agent-dropdown-item.selected {
-          background-color: #e3f2fd;
-          border-left: 3px solid #2196f3;
-        }
-
-        .agent-option-label {
-          font-weight: 600;
-          margin-bottom: 2px;
-        }
-
-        .agent-option-description {
-          font-size: 0.85em;
-          color: #6c757d;
-        }
-
         .quick-suggestions {
           display: flex;
           flex-wrap: wrap;
