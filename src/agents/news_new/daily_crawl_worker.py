@@ -34,14 +34,17 @@ class DailyCrawlWorker:
             await self.content_storage.initialize()
             
             # Verify Elasticsearch is actually available - it's fundamental for data ingestion
-            if not hasattr(self.content_storage, 'client') or self.content_storage.client is None:
+            if not hasattr(self.content_storage, 'es') or self.content_storage.es is None:
                 raise RuntimeError("Elasticsearch is not available - it's fundamental to daily crawl operations. Install with: pip install elasticsearch>=8.0.0")
             
             # Initialize intelligence service (Claude LLM)
             self.intelligence_service = LocalIntelligenceService()
             
             # Initialize data acquisition master for daily crawl data ingestion
-            self.acquisition_master = DataAcquisitionMaster()
+            self.acquisition_master = DataAcquisitionMaster(
+                intelligence_service=self.intelligence_service,
+                content_storage=self.content_storage
+            )
             
             logger.info("✅ Daily crawl services initialized successfully")
             

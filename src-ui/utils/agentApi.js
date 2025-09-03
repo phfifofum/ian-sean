@@ -84,97 +84,6 @@ export const createCustomer = async (customerData) => {
   }
 };
 
-// Format response helpers
-export const formatNewsResponse = (result, agentType) => {
-  switch (agentType) {
-    case 'comprehensive':
-      return formatComprehensiveReport(result);
-    case 'linkedin_short':
-      return formatLinkedInPost(result);
-    case 'linkedin_long':
-      return formatLinkedInArticle(result);
-    default:
-      return result.toString();
-  }
-};
-
-const formatComprehensiveReport = (result) => {
-  if (!result.report_content) return result.toString();
-
-  let formatted = `📊 **Comprehensive Market Analysis Report**\n\n`;
-  formatted += `**Query:** ${result.query || 'Market Analysis'}\n\n`;
-  formatted += `---\n\n`;
-  formatted += result.report_content;
-
-  if (result.source_articles && result.source_articles.length > 0) {
-    formatted += `\n\n📚 **Sources Referenced:**\n`;
-    result.source_articles.slice(0, 5).forEach((article, index) => {
-      formatted += `${index + 1}. [${article.title}](${article.url}) - ${article.source}\n`;
-    });
-  }
-
-  if (result.confidence_score) {
-    formatted += `\n\n📈 **Analysis Confidence:** ${Math.round(result.confidence_score * 100)}%`;
-  }
-
-  return formatted;
-};
-
-const formatLinkedInPost = (result) => {
-  if (!result.post_content) return result.toString();
-
-  let formatted = `📱 **Your LinkedIn Post is Ready!**\n\n`;
-  formatted += `---\n\n`;
-  formatted += `"${result.post_content}"\n\n`;
-  formatted += `---\n\n`;
-  
-  formatted += `📊 **Post Analytics:**\n`;
-  formatted += `• Character Count: ${result.character_count || 'N/A'}/300\n`;
-  formatted += `• Engagement Score: ${result.engagement_score || 'N/A'}/10\n\n`;
-
-  if (result.hashtags && result.hashtags.length > 0) {
-    formatted += `🏷️ **Hashtags:** ${result.hashtags.join(' ')}\n\n`;
-  }
-
-  if (result.source_article) {
-    formatted += `📚 **Source:** [${result.source_article.title}](${result.source_article.url})\n`;
-  }
-
-  return formatted;
-};
-
-const formatLinkedInArticle = (result) => {
-  if (!result.content) return result.toString();
-
-  let formatted = `📄 **Your LinkedIn Article is Ready!**\n\n`;
-  
-  if (result.title) {
-    formatted += `**Title:** "${result.title}"\n\n`;
-  }
-  
-  formatted += `---\n\n`;
-  formatted += result.content;
-  formatted += `\n\n---\n\n`;
-  
-  formatted += `📊 **Article Analytics:**\n`;
-  formatted += `• Word Count: ${result.word_count || 'N/A'} words\n`;
-  formatted += `• Reading Time: ${result.reading_time || 'N/A'} minutes\n\n`;
-  
-  // Format sections properly if they exist
-  if (result.sections && result.sections.length > 0) {
-    formatted += `📋 **Article Structure:**\n`;
-    result.sections.forEach((section, index) => {
-      formatted += `${index + 1}. **${section.title}**\n`;
-      if (section.content) {
-        const preview = section.content.trim().substring(0, 100);
-        formatted += `   ${preview}${section.content.length > 100 ? '...' : ''}\n`;
-      }
-    });
-    formatted += `\n`;
-  }
-
-  return formatted;
-};
 
 export const formatKYCResponse = (result) => {
   if (!result.compliance_response) return result.toString();
@@ -206,4 +115,96 @@ export const formatKYCResponse = (result) => {
   }
 
   return formatted;
+};
+
+export const formatNewsResponse = (result) => {
+  console.log('🎯 Formatting news response:', result);
+  
+  // If the backend sends a pre-formatted response, use it directly
+  if (result.response) {
+    return result.response;
+  }
+  
+  // Handle different response structures
+  if (result.news_response) {
+    return formatNewsContent(result.news_response);
+  }
+  
+  if (result.result) {
+    return formatNewsContent(result.result);
+  }
+  
+  // Fallback to basic formatting
+  return formatNewsContent(result);
+};
+
+const formatNewsContent = (content) => {
+  if (typeof content === 'string') {
+    return content;
+  }
+  
+  let formatted = `📰 **News Intelligence Report**\n\n`;
+  
+  // Handle comprehensive news response
+  if (content.report_content || content.analysis) {
+    formatted += (content.report_content || content.analysis);
+    
+    // Add sources if available
+    if (content.sources && content.sources.length > 0) {
+      formatted += `\n\n📚 **Sources Referenced:**\n`;
+      content.sources.slice(0, 8).forEach((source, index) => {
+        if (source.url) {
+          formatted += `${index + 1}. [${source.title || 'Article'}](${source.url})`;
+          if (source.source || source.domain) {
+            formatted += ` - ${source.source || source.domain}`;
+          }
+          formatted += `\n`;
+        } else {
+          formatted += `${index + 1}. ${source.title || source}\n`;
+        }
+      });
+    }
+    
+    // Add confidence score if available
+    if (content.confidence_score) {
+      formatted += `\n📊 **Analysis Confidence:** ${Math.round(content.confidence_score * 100)}%`;
+    }
+    
+    return formatted;
+  }
+  
+  // Handle LinkedIn article response
+  if (content.article_content || content.content) {
+    formatted = `📝 **LinkedIn Article Ready!**\n\n`;
+    formatted += `---\n\n`;
+    formatted += (content.article_content || content.content);
+    formatted += `\n\n---\n\n`;
+    
+    if (content.word_count) {
+      formatted += `📊 **Word Count:** ${content.word_count}\n`;
+    }
+    if (content.reading_time) {
+      formatted += `⏱️ **Reading Time:** ${content.reading_time} minutes\n`;
+    }
+    
+    return formatted;
+  }
+  
+  // Handle short form response
+  if (content.summary || content.short_content) {
+    formatted = `⚡ **Quick Summary**\n\n`;
+    formatted += (content.summary || content.short_content);
+    
+    if (content.key_points && content.key_points.length > 0) {
+      formatted += `\n\n**Key Points:**\n`;
+      content.key_points.forEach((point, index) => {
+        formatted += `• ${point}\n`;
+      });
+    }
+    
+    return formatted;
+  }
+  
+  // Fallback - return as string
+  return JSON.stringify(content, null, 2);
 };

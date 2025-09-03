@@ -35,7 +35,7 @@ class ComprehensiveNewsWorker:
             await self.content_storage.initialize()
             
             # Verify Elasticsearch is actually available - it's fundamental
-            if not hasattr(self.content_storage, 'client') or self.content_storage.client is None:
+            if not hasattr(self.content_storage, 'es') or self.content_storage.es is None:
                 raise RuntimeError("Elasticsearch is not available - it's fundamental to news operations. Install with: pip install elasticsearch>=8.0.0")
             
             # Initialize intelligence service (Claude LLM)
@@ -82,7 +82,7 @@ class ComprehensiveNewsWorker:
             # Optionally expand the query for better coverage
             final_query = enhanced_query
             try:
-                from agents.news.news_query_expander import NewsQueryExpander
+                from agents.news_new.news_query_expander import NewsQueryExpander
                 query_expander = NewsQueryExpander()
                 expanded_queries = await query_expander.expand_queries(enhanced_query, 3)
                 # Use the most comprehensive expanded query if available

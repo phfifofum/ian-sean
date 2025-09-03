@@ -1,9 +1,6 @@
 import React, { useState } from 'react';
 import HomePage from './views/HomePage';
-import DailyCrawlChat from './components/news/DailyCrawlChat';
-import ComprehensiveNewsChat from './components/news/ComprehensiveNewsChat';
-import LinkedInShortChat from './components/news/LinkedInShortChat';
-import LinkedInLongChat from './components/news/LinkedInLongChat';
+import NewsAgentChat from './components/news/NewsAgentChat';
 import ComplianceQueryChat from './components/kyc/ComplianceQueryChat';
 import CustomerOnboardingChat from './components/kyc/CustomerOnboardingChat';
 import bullionLogo from './assets/bullionagentslogoreplace.png';
@@ -59,32 +56,11 @@ const App = () => {
   // All available agents in a flat list
   const agents = [
     {
-      id: 'daily_crawl',
-      name: 'Run Daily Crawl',
+      id: 'news_agent',
+      name: 'News Intelligence Agent',
       category: 'News & Content',
-      description: 'Execute daily news data acquisition job',
-      component: DailyCrawlChat
-    },
-    {
-      id: 'comprehensive_news',
-      name: 'Comprehensive News Analysis',
-      category: 'News & Content',
-      description: 'Professional market intelligence reports',
-      component: ComprehensiveNewsChat
-    },
-    {
-      id: 'linkedin_short',
-      name: 'LinkedIn Short Posts',
-      category: 'News & Content',
-      description: 'Engaging posts under 300 characters',
-      component: LinkedInShortChat
-    },
-    {
-      id: 'linkedin_long',
-      name: 'LinkedIn Long Form Posts',
-      category: 'News & Content',
-      description: 'Comprehensive thought leadership posts',
-      component: LinkedInLongChat
+      description: 'Unified news analysis with multiple specialist agents',
+      component: NewsAgentChat
     },
     {
       id: 'compliance_query',

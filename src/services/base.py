@@ -68,7 +68,7 @@ class NewsIntelligenceService(ABC):
 
 # Import Elasticsearch storage as the primary implementation
 try:
-    from .elasticsearch_storage import ElasticsearchContentStorage
+    from .news.elasticsearch_storage import ElasticsearchContentStorage
     # Alias for backward compatibility
     LocalContentStorage = ElasticsearchContentStorage
     ELASTICSEARCH_AVAILABLE = True

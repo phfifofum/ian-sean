@@ -596,71 +596,75 @@ async def health_check():
             content={"status": "unhealthy", "error": str(e)}
         )
 
+class NewsRequest(BaseModel):
+    agent_type: str = Field(description="Type of news agent: 'comprehensive_news_agent', 'linkedin_long_form_agent', 'short_form_agent', 'daily_crawl_agent'")
+    request_type: str = Field(description="Type of request: 'research_query', 'content_generation', 'daily_processing', 'analysis_request'")
+    user_query: str = Field(description="User query or content request")
+    search_options: Optional[Dict[str, Any]] = Field(default=None, description="Search configuration options")
+
 @app.post("/api/agents/news")
-async def run_news_agent(
-    query: str,
-    agent_type: str,  # "comprehensive", "linkedin_short", "linkedin_long"
-    days_back: int = 2,
-    style: str = "professional"
-):
+async def run_news_agent(request: NewsRequest):
     """
-    Run news intelligence agents for content generation and analysis
+    Run news intelligence agents using the master news supervisor
     
     Available Agent Types:
-    - comprehensive: Professional broadcast-style news reports with sources
-    - linkedin_short: Short-form LinkedIn posts (1-2 paragraphs)
-    - linkedin_long: Long-form LinkedIn articles (multiple sections)
+    - comprehensive_news_agent: Deep analysis with multiple sources and professional reporting
+    - linkedin_long_form_agent: Professional articles and thought leadership content
+    - short_form_agent: Quick summaries and updates
+    - daily_crawl_agent: Automated daily content collection and processing
     
-    Parameters:
-    - query: Search query or content request
-    - agent_type: Type of news agent to run
-    - days_back: Days to look back for articles (default: 2)
-    - style: Writing style for LinkedIn agents (default: "professional")
+    Request Types:
+    - research_query: In-depth research on topics
+    - content_generation: Generate formatted content (LinkedIn, reports)
+    - daily_processing: Automated daily content processing
+    - analysis_request: Specific analysis requests
     """
     try:
-        logger.info(f"📰 Running {agent_type} news agent with query: '{query}', days_back: {days_back}, style: {style}")
+        logger.info(f"📰 Running news master supervisor with agent: {request.agent_type}, request: {request.request_type}, query: '{request.user_query[:50]}...'")
         
-        if agent_type == "comprehensive":
-            from agents.news.comprehensive_news_agent import ComprehensiveNewsAgent
-            agent = ComprehensiveNewsAgent(content_storage, intelligence_service, graph_service)
-            result = await agent.generate_news_report(query)
-            
-        elif agent_type == "linkedin_short":
-            from agents.news.linkedin_short_form_agent import LinkedInShortFormAgent
-            agent = LinkedInShortFormAgent(intelligence_service)
-            result = await agent.generate_short_post_from_search(query, content_storage, style, days_back)
-            
-        elif agent_type == "linkedin_long":
-            from agents.news.linkedin_long_form_agent import LinkedInLongFormAgent
-            agent = LinkedInLongFormAgent(intelligence_service)
-            result = await agent.generate_article_from_search(query, content_storage, style=style, days_back=days_back)
-            
-        else:
-            raise HTTPException(
-                status_code=400, 
-                detail=f"Unknown news agent type: '{agent_type}'. Available types: comprehensive, linkedin_short, linkedin_long"
-            )
+        # Import News Master Supervisor from news_new
+        from agents.news_new.news_workflows import create_news_master_supervisor_workflow, create_news_request
         
-        # Debug logging for LinkedIn agent
-        if agent_type == "linkedin_long":
-            print(f"🔍 DEBUG: LinkedIn agent result keys: {list(result.keys()) if isinstance(result, dict) else 'Not a dict'}")
-            if isinstance(result, dict) and 'sections' in result:
-                print(f"🔍 DEBUG: sections type: {type(result['sections'])}")
-                print(f"🔍 DEBUG: sections content: {result['sections']}")
+        # Create compiled workflow
+        workflow = create_news_master_supervisor_workflow()
         
-        # Return standardized response
+        # Create news request using master supervisor function
+        import uuid
+        news_request = create_news_request(
+            agent_type=request.agent_type,
+            request_type=request.request_type,
+            user_query=request.user_query,
+            search_options=request.search_options or {}
+        )
+        
+        logger.info(f"🔄 Executing news workflow with agent: {request.agent_type}")
+        
+        # Execute the workflow
+        result = await workflow.ainvoke(news_request)
+        
+        logger.info(f"✅ News workflow completed successfully")
+        logger.info(f"📊 Result keys: {list(result.keys()) if isinstance(result, dict) else type(result)}")
+        
+        # Return the full graph output as requested
         return {
-            "success": result.get("success", False),
-            "agent_type": agent_type,
-            "query": query,
-            "days_back": days_back,
-            "style": style,
-            "result": result
+            "success": True,
+            "agent_type": request.agent_type,
+            "request_type": request.request_type,
+            "user_query": request.user_query,
+            "result": result,  # Full LangGraph state output
+            "workflow_status": result.get("workflow_status", "completed") if isinstance(result, dict) else "completed",
+            "response": result.get("final_response") if isinstance(result, dict) else str(result)
         }
             
     except Exception as e:
-        logger.error(f"❌ News agent execution failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"❌ News master supervisor execution failed: {e}")
+        return {
+            "success": False,
+            "error": str(e),
+            "agent_type": request.agent_type,
+            "request_type": request.request_type,
+            "user_query": request.user_query
+        }
 
 @app.post("/api/agents/kyc")
 async def run_kyc_agent(request: KYCRequest):
