@@ -10,8 +10,8 @@ import logging
 from typing import Dict, Any
 from datetime import datetime
 
-# Import existing services
-from services.base import LocalContentStorage
+# Import existing services - following KYC agent pattern
+from elasticsearch import AsyncElasticsearch
 from services.news.intelligence import LocalIntelligenceService
 
 logger = logging.getLogger(__name__)
@@ -20,20 +20,18 @@ class ShortFormWorker:
     """Worker for generating short-form content"""
     
     def __init__(self):
-        self.content_storage = None
+        self.es_client = None
         self.intelligence_service = None
         logger.info("Short Form Worker initialized")
     
     async def initialize_services(self):
-        """Initialize required services"""
+        """Initialize required services - following KYC agent pattern"""
         try:
-            # Initialize content storage (Elasticsearch) - REQUIRED
-            self.content_storage = LocalContentStorage()
-            await self.content_storage.initialize()
+            # Initialize Elasticsearch client directly (like KYC agents)
+            self.es_client = AsyncElasticsearch(["http://localhost:9200"])
             
-            # Verify Elasticsearch is actually available - it's fundamental
-            if not hasattr(self.content_storage, 'es') or self.content_storage.es is None:
-                raise RuntimeError("Elasticsearch is not available - it's fundamental to news operations. Install with: pip install elasticsearch>=8.0.0")
+            # Test connection
+            await self.es_client.info()
             
             # Initialize intelligence service (Claude LLM)
             self.intelligence_service = LocalIntelligenceService()
@@ -42,6 +40,9 @@ class ShortFormWorker:
             
         except Exception as e:
             logger.error(f"❌ Short form service initialization failed: {e}")
+            logger.error(f"❌ Exception type: {type(e)}")
+            import traceback
+            logger.error(f"❌ Full traceback: {traceback.format_exc()}")
             raise
     
     async def generate_short_content(
@@ -75,16 +76,28 @@ class ShortFormWorker:
             sources_context = ""
             sources_used = []
             
-            if include_sources and self.content_storage:
+            if include_sources and self.es_client:
                 try:
-                    # Search for relevant articles  
-                    search_results = await self.content_storage.search_articles({
-                        "q": topic,
-                        "limit": 5
-                    })
+                    # Search for relevant articles using direct Elasticsearch
+                    search_body = {
+                        "query": {
+                            "multi_match": {
+                                "query": topic,
+                                "fields": ["title^2", "summary", "content"]
+                            }
+                        },
+                        "size": 5,
+                        "_source": ["title", "summary", "url", "source_domain"]
+                    }
                     
-                    if search_results:
-                        sources_used = search_results[:3]  # Use top 3 sources
+                    search_results = await self.es_client.search(
+                        index="bullion_articles",
+                        body=search_body
+                    )
+                    
+                    hits = search_results.get("hits", {}).get("hits", [])
+                    if hits:
+                        sources_used = [hit["_source"] for hit in hits[:3]]  # Use top 3 sources
                         sources_context = "\n\nRelevant sources:\n" + "\n".join([
                             f"- {source.get('title', 'Unknown')}: {source.get('summary', '')[:100]}..."
                             for source in sources_used
@@ -94,33 +107,53 @@ class ShortFormWorker:
                 except Exception as search_error:
                     logger.warning(f"Source search failed: {search_error}")
             
-            # Generate short content using Claude
-            content_prompt = f"""Create a {content_format} about: {topic}
+            # Generate short content using Claude - keep it simple and direct
+            if content_format == "short_form":
+                content_prompt = f"""Write a financial market tweet about: {topic}
 
-Requirements:
-- Maximum {word_count} words
-- Clear, concise language suitable for professionals
-- Include 3-5 key takeaways as bullet points
-- Professional tone appropriate for financial industry
-- Focus on actionable insights
+Rules:
+- Under 280 characters
+- Professional tone
+- No explanations
+- No apologies  
+- Generate actual tweet content
+- Focus on market insights
 
 {sources_context}
 
-Format the response with:
-1. Main summary paragraph (60-70% of word count)
-2. Key Takeaways section with bullet points
-3. Brief conclusion if word count allows
+Tweet:"""
+            else:
+                content_prompt = f"""Create a LinkedIn article about: {topic}
 
-Be concise but comprehensive."""
+Requirements:
+- Approximately {word_count} words
+- Professional tone for financial industry
+- Include market insights and analysis
+- Structure with clear paragraphs
+
+{sources_context}
+
+Write the complete article content."""
 
             from langchain_core.messages import SystemMessage, HumanMessage
             
+            # Use a more forceful system prompt to prevent explanations
+            if content_format == "short_form":
+                system_prompt = "You are a professional financial Twitter account. You MUST create actual tweet content. Never explain why you can't do something. Always generate a real financial tweet under 280 characters, even if sources are limited. Focus on general market insights if specific data isn't available."
+            else:
+                system_prompt = "You are a professional financial content writer specializing in LinkedIn articles for financial professionals."
+            
+            logger.info(f"📝 Sending prompt to Claude with {len(sources_used)} sources")
+            logger.info(f"📝 Content format: {content_format}, Word count: {word_count}")
+            
             response = await self.intelligence_service.llm.ainvoke([
-                SystemMessage(content="You are a professional content writer specializing in concise, impactful financial summaries for busy professionals."),
+                SystemMessage(content=system_prompt),
                 HumanMessage(content=content_prompt)
             ])
             
             content = response.content
+            logger.info(f"📝 Claude response length: {len(content)} characters")
+            logger.info(f"📝 First 100 chars of response: {content[:100]}...")
             
             # Extract key takeaways (parse bullet points)
             lines = content.split('\n')
@@ -162,7 +195,7 @@ Be concise but comprehensive."""
                 "sources_included": include_sources,
                 "sources_found": len(sources_used),
                 "agent_used": "short_form_agent",
-                "elasticsearch_connected": self.content_storage is not None,
+                "elasticsearch_connected": self.es_client is not None,
                 "timestamp": datetime.now().isoformat()
             }
             

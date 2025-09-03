@@ -244,6 +244,21 @@ async def news_master_supervisor_node(state: NewsMasterState) -> Dict[str, Any]:
             workflow_complete = True
             completion_message = "Analysis request completed"
     
+    elif request_type == "query_analysis":
+        # For query_analysis requests, any agent completing successfully should trigger completion
+        if comprehensive_status == "task_complete":
+            workflow_complete = True
+            completion_message = "Query analysis completed with comprehensive research"
+        elif linkedin_status == "task_complete":
+            workflow_complete = True
+            completion_message = "Query analysis completed with LinkedIn content generation"
+        elif short_form_status == "task_complete":
+            workflow_complete = True
+            completion_message = "Query analysis completed with short-form content"
+        elif daily_crawl_status == "task_complete":
+            workflow_complete = True
+            completion_message = "Query analysis completed with daily processing"
+    
     # Return completed workflow if done
     if workflow_complete:
         logger.info(f"✅ WORKFLOW COMPLETE: {completion_message}")
@@ -299,13 +314,14 @@ async def news_master_supervisor_node(state: NewsMasterState) -> Dict[str, Any]:
     Workflow Status: {workflow_status}
     """
     
-    # Create routing prompt
+    # Create routing prompt with failure handling
     system_msg = """You are a NEWS MASTER SUPERVISOR managing specialized news agents.
 
 YOUR ROLE:
 - Analyze news requests and route to appropriate agent using route_to_news_agent tool
 - Provide clear reasoning for routing decisions
 - NEVER perform work yourself - only delegate and orchestrate
+- HANDLE AGENT FAILURES by routing to alternative agents
 
 ROUTING RULES:
 1. research_query → comprehensive_news_agent (deep research, analysis)
@@ -314,16 +330,22 @@ ROUTING RULES:
 4. daily_processing → daily_crawl_agent (automated content collection)
 5. analysis_request → comprehensive_news_agent (detailed analysis)
 
+FAILURE HANDLING RULES:
+- If comprehensive_news_agent = "failed" → route to short_form_agent for simplified analysis
+- If short_form_agent = "failed" → route to linkedin_long_form_agent for alternative content
+- If all agents fail → route to "END" with error explanation
+- NEVER route to an agent that has already failed
+
 AGENT SPECIALIZATIONS:
 - comprehensive_news_agent: Deep research, multi-source analysis, comprehensive reports
-- linkedin_long_form_agent: Professional LinkedIn content, engagement strategies
+- linkedin_long_form_agent: Professional LinkedIn content, engagement strategies  
 - short_form_agent: Summaries, bullet points, quick updates
 - daily_crawl_agent: Automated crawling, trending topics, content alerts
 
 Use route_to_news_agent with:
-- agent_name: Target agent
+- agent_name: Target agent (or "END" if all options exhausted)
 - task_description: Specific task for the agent
-- reasoning: Why this agent is appropriate
+- reasoning: Why this agent is appropriate (include failure handling reasoning)
 - priority: Based on urgency and importance"""
     
     human_msg = f"""Analyze this news request and route to the appropriate agent:
@@ -456,9 +478,15 @@ async def short_form_agent_node(state: NewsMasterState) -> Dict[str, Any]:
     """Short-form content generation using dedicated worker"""
     logger.info("=== SHORT FORM AGENT STARTING ===")
     
+    # Detect format from query - keep it simple
     user_query = state.get("user_query", "")
-    content_format = state.get("content_format", "short_summary")
-    word_count = state.get("word_count", 150)
+    query_lower = user_query.lower()
+    if "long" in query_lower or "article" in query_lower or "comprehensive" in query_lower:
+        content_format = "long_form"
+        word_count = 800  # Long LinkedIn article
+    else:
+        content_format = "short_form" 
+        word_count = 280  # Short tweet-style content
     
     logger.info(f"📄 Content Topic: {user_query}")
     logger.info(f"📋 Format: {content_format}")

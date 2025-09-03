@@ -12,7 +12,7 @@ const NewsAgentChat = () => {
     setMessages([{
       id: 1,
       type: 'assistant',
-      content: `Hello! I'm Nova, your News Intelligence Agent. 📰
+      content: `Hello! I'm Rachel, your Communications Manager. 📰
 
 I specialize in comprehensive news analysis and content generation across multiple formats:
 
@@ -35,12 +35,10 @@ Just ask me about any news topic or request - I'll automatically route to the be
   }, []);
 
   const quickSuggestions = [
-    "Latest gold price trends and market analysis",
-    "Generate LinkedIn article about precious metals investing",
-    "Quick summary of today's financial news",
-    "Comprehensive research on silver market outlook",
-    "Daily precious metals market intelligence",
-    "Central bank gold purchasing trends analysis"
+    "Give me a short form tweet on the latest news item",
+    "Give me a long form tweet on an in depth article", 
+    "Start news crawler",
+    "Comprehensive report on the past 3 days of market news"
   ];
 
   const handleSubmit = async (query) => {
@@ -59,17 +57,10 @@ Just ask me about any news topic or request - I'll automatically route to the be
     console.log('⏳ News: Loading state set to true');
 
     try {
-      // API call to news agent endpoint
+      // API call to news agent endpoint - simple query only
       const apiUrl = 'http://localhost:8000/api/agents/news';
       const requestBody = {
-        agent_type: 'comprehensive_news_agent', // Default - master supervisor will route appropriately
-        request_type: 'research_query', // Let master supervisor determine specific routing
-        user_query: query,
-        search_options: {
-          include_analysis: true,
-          include_references: true,
-          max_results: 10
-        }
+        query: query  // Master supervisor will analyze and route everything
       };
       
       console.log('🌐 News: Making API call to:', apiUrl);
@@ -142,36 +133,38 @@ Please try again once the service is available.`,
 
 
   return (
-    <div className="chat-container">
+    <div className="agent-chat-container">
       <div className="chat-header">
-        <h2>📰 News Intelligence Agent</h2>
-        <p>Comprehensive news research, analysis, and content generation</p>
+        <div className="header-with-button">
+          <div>
+            <h2>📰 News Intelligence Agent</h2>
+          </div>
+        </div>
       </div>
-
-      <div className="chat-messages">
-        {messages.map((message) => (
-          <MessageBubble key={message.id} message={message} />
+      
+      <div className="messages-container">
+        {messages.map(message => (
+          <MessageBubble 
+            key={message.id}
+            type={message.type}
+            content={message.content}
+            timestamp={message.timestamp}
+          />
         ))}
         {isLoading && (
           <MessageBubble 
-            message={{
-              id: 'loading',
-              type: 'assistant',
-              content: `🔄 Processing your request...
-
-This may take a moment as I search through multiple news sources and perform comprehensive analysis.`,
-              timestamp: new Date()
-            }}
+            type="assistant"
+            isLoading={true}
           />
         )}
       </div>
-
-      <div className="chat-input">
+      
+      <div className="chat-input-section">
         <div className="quick-suggestions">
           {quickSuggestions.map((suggestion, index) => (
             <button
               key={index}
-              className="suggestion-button"
+              className="suggestion-pill"
               onClick={() => handleSubmit(suggestion)}
               disabled={isLoading}
             >
@@ -180,52 +173,14 @@ This may take a moment as I search through multiple news sources and perform com
           ))}
         </div>
         
-        <InputField
+        <InputField 
+          placeholder="Enter prompt here......"
           onSubmit={handleSubmit}
-          isLoading={isLoading}
-          placeholder="Ask about news, request analysis, or generate content..."
+          loading={isLoading}
+          multiline={true}
         />
       </div>
 
-      <style jsx>{`
-        .quick-suggestions {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 8px;
-          margin-bottom: 15px;
-        }
-
-        .suggestion-button {
-          padding: 6px 12px;
-          background: #f8f9fa;
-          border: 1px solid #dee2e6;
-          border-radius: 15px;
-          font-size: 0.85em;
-          cursor: pointer;
-          transition: all 0.2s ease;
-        }
-
-        .suggestion-button:hover:not(:disabled) {
-          background: #e9ecef;
-          border-color: #adb5bd;
-        }
-
-        .suggestion-button:disabled {
-          opacity: 0.6;
-          cursor: not-allowed;
-        }
-
-        .chat-header h2 {
-          margin: 0 0 5px 0;
-          color: #2c3e50;
-        }
-
-        .chat-header p {
-          margin: 0 0 15px 0;
-          color: #6c757d;
-          font-size: 0.9em;
-        }
-      `}</style>
     </div>
   );
 };

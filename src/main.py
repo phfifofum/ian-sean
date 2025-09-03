@@ -596,64 +596,52 @@ async def health_check():
             content={"status": "unhealthy", "error": str(e)}
         )
 
-class NewsRequest(BaseModel):
-    agent_type: str = Field(description="Type of news agent: 'comprehensive_news_agent', 'linkedin_long_form_agent', 'short_form_agent', 'daily_crawl_agent'")
-    request_type: str = Field(description="Type of request: 'research_query', 'content_generation', 'daily_processing', 'analysis_request'")
-    user_query: str = Field(description="User query or content request")
-    search_options: Optional[Dict[str, Any]] = Field(default=None, description="Search configuration options")
+class NewsQuery(BaseModel):
+    query: str = Field(description="User query - the news master supervisor will decide how to handle it")
 
 @app.post("/api/agents/news")
-async def run_news_agent(request: NewsRequest):
+async def run_news_agent(request: NewsQuery):
     """
-    Run news intelligence agents using the master news supervisor
+    News Master Supervisor API - Simple Query Interface
     
-    Available Agent Types:
-    - comprehensive_news_agent: Deep analysis with multiple sources and professional reporting
-    - linkedin_long_form_agent: Professional articles and thought leadership content
-    - short_form_agent: Quick summaries and updates
-    - daily_crawl_agent: Automated daily content collection and processing
-    
-    Request Types:
-    - research_query: In-depth research on topics
-    - content_generation: Generate formatted content (LinkedIn, reports)
-    - daily_processing: Automated daily content processing
-    - analysis_request: Specific analysis requests
+    Just send a query and the news master supervisor will:
+    1. Analyze the request type (research, content generation, etc.)
+    2. Determine which agent(s) to use
+    3. Route and execute the appropriate workflow
+    4. Return comprehensive results
     """
     try:
-        logger.info(f"📰 Running news master supervisor with agent: {request.agent_type}, request: {request.request_type}, query: '{request.user_query[:50]}...'")
+        logger.info(f"📰 News master supervisor received query: '{request.query[:100]}...'")
         
         # Import News Master Supervisor from news_new
-        from agents.news_new.news_workflows import create_news_master_supervisor_workflow, create_news_request
+        from agents.news_new.news_workflows import create_news_master_workflow, create_news_request
         
-        # Create compiled workflow
-        workflow = create_news_master_supervisor_workflow()
+        # Create compiled workflow - the master supervisor handles routing
+        workflow = create_news_master_workflow()
         
-        # Create news request using master supervisor function
-        import uuid
+        # Create news request - let supervisor decide everything based on query
         news_request = create_news_request(
-            agent_type=request.agent_type,
-            request_type=request.request_type,
-            user_query=request.user_query,
-            search_options=request.search_options or {}
+            request_type="query_analysis",  # Let supervisor analyze and route
+            user_query=request.query,
+            priority="medium"
         )
         
-        logger.info(f"🔄 Executing news workflow with agent: {request.agent_type}")
+        logger.info(f"🔄 Executing news master workflow - supervisor will decide routing")
         
-        # Execute the workflow
-        result = await workflow.ainvoke(news_request)
+        # Execute the workflow - supervisor handles all routing decisions
+        result = await workflow.ainvoke(news_request, config={"recursion_limit": 50})
         
         logger.info(f"✅ News workflow completed successfully")
         logger.info(f"📊 Result keys: {list(result.keys()) if isinstance(result, dict) else type(result)}")
         
-        # Return the full graph output as requested
+        # Return comprehensive result
         return {
             "success": True,
-            "agent_type": request.agent_type,
-            "request_type": request.request_type,
-            "user_query": request.user_query,
-            "result": result,  # Full LangGraph state output
+            "query": request.query,
+            "result": result,  # Full LangGraph state with all agent outputs
             "workflow_status": result.get("workflow_status", "completed") if isinstance(result, dict) else "completed",
-            "response": result.get("final_response") if isinstance(result, dict) else str(result)
+            "assigned_agent": result.get("assigned_agent") if isinstance(result, dict) else None,
+            "response": result  # Complete workflow result
         }
             
     except Exception as e:
@@ -661,9 +649,7 @@ async def run_news_agent(request: NewsRequest):
         return {
             "success": False,
             "error": str(e),
-            "agent_type": request.agent_type,
-            "request_type": request.request_type,
-            "user_query": request.user_query
+            "query": request.query
         }
 
 @app.post("/api/agents/kyc")

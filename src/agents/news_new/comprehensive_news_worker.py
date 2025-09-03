@@ -10,10 +10,9 @@ import logging
 from typing import Dict, Any
 from datetime import datetime
 
-# Import existing services and agents
-from services.base import LocalContentStorage
+# Import existing services - following KYC agent pattern  
+from elasticsearch import AsyncElasticsearch
 from services.news.intelligence import LocalIntelligenceService
-from agents.news.comprehensive_news_agent import ComprehensiveNewsAgent
 
 logger = logging.getLogger(__name__)
 
@@ -21,37 +20,29 @@ class ComprehensiveNewsWorker:
     """Worker that wraps the existing ComprehensiveNewsAgent for supervisor use"""
     
     def __init__(self):
-        self.content_storage = None
-        self.intelligence_service = None  
-        self.graph_service = None
-        self.agent = None
+        self.es_client = None
+        self.intelligence_service = None
         logger.info("Comprehensive News Worker initialized")
     
     async def initialize_services(self):
-        """Initialize all required services"""
+        """Initialize required services - following KYC agent pattern"""
         try:
-            # Initialize content storage (Elasticsearch) - REQUIRED
-            self.content_storage = LocalContentStorage()
-            await self.content_storage.initialize()
+            # Initialize Elasticsearch client directly (like KYC agents)
+            self.es_client = AsyncElasticsearch(["http://localhost:9200"])
             
-            # Verify Elasticsearch is actually available - it's fundamental
-            if not hasattr(self.content_storage, 'es') or self.content_storage.es is None:
-                raise RuntimeError("Elasticsearch is not available - it's fundamental to news operations. Install with: pip install elasticsearch>=8.0.0")
+            # Test connection
+            await self.es_client.info()
             
             # Initialize intelligence service (Claude LLM)
             self.intelligence_service = LocalIntelligenceService()
             
-            # Create the comprehensive news agent (graph service not required)
-            self.agent = ComprehensiveNewsAgent(
-                content_storage=self.content_storage,
-                intelligence_service=self.intelligence_service,
-                graph_service=None  # Graph service not required - using ES index and nodes directly
-            )
-            
-            logger.info("✅ All services initialized successfully")
+            logger.info("✅ Comprehensive services initialized successfully")
             
         except Exception as e:
-            logger.error(f"❌ Service initialization failed: {e}")
+            logger.error(f"❌ Comprehensive service initialization failed: {e}")
+            logger.error(f"❌ Exception type: {type(e)}")
+            import traceback
+            logger.error(f"❌ Full traceback: {traceback.format_exc()}")
             raise
     
     async def process_research_query(self, user_query: str, search_keywords: list = None, days_back: int = 7) -> Dict[str, Any]:
