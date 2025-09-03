@@ -105,16 +105,9 @@ class KYCMasterState(TypedDict):
     query_type: Optional[str]  # From communication supervisor
     confidence_score: Optional[float]  # From communication supervisor
     
-    # MONITORING SUPERVISOR RESULTS
+    # ADDITIONAL MONITORING FIELDS
     transaction_id: Optional[str]  # Transaction ID for monitoring
     transaction_data: Optional[Dict[str, Any]]  # Transaction details
-    transaction_risk_analysis: Optional[Dict[str, Any]]  # From monitoring supervisor
-    customer_history_analysis: Optional[Dict[str, Any]]  # From monitoring supervisor
-    policy_compliance_check: Optional[Dict[str, Any]]  # From monitoring supervisor
-    risk_scoring_results: Optional[Dict[str, Any]]  # From monitoring supervisor
-    final_decision: Optional[str]  # From monitoring supervisor ("pass" or "investigation_required")
-    decision_reasoning: Optional[List[str]]  # From monitoring supervisor
-    risk_level: Optional[str]  # From monitoring supervisor ("LOW", "MEDIUM", "HIGH")
     
     # Master completion
     final_result: Optional[Dict[str, Any]]

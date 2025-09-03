@@ -13,6 +13,7 @@ from ..base import NewsIntelligenceService
 logger = logging.getLogger(__name__)
 
 # Pydantic models for structured output
+
 class KYCComplianceResponse(BaseModel):
     """Schema for KYC/AML compliance responses synthesized from search results"""
     # Primary response

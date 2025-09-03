@@ -1820,10 +1820,20 @@ CUSTOMER LIMITS CONTEXT:
 - Annual Trading Limit: ${selected_customer["annual_trading_limit"]}
 
 AMOUNT GENERATION STRATEGY:
-- LOW risk + small: Stay well within single transaction limit (50-80% of limit)
-- LOW risk + medium: Approach but don't exceed single transaction limit (80-95% of limit)  
-- MEDIUM risk + any range: Slightly exceed single transaction limit (110-150% of limit)
-- HIGH risk + any range: Significantly exceed limits (200-500% of single transaction limit)
+CRITICAL RULES:
+- LOW RISK: Must stay within ALL customer limits (no limit violations allowed)
+- HIGH RISK: Should exceed monthly limits to trigger EDD requirement
+
+Customer Limits Analysis:
+- Single Transaction Limit: ${selected_customer["single_transaction_limit"]}
+- Monthly Volume Limit: ${selected_customer["expected_monthly_volume"]}
+- Annual Trading Limit: ${selected_customer["annual_trading_limit"]}
+- SAFE LOW-RISK MAXIMUM: ${float(min(selected_customer["single_transaction_limit"], selected_customer["expected_monthly_volume"])):.0f} (smaller of single/monthly limits)
+
+TRANSACTION AMOUNT RULES:
+- LOW risk + small: 30-50% of safe maximum (${float(min(selected_customer["single_transaction_limit"], selected_customer["expected_monthly_volume"])) * 0.3:.0f} - ${float(min(selected_customer["single_transaction_limit"], selected_customer["expected_monthly_volume"])) * 0.5:.0f})
+- LOW risk + medium: 60-85% of safe maximum (${float(min(selected_customer["single_transaction_limit"], selected_customer["expected_monthly_volume"])) * 0.6:.0f} - ${float(min(selected_customer["single_transaction_limit"], selected_customer["expected_monthly_volume"])) * 0.85:.0f})
+- HIGH risk + any range: Exceed monthly limit to trigger EDD (${float(selected_customer["expected_monthly_volume"]) * 1.2:.0f} - ${float(selected_customer["expected_monthly_volume"]) * 2.5:.0f})
 
 IMPORTANT: Only use REAL customer data - no fallback amounts or mock data generation.
 

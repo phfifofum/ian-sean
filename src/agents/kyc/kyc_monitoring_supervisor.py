@@ -31,6 +31,26 @@ from .kyc_state_schemas import (
 )
 from utils.elastic_and_neo_search import ElasticAndNeoSearch
 
+# Policy Compliance Schema
+class PolicyComplianceDecision(BaseModel):
+    """Schema for structured policy compliance violation extraction"""
+    # Core decision
+    compliance_status: str = Field(description="Overall compliance status: 'COMPLIANT', 'VIOLATIONS_DETECTED', or 'REQUIRES_REVIEW'")
+    decision: str = Field(description="Final recommendation: 'APPROVED', 'FLAGGED_FOR_REVIEW', or 'REJECTED'")
+    
+    # Specific violations (structured codes)
+    compliance_violations: List[str] = Field(description="List of specific violation codes, e.g., ['pep_enhanced_monitoring_required', 'exceeds_low_risk_threshold']")
+    violation_details: Dict[str, str] = Field(description="Map of violation code to detailed explanation")
+    
+    # Reasoning
+    risk_factors: List[str] = Field(description="List of identified risk factors")
+    positive_factors: List[str] = Field(description="List of positive compliance factors")
+    decision_reasoning: str = Field(description="Clear explanation of the compliance decision")
+    
+    # Actions required
+    required_actions: List[str] = Field(description="Specific actions needed if violations detected")
+    monitoring_requirements: List[str] = Field(description="Ongoing monitoring requirements")
+
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
@@ -382,8 +402,10 @@ class SimpleMonitoringSupervisor:
             policy_compliance = state.get("policy_compliance_check", {})
             risk_scoring = state.get("risk_scoring_results", {})
             
-            # Get qualitative risk level from risk scoring with safe fallback
-            final_risk_level = risk_scoring.get("risk_level", "HIGH")  # Conservative default
+            # Get qualitative risk level from risk scoring - NO FALLBACKS
+            final_risk_level = risk_scoring.get("risk_level")
+            if not final_risk_level:
+                raise ValueError(f"Risk scoring engine failed to provide risk_level. State: {risk_scoring}")
             
             # Make final decision based on qualitative risk assessment (LOW vs HIGH only)
             if final_risk_level == "HIGH":
@@ -547,12 +569,9 @@ class SimpleMonitoringSupervisor:
             logger.info(f"   Delivery Address: {delivery_address}")
             logger.info(f"✅ Step 4 Complete: Customer context built")
             
-            logger.info("📋 Step 5: Initializing default risk values...")
-            # Initialize default values in case of early failure
-            risk_level = "HIGH"  # Conservative default
-            risk_reasoning = "Analysis incomplete - defaulting to HIGH risk for safety"
-            llm_risk_decision = "Analysis not completed"
-            logger.info(f"✅ Step 5 Complete: Default values set - risk_level={risk_level}")
+            logger.info("📋 Step 5: Preparing for LLM risk analysis...")
+            # NO DEFAULT VALUES - let errors propagate if LLM fails
+            logger.info(f"✅ Step 5 Complete: Ready for LLM analysis")
             
             # Comprehensive LLM transaction risk analysis prompt
             transaction_risk_prompt = f"""
@@ -630,18 +649,14 @@ DECISION:"""
                     risk_level = "LOW" 
                     risk_reasoning = "LLM found no significant transaction risk factors"
                 else:
-                    # Fallback if LLM response unclear
-                    risk_level = "HIGH"  # Conservative default
-                    risk_reasoning = f"LLM response unclear: {llm_risk_decision} - defaulting to HIGH risk"
+                    # NO FALLBACKS - raise error for unclear responses
+                    raise ValueError(f"LLM returned unclear risk assessment: {llm_risk_decision}. Expected 'LOW RISK' or 'HIGH RISK'.")
                 logger.info(f"✅ Step 7 Complete: Risk level determined - {risk_level}")
                 
             except Exception as llm_error:
                 logger.error(f"❌ Step 6 FAILED: LLM transaction risk analysis failed: {llm_error}")
-                # Conservative fallback
-                risk_level = "HIGH"
-                risk_reasoning = f"LLM analysis failed - defaulting to HIGH risk for safety"
-                llm_risk_decision = "LLM analysis unavailable"
-                logger.info(f"✅ Step 6 Fallback: Using conservative defaults - risk_level={risk_level}")
+                # NO FALLBACKS - let the error propagate
+                raise llm_error
             
             logger.info("📋 Step 8: Building analysis result...")
             analysis_result = {
@@ -780,13 +795,28 @@ DECISION:"""
                 logger.info(f"⚠️ Customer has non-compliant status: {compliance_status}")
             
             # Source of Wealth/Funds Issues
-            if not (customer_profile.declared_source_of_wealth if customer_profile else ''):
-                customer_risk_indicators.append("undeclared_source_of_wealth")
-                logger.info(f"⚠️ Customer has not declared source of wealth")
+            logger.info(f"🔍 DEBUGGING SOURCE OF WEALTH:")
+            logger.info(f"   customer_profile exists: {customer_profile is not None}")
+            if customer_profile:
+                logger.info(f"   customer_profile.declared_source_of_wealth value: {repr(getattr(customer_profile, 'declared_source_of_wealth', 'ATTRIBUTE_NOT_FOUND'))}")
+                logger.info(f"   direct access: {repr(customer_profile.declared_source_of_wealth)}")
                 
-            if (customer_profile.source_verification_status if customer_profile else 'pending') != 'verified':
+            declared_source_value = customer_profile.declared_source_of_wealth if customer_profile else ''
+            logger.info(f"   final declared_source_value: {repr(declared_source_value)}")
+            
+            if not declared_source_value:
+                customer_risk_indicators.append("undeclared_source_of_wealth")
+                logger.info(f"⚠️ Customer has not declared source of wealth - value was: {repr(declared_source_value)}")
+            else:
+                logger.info(f"✅ Customer has declared source of wealth: {declared_source_value[:100]}...")
+                
+            verification_status = customer_profile.source_verification_status if customer_profile else 'pending'
+            logger.info(f"🔍 Source verification status: {repr(verification_status)}")
+            if verification_status != 'verified':
                 customer_risk_indicators.append("unverified_source_of_funds")
-                logger.info(f"⚠️ Customer source of funds not verified")
+                logger.info(f"⚠️ Customer source of funds not verified - status: {verification_status}")
+            else:
+                logger.info(f"✅ Customer source of funds verified")
             
             # TRADING VOLUME & FREQUENCY ANALYSIS (customer profile limits vs transaction history)
             logger.info(f"📈 Trading Volume Analysis:")
@@ -829,10 +859,7 @@ DECISION:"""
                         customer_risk_indicators.append("exceeds_monthly_volume_limit")
                         logger.info(f"⚠️ Transaction would exceed monthly volume limit (£{projected_month_total:,.2f} > £{expected_monthly_volume:,.2f})")
                         
-                    # Flag if single transaction is disproportionately large
-                    if current_amount > (expected_monthly_volume * 0.5):  
-                        customer_risk_indicators.append("large_proportion_of_monthly_volume")
-                        logger.info(f"⚠️ Single transaction >50% of monthly volume (£{current_amount:,.2f} vs £{expected_monthly_volume:,.2f})")
+                    # REMOVED: Proportional monthly volume check - only care about declared limits
                 
                 # Check cumulative annual limits
                 if annual_trading_limit > 0:
@@ -1032,12 +1059,13 @@ Provide a structured analysis with specific policy search recommendations.
                 
             except Exception as llm_error:
                 logger.error(f"LLM policy strategy analysis failed: {llm_error}")
-                llm_policy_strategy = "LLM analysis unavailable - using fallback analysis"
+                # NO FALLBACKS - let the error propagate
+                raise llm_error
             
             # Step 3: Execute Targeted Policy Searches Based on LLM Strategy
             logger.info("🔍 Phase 2: Targeted Policy Searches")
             
-            # Extract search queries from LLM strategy (or use fallback)
+            # Execute targeted policy searches based on LLM strategy
             policy_searches = [
                 f"KYC approval requirements {customer_risk_level} risk customer transaction £{transaction_amount}",
                 f"{payment_method} payment method compliance thresholds precious metals",
@@ -1110,35 +1138,59 @@ Provide a structured compliance decision with clear reasoning.
 """
             
             try:
+                # Step 1: Get natural language compliance analysis
+                logger.info("🔍 STEP 1: Requesting natural language compliance analysis from LLM...")
                 policy_decision_response = await policy_llm.ainvoke([
                     SystemMessage(content="You are a compliance expert making final policy compliance decisions based on search results."),
                     HumanMessage(content=policy_application_prompt)
                 ])
                 
                 llm_compliance_decision = policy_decision_response.content
-                logger.info(f"✅ LLM Compliance Decision: {llm_compliance_decision[:500]}...")
+                logger.info(f"✅ STEP 1 COMPLETE: Natural language compliance analysis received")
+                logger.info(f"📝 Natural Language Decision (first 500 chars): {llm_compliance_decision[:500]}...")
+                logger.info(f"📊 Natural Language Decision Length: {len(llm_compliance_decision)} characters")
                 
-                # Extract compliance violations from LLM response (simple pattern matching)
-                compliance_violations = []
-                llm_decision_lower = llm_compliance_decision.lower()
+                # Step 2: Extract structured data from natural language response
+                logger.info("🔍 STEP 2: Creating structured output LLM for data extraction...")
+                structured_llm = policy_llm.with_structured_output(PolicyComplianceDecision)
                 
-                # Pattern matching for common violation types
-                if "transaction_requires_kyc_approval" in llm_decision_lower or "kyc approval" in llm_decision_lower:
-                    compliance_violations.append("transaction_requires_kyc_approval")
-                if "pep_enhanced_monitoring" in llm_decision_lower or "pep monitoring" in llm_decision_lower:
-                    compliance_violations.append("pep_enhanced_monitoring_required") 
-                if "identity_verification" in llm_decision_lower:
-                    compliance_violations.append("identity_verification_required")
-                if "sanctions" in llm_decision_lower and "prohibition" in llm_decision_lower:
-                    compliance_violations.append("sanctions_match_prohibition")
-                if "high_risk_payment" in llm_decision_lower:
-                    compliance_violations.append("high_risk_payment_requires_kyc")
-                if "threshold" in llm_decision_lower and "exceed" in llm_decision_lower:
-                    compliance_violations.append(f"exceeds_{customer_risk_level.lower()}_risk_threshold")
-                    
-                # Fallback: if LLM indicates violations but we can't parse them
-                if ("reject" in llm_decision_lower or "violation" in llm_decision_lower) and not compliance_violations:
-                    compliance_violations.append("llm_identified_policy_violation")
+                extraction_prompt = f"""
+                Extract structured compliance information from this natural language compliance analysis:
+
+                NATURAL LANGUAGE ANALYSIS:
+                {llm_compliance_decision}
+
+                EXTRACTION INSTRUCTIONS:
+                - Set compliance_status to 'COMPLIANT' if no violations, 'VIOLATIONS_DETECTED' if violations found, 'REQUIRES_REVIEW' if unclear
+                - Set decision to 'APPROVED', 'FLAGGED_FOR_REVIEW', or 'REJECTED' based on the analysis
+                - Extract specific violation codes (e.g., 'pep_enhanced_monitoring_required', 'exceeds_low_risk_threshold')
+                - Include detailed explanations in violation_details mapping
+                - List all positive and negative factors mentioned
+                - Extract required actions and monitoring requirements
+                - Provide clear decision reasoning
+
+                Focus on extracting factual compliance information without changing the underlying analysis.
+                """
+                
+                logger.info("🔍 STEP 2: Sending extraction prompt to structured LLM...")
+                logger.info(f"📝 Extraction Prompt Length: {len(extraction_prompt)} characters")
+                
+                structured_decision = await structured_llm.ainvoke([
+                    SystemMessage(content="You are a compliance data extractor. Extract structured information from natural language compliance decisions."),
+                    HumanMessage(content=extraction_prompt)
+                ])
+                
+                logger.info("✅ STEP 2 COMPLETE: Structured data extraction received")
+                logger.info(f"📊 Structured Compliance Status: {structured_decision.compliance_status}")
+                logger.info(f"📊 Structured Decision: {structured_decision.decision}")
+                logger.info(f"📊 Structured Violations: {structured_decision.compliance_violations}")
+                logger.info(f"📊 Structured Violation Count: {len(structured_decision.compliance_violations)}")
+                logger.info(f"📊 Structured Risk Factors: {structured_decision.risk_factors}")
+                logger.info(f"📊 Structured Positive Factors: {structured_decision.positive_factors}")
+                logger.info(f"📝 Structured Decision Reasoning: {structured_decision.decision_reasoning}")
+                
+                compliance_violations = structured_decision.compliance_violations
+                logger.info(f"📋 FINAL EXTRACTION RESULT: {structured_decision.compliance_status} - {len(compliance_violations)} violations detected")
                 
             except Exception as llm_error:
                 logger.error(f"LLM compliance decision failed: {llm_error}")
@@ -1156,6 +1208,7 @@ Provide a structured compliance decision with clear reasoning.
                 "is_pep": is_pep,
                 "sanctions_match": sanctions_match,
                 "edd_required": edd_required,
+                "compliance_status": structured_decision.compliance_status if 'structured_decision' in locals() else None,
                 "analysis_timestamp": datetime.now().isoformat(),
                 # LLM reasoning chain for audit trail
                 "llm_reasoning_chain": {
@@ -1251,10 +1304,15 @@ FINAL RISK DETERMINATION CRITERIA:
    - Evaluate if transaction patterns suggest money laundering or sanctions evasion
 
 3. OVERALL RISK PROFILE:
-   - HIGH RISK if ANY worker identified significant risks
-   - HIGH RISK if compliance violations exist
-   - HIGH RISK if transaction pattern is suspicious or unusual
-   - LOW RISK only if all analyses indicate normal, compliant transaction
+   CRITICAL: Consider BOTH customer risk level AND transaction risk level together:
+   
+   - LOW RISK if: Low-risk customer + transaction within normal patterns (minor limit violations acceptable for established low-risk customers)
+   - LOW RISK if: Customer risk level is LOW AND transaction risk level is LOW/UNKNOWN (no significant suspicious activity)
+   - HIGH RISK if: High-risk customer profile (PEPs, sanctions matches, adverse media)
+   - HIGH RISK if: Significant compliance violations (major limit breaches, suspicious patterns, cross-border issues)
+   - HIGH RISK if: Transaction shows money laundering indicators or sanctions evasion patterns
+   
+   BALANCE: A low-risk customer with a low-risk transaction should generally result in LOW overall risk, even with minor administrative violations
 
 Based on your comprehensive assessment, return ONLY:
 - "LOW RISK" - if transaction can proceed without Enhanced Due Diligence
@@ -1293,18 +1351,13 @@ FINAL DECISION:"""
                     recommendation = "pass"
                     risk_reasoning = "LLM determined LOW risk based on comprehensive analysis"
                 else:
-                    # Conservative fallback if LLM response unclear
-                    final_risk_level = "HIGH"
-                    recommendation = "edd_required"
-                    risk_reasoning = f"LLM response unclear: {llm_final_decision} - defaulting to HIGH risk"
+                    # NO FALLBACKS - raise error for unclear responses
+                    raise ValueError(f"LLM returned unclear final risk assessment: {llm_final_decision}. Expected 'LOW RISK' or 'HIGH RISK'.")
                 
             except Exception as llm_error:
                 logger.error(f"LLM final risk assessment failed: {llm_error}")
-                # Conservative fallback
-                final_risk_level = "HIGH"
-                recommendation = "edd_required"
-                risk_reasoning = f"LLM analysis failed - defaulting to HIGH risk for safety"
-                llm_final_decision = "LLM analysis unavailable"
+                # NO FALLBACKS - let the error propagate
+                raise llm_error
             
             logger.info(f"📊 FINAL RISK ASSESSMENT:")
             logger.info(f"   Final Risk Level: {final_risk_level}")

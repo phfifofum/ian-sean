@@ -357,11 +357,23 @@ ${kycWorkflow.onboarding_policies_used?.length > 0 ?
     const analysisDetails = kycResult.analysis_details || {};
     const transactionRiskAnalysis = analysisDetails.transaction_risk || {};
     const customerHistoryAnalysis = analysisDetails.customer_history || {};
-    const policyComplianceAnalysis = analysisDetails.policy_compliance || {};
+    // FIX: Policy compliance data is in kycResult.policy_compliance_check, not analysisDetails.policy_compliance
+    const policyComplianceAnalysis = kycResult.policy_compliance_check || {};
     const riskScoringResults = analysisDetails.risk_scoring || {};
     
-    // Extract specific checks and policies - CORRECTED PATHS
-    const checkedPolicies = policyComplianceAnalysis.checked_policies || [];
+    // DEBUG: Check where policy compliance data actually is
+    console.log('🔍 FULL KYC RESULT KEYS:', Object.keys(kycResult));
+    console.log('🔍 ANALYSIS DETAILS KEYS:', Object.keys(analysisDetails));
+    console.log('🔍 POLICY COMPLIANCE CHECK:', kycResult.policy_compliance_check);
+    console.log('🔍 COMPLIANCE STATUS FIELD DEBUG:', {
+      'policyComplianceAnalysis': policyComplianceAnalysis,
+      'compliance_status_raw': policyComplianceAnalysis.compliance_status,
+      'compliance_status_lowercase': policyComplianceAnalysis.compliance_status?.toLowerCase(),
+      'is_compliant_check': policyComplianceAnalysis.compliance_status?.toLowerCase() === 'compliant'
+    });
+    
+    // Extract specific checks and policies - FIXED FIELD NAMES FROM BACKEND
+    const checkedPolicies = policyComplianceAnalysis.policy_searches_conducted || [];
     const violations = policyComplianceAnalysis.compliance_violations || [];
     // Use backend's qualitative risk determinations from policy-based decisions
     const transactionRiskLevel = transactionRiskAnalysis.risk_level || 
@@ -471,13 +483,13 @@ ${decisionReasoning.length > 0 ? `• **Decision Reasoning:** ${decisionReasonin
 • **Historical Average:** ${customerHistoryAnalysis.historical_average ? '$' + customerHistoryAnalysis.historical_average.toLocaleString() : 'N/A'}
 • **Current Transaction:** $${saleData.sale?.total_amount ? saleData.sale.total_amount.toLocaleString() : '0'}
 • **Deviation:** ${customerHistoryAnalysis.deviation_percentage ? '+' + customerHistoryAnalysis.deviation_percentage.toFixed(0) + '%' : 'Within normal range'}
-• **Pattern Assessment:** ${customerHistoryAnalysis.risk_level === 'low' ? '✅ Consistent with customer profile' : '⚠️ Deviation from normal patterns'}
+• **Pattern Assessment:** ${(!customerHistoryAnalysis.deviation_percentage || customerHistoryAnalysis.deviation_percentage < 50) ? '✅ Consistent with customer profile' : '⚠️ Deviation from normal patterns'}
 
 **📋 Policy Compliance Review:**
 • **Policies Checked:** ${checkedPolicies.length > 0 ? checkedPolicies.map(policy => policy.replace(/_/g, ' ').toUpperCase()).join(', ') : 'Standard KYC/AML policies'}
 • **Violations Found:** ${violations.length > 0 ? violations.join(', ') : '✅ None - Full compliance maintained'}
-• **Compliance Status:** ${policyComplianceAnalysis.compliance_status === 'compliant' ? '✅ FULLY COMPLIANT' : '⚠️ ISSUES DETECTED'}
-• **Regulatory Requirements:** ${policyComplianceAnalysis.compliance_status === 'compliant' ? '✅ All requirements met' : '❌ Additional documentation required'}
+• **Compliance Status:** ${policyComplianceAnalysis.compliance_status?.toLowerCase() === 'compliant' ? '✅ FULLY COMPLIANT' : '⚠️ ISSUES DETECTED'}
+• **Regulatory Requirements:** ${policyComplianceAnalysis.compliance_status?.toLowerCase() === 'compliant' ? '✅ All requirements met' : '❌ Additional documentation required'}
 
 🛡️ **Compliance Summary:**
 • **Database Entry:** ✅ Sale recorded in PostgreSQL
