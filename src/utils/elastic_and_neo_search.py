@@ -784,7 +784,7 @@ async def db_search(content_storage, intelligence_service, query: str, search_ty
     Convenience function for dual-tier database searches
     """
     search_util = ElasticAndNeoSearch(content_storage, intelligence_service, graph_service, elasticsearch_index=elasticsearch_index, neo4j_domain_config=neo4j_domain_config)
-    return await search_util.db_search(query, search_type, graph_service=graph_service, **kwargs)
+    return await search_util.db_search(query, agent_type=search_type, **kwargs)
 
 # Alias for backwards compatibility
 SearchUtil = ElasticAndNeoSearch
