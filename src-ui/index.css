@@ -1623,7 +1623,7 @@ body {
 
 .message-bubble {
   margin-bottom: 1.5rem;
-  max-width: 65%;
+  max-width: 75%;
   width: fit-content;
   word-wrap: break-word;
   overflow-wrap: break-word;
