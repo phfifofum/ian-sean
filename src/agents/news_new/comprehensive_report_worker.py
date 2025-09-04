@@ -14,6 +14,8 @@ from datetime import datetime
 from elasticsearch import AsyncElasticsearch
 from services.news.intelligence import LocalIntelligenceService
 from services.news.elasticsearch_storage import ElasticsearchContentStorage
+from brand_guidelines.loader import load_brand_guidelines
+from utils.llm_models import get_claude_4_opus
 
 logger = logging.getLogger(__name__)
 
@@ -208,10 +210,19 @@ class ComprehensiveReportWorker:
                 agent_type="comprehensive",
                 limit=10,  # COMPREHENSIVE: Use more sources for comprehensive analysis
                 search_mode=search_params.get("search_mode", "term"),
-                sort_by=search_params.get("sort_by", "relevance")
+                sort_by=search_params.get("sort_by", "relevance"),
+                days_back=search_params.get("days_back"),
+                sentiment_filter=search_params.get("sentiment_filter"),
+                source_filter=search_params.get("source_filter"),
+                topics_filter=search_params.get("topics_filter")
             )
             
+            logger.info(f"🔍 DEBUG: Search result success: {search_result.get('success')}")
+            logger.info(f"🔍 DEBUG: Search result keys: {list(search_result.keys())}")
+            logger.info(f"🔍 DEBUG: final_total_results count: {len(search_result.get('final_total_results', []))}")
+            
             if not search_result.get("success") or not search_result.get("final_total_results"):
+                logger.warning(f"⚠️ Search failed or no results: success={search_result.get('success')}, final_total_results={len(search_result.get('final_total_results', []))}")
                 return {
                     "success": False,
                     "error": "No relevant articles found",
@@ -265,8 +276,17 @@ Please create a professional news report that:
 
 Generate a well-structured comprehensive report:"""
 
-            response = await self.intelligence_service.llm.ainvoke([
-                SystemMessage(content="You are a professional financial news analyst creating comprehensive market reports."),
+            # Load brand guidelines and create system prompt
+            brand_guidelines = load_brand_guidelines()
+            system_prompt = f"You are a professional financial news analyst creating comprehensive market reports.\n\nIMPORTANT: Follow these writing guidelines strictly:\n\n{brand_guidelines}"
+            
+            logger.info(f"📝 SYSTEM PROMPT: {system_prompt}")
+            logger.info(f"📝 CONTENT PROMPT: {report_prompt}")
+            
+            # Use Claude 4.1 Opus for better content generation
+            opus_llm = get_claude_4_opus()
+            response = await opus_llm.ainvoke([
+                SystemMessage(content=system_prompt),
                 HumanMessage(content=report_prompt)
             ])
             

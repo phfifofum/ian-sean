@@ -19,20 +19,20 @@ def load_brand_guidelines() -> str:
     with open(writing_guidelines_path, 'r') as f:
         writing_guidelines = f.read().strip()
     
-    # Replace hardcoded date with current date
+    # Get current date for dynamic injection
     current_date = datetime.now().strftime("%B %d, %Y")
-    writing_guidelines = writing_guidelines.replace(
-        "Today's date: September 4, 2025", 
-        f"Today's date: {current_date}"
-    )
     
-    # Format as XML for prompt injection
+    # Format as XML for prompt injection with dynamic date context
     formatted_guidelines = f"""<business-context>
 {business_context}
 </business-context>
 
 <writing-guidelines>
 {writing_guidelines}
+
+## CURRENT DATE CONTEXT
+- Today's date: {current_date}
+- Make anything timely related to {current_date}. When referencing "today," "this week," "recent," "last 24 hours," or any time-sensitive information, base it on {current_date}
 </writing-guidelines>"""
     
     return formatted_guidelines

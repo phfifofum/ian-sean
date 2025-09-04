@@ -107,7 +107,11 @@ class ShortLinkedInWorker:
                         agent_type="linkedin_short",
                         limit=1,  # SHORT FORM: Only get 1 article
                         search_mode=search_params.get("search_mode", "term"),
-                        sort_by=search_params.get("sort_by", "relevance")
+                        sort_by=search_params.get("sort_by", "relevance"),
+                        days_back=search_params.get("days_back"),
+                        sentiment_filter=search_params.get("sentiment_filter"),
+                        source_filter=search_params.get("source_filter"),
+                        topics_filter=search_params.get("topics_filter")
                     )
                     
                     if search_result.get("success") and search_result.get("final_total_results"):
@@ -158,10 +162,12 @@ Return both the LinkedIn post content AND confirm you used source number 1."""
             brand_guidelines = load_brand_guidelines()
             
             # ALWAYS use short form system prompt - this is the SHORT FORM worker
-            system_prompt = f"You are a professional LinkedIn content creator for the financial industry. You MUST create actual short LinkedIn post content. Never explain why you can't do something. Always generate a real professional LinkedIn post under 300 characters, even if sources are limited. Focus on key market insights and make it engaging.\n\n{brand_guidelines}"
+            system_prompt = f"You are a professional LinkedIn content creator for the financial industry. You MUST create actual short LinkedIn post content. Never explain why you can't do something. Always generate a real professional LinkedIn post under 300 characters, even if sources are limited. Focus on key market insights and make it engaging.\n\nIMPORTANT: Follow these writing guidelines strictly:\n\n{brand_guidelines}"
             
             logger.info(f"📝 Sending prompt to Claude with {len(sources_used)} sources")
             logger.info(f"📝 Content format: {content_format}, Word count: {word_count}")
+            logger.info(f"📝 SYSTEM PROMPT: {system_prompt}")
+            logger.info(f"📝 CONTENT PROMPT: {content_prompt}")
             
             # Use structured output to get content and sources used
             structured_llm = self.intelligence_service.llm.with_structured_output(LinkedInPostResponse)

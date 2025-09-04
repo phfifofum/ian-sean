@@ -9,6 +9,7 @@ from typing import Dict, List, Optional
 from pydantic import BaseModel, Field
 from langchain_anthropic import ChatAnthropic
 from ..base import NewsIntelligenceService
+from utils.llm_models import get_claude_4_opus
 
 logger = logging.getLogger(__name__)
 

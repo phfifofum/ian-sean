@@ -16,12 +16,13 @@ load_dotenv()
 # Model Names - Claude 4 Family (Latest 2025)
 CLAUDE_4_SONNET = "claude-sonnet-4-20250514"  # Claude 4 Sonnet latest
 CLAUDE_4_OPUS = "claude-4-opus-20250514"  # Claude 4 Opus latest  
+CLAUDE_4_OPUS_41 = "claude-opus-4-1-20250805"  # Claude 4.1 Opus latest (August 2025)
 CLAUDE_4_HAIKU = "claude-4-haiku-20250514"  # Claude 4 Haiku latest
 
 # Default Models
 DEFAULT_MODEL = CLAUDE_4_SONNET
 FAST_MODEL = CLAUDE_4_HAIKU
-PREMIUM_MODEL = CLAUDE_4_OPUS
+PREMIUM_MODEL = CLAUDE_4_OPUS_41  # Use latest Opus 4.1 as premium model
 
 def get_claude_4_sonnet(temperature: float = 0, tools: Optional[List[Any]] = None) -> ChatAnthropic:
     """Get Claude 4 Sonnet model instance"""
@@ -37,11 +38,11 @@ def get_claude_4_sonnet(temperature: float = 0, tools: Optional[List[Any]] = Non
     return llm
 
 def get_claude_4_opus(temperature: float = 0, tools: Optional[List[Any]] = None) -> ChatAnthropic:
-    """Get Claude 4 Opus model instance (most capable)"""
+    """Get Claude 4.1 Opus model instance (most capable)"""
     llm = ChatAnthropic(
-        model=CLAUDE_4_OPUS,
+        model=CLAUDE_4_OPUS_41,
         temperature=temperature,
-        max_tokens=8192
+        max_tokens=32000  # Max output tokens for Opus 4.1
     )
     
     if tools:
@@ -82,11 +83,11 @@ MODEL_INFO = {
         "context_window": 1000000,  # 1M tokens as of 2025
         "use_cases": ["general", "coding", "reasoning", "supervisor", "large_documents"]
     },
-    CLAUDE_4_OPUS: {
-        "name": "Claude 4 Opus", 
-        "description": "Most capable model for complex tasks",
+    CLAUDE_4_OPUS_41: {
+        "name": "Claude 4.1 Opus", 
+        "description": "Most capable model for complex tasks (latest version)",
         "context_window": 200000,
-        "use_cases": ["complex_reasoning", "research", "analysis"]
+        "use_cases": ["complex_reasoning", "research", "analysis", "premium_content_generation"]
     },
     CLAUDE_4_HAIKU: {
         "name": "Claude 4 Haiku",

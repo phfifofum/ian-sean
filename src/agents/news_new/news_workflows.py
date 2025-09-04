@@ -392,9 +392,9 @@ Which specialized agent should handle this request? Use the route_to_news_agent 
     }
 
 # Import the separate worker files
-from .comprehensive_news_worker import create_comprehensive_news_worker
-from .linkedin_long_form_worker import create_linkedin_long_form_worker
-from .short_form_worker import create_short_form_worker
+from .comprehensive_report_worker import create_comprehensive_report_worker
+from .linkedin_article_worker import create_linkedin_article_worker
+from .short_linkedin_worker import create_short_linkedin_worker
 from .daily_crawl_worker import create_daily_crawl_worker
 
 # ==================== WORKER NODES ====================
@@ -411,13 +411,30 @@ async def comprehensive_news_agent_node(state: NewsMasterState) -> Dict[str, Any
     
     try:
         # Create and initialize the worker
-        worker = await create_comprehensive_news_worker()
+        worker = await create_comprehensive_report_worker()
         
-        # Process research query
+        # Process research query - use parsed time range from supervisor
+        time_range = state.get("time_range")
+        days_back = 7  # Default fallback
+        
+        # Convert time range to days_back
+        if time_range:
+            if "24 hours" in time_range or "today" in time_range:
+                days_back = 1
+            elif "2 days" in time_range:
+                days_back = 2  
+            elif "3 days" in time_range:
+                days_back = 3
+            elif "week" in time_range:
+                days_back = 7
+            elif "month" in time_range:
+                days_back = 30
+            logger.info(f"📅 Using parsed time range '{time_range}' → {days_back} days back")
+        
         result = await worker.process_research_query(
             user_query=user_query,
             search_keywords=search_keywords,
-            days_back=7
+            days_back=days_back
         )
         
         if result.get("success"):
@@ -459,15 +476,32 @@ async def linkedin_long_form_agent_node(state: NewsMasterState) -> Dict[str, Any
     
     try:
         # Create and initialize the worker
-        worker = await create_linkedin_long_form_worker()
+        worker = await create_linkedin_article_worker()
         
-        # Generate LinkedIn content
-        result = await worker.generate_linkedin_content(
+        # Generate LinkedIn article - use parsed time range from supervisor
+        time_range = state.get("time_range")
+        days_back = 7  # Default fallback
+        
+        # Convert time range to days_back  
+        if time_range:
+            if "24 hours" in time_range or "today" in time_range:
+                days_back = 1
+            elif "2 days" in time_range:
+                days_back = 2  
+            elif "3 days" in time_range:
+                days_back = 3
+            elif "week" in time_range:
+                days_back = 7
+            elif "month" in time_range:
+                days_back = 30
+            logger.info(f"📅 LINKEDIN ARTICLE: Using parsed time range '{time_range}' → {days_back} days back")
+        
+        result = await worker.generate_linkedin_article(
             topic=user_query,
-            target_audience=target_audience,
             word_count=word_count,
-            tone="professional",
-            style="thought_leadership"
+            style="thought_leadership",
+            include_sources=True,
+            days_back=days_back
         )
         
         if result.get("success"):
@@ -516,14 +550,32 @@ async def short_form_agent_node(state: NewsMasterState) -> Dict[str, Any]:
     
     try:
         # Create and initialize the worker
-        worker = await create_short_form_worker()
+        worker = await create_short_linkedin_worker()
         
-        # Generate short-form content
+        # Generate short-form content - use parsed time range from supervisor
+        time_range = state.get("time_range")
+        days_back = 7  # Default fallback
+        
+        # Convert time range to days_back  
+        if time_range:
+            if "24 hours" in time_range or "today" in time_range:
+                days_back = 1
+            elif "2 days" in time_range:
+                days_back = 2  
+            elif "3 days" in time_range:
+                days_back = 3
+            elif "week" in time_range:
+                days_back = 7
+            elif "month" in time_range:
+                days_back = 30
+            logger.info(f"📅 SHORT FORM: Using parsed time range '{time_range}' → {days_back} days back")
+        
         result = await worker.generate_short_content(
             topic=user_query,
             content_format=content_format,
             word_count=word_count,
-            include_sources=True
+            include_sources=True,
+            days_back=days_back
         )
         
         if result.get("success"):

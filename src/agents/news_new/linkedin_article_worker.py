@@ -14,6 +14,7 @@ from datetime import datetime
 from elasticsearch import AsyncElasticsearch
 from services.news.intelligence import LocalIntelligenceService
 from brand_guidelines.loader import load_brand_guidelines
+from utils.llm_models import get_claude_4_opus
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +108,11 @@ class LinkedInArticleWorker:
                         agent_type="linkedin_long",
                         limit=5,  # LONG FORM: Use multiple sources for comprehensive analysis
                         search_mode=search_params.get("search_mode", "term"),
-                        sort_by=search_params.get("sort_by", "relevance")
+                        sort_by=search_params.get("sort_by", "relevance"),
+                        days_back=search_params.get("days_back"),
+                        sentiment_filter=search_params.get("sentiment_filter"),
+                        source_filter=search_params.get("source_filter"),
+                        topics_filter=search_params.get("topics_filter")
                     )
                     
                     if search_result.get("success") and search_result.get("final_total_results"):
@@ -134,47 +139,65 @@ class LinkedInArticleWorker:
             from typing import List
 
             class LinkedInArticleResponse(BaseModel):
+                reasoning: str = Field(description="Your step-by-step thinking process about brand guideline compliance, including what patterns to avoid")
                 content: str = Field(description="The LinkedIn article content (800-1500 words)")
                 title: str = Field(description="Compelling article title")
                 sources_referenced: List[int] = Field(description="List of source numbers (1-based) that were actually used to create this content")
+                brand_compliance_check: str = Field(description="Final assessment: any brand guideline violations found in the content, or 'COMPLIANT' if none")
 
             content_prompt = f"""Write a professional LinkedIn article about: {topic}
 
 Rules:
 - Target {word_count} words (800-1500 word range)
-- Professional tone for financial industry leaders
+- Write like Martin Lewis - direct, conversational, practical
+- NEVER use em dashes or hyphens for asides - use brackets instead
+- NEVER use "it's not X, it's Y" sentence structures
+- NO corporate speak like "this represents," "this signals"
 - Include comprehensive analysis and insights
 - Structure with clear sections and subheadings
 - Generate a compelling title
-- Make it thought leadership quality
 - Use the sources provided below for factual backing
 
 Available sources:
 {sources_context}
 
-Return the article content, a compelling title, AND which source numbers you actually referenced to create the content."""
+IMPORTANT: In the reasoning field, show your step-by-step thinking about brand guideline compliance. Think through:
+- How to avoid "it's not X, it's Y" or "That's not X. That's Y" patterns
+- Using brackets instead of em dashes or hyphens for asides
+- Avoiding corporate speak like "this represents," "this signals"
+- Writing in Martin Lewis style - direct, conversational, practical
+- Avoiding dramatic contrasting structures
+
+Include your thinking process in the reasoning field, then write compliant content."""
             
             # Load brand guidelines and create system prompt
             brand_guidelines = load_brand_guidelines()
             
             # ALWAYS use long form system prompt - this is the LINKEDIN ARTICLE worker
-            system_prompt = f"You are a professional LinkedIn thought leader and content creator for the financial industry. You MUST create actual long-form LinkedIn article content. Never explain why you can't do something. Always generate a real professional LinkedIn article of {word_count} words, even if sources are limited. Focus on deep analysis, market insights, and thought leadership.\\n\\n{brand_guidelines}"
+            system_prompt = f"You are a professional LinkedIn thought leader and content creator for the financial industry. You MUST create actual long-form LinkedIn article content. Never explain why you can't do something. Always generate a real professional LinkedIn article of {word_count} words, even if sources are limited. Focus on deep analysis, market insights, and thought leadership.\n\nIMPORTANT: Follow these writing guidelines strictly:\n\n{brand_guidelines}"
             
             logger.info(f"📝 Sending prompt to Claude with {len(sources_used)} sources")
             logger.info(f"📝 Content format: LinkedIn Article, Word count: {word_count}")
+            logger.info(f"📝 SYSTEM PROMPT: {system_prompt}")
+            logger.info(f"📝 CONTENT PROMPT: {content_prompt}")
             
-            # Use structured output to get content and sources used
-            structured_llm = self.intelligence_service.llm.with_structured_output(LinkedInArticleResponse)
+            # Use Claude 4.1 Opus with structured output for better content generation
+            opus_llm = get_claude_4_opus()
+            structured_llm = opus_llm.with_structured_output(LinkedInArticleResponse)
             response = await structured_llm.ainvoke([
                 SystemMessage(content=system_prompt),
                 HumanMessage(content=content_prompt)
             ])
             
+            reasoning = response.reasoning
             content = response.content
             title = response.title
             sources_referenced_indices = response.sources_referenced
+            brand_compliance = response.brand_compliance_check
             logger.info(f"📝 Claude response length: {len(content.split())} words")
             logger.info(f"📝 Article title: {title}")
+            logger.info(f"📝 REASONING: {reasoning}")
+            logger.info(f"📝 BRAND COMPLIANCE CHECK: {brand_compliance}")
             
             # Get the actual sources that Claude referenced
             sources_actually_used = []
