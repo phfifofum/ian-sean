@@ -11,7 +11,7 @@ from typing import Dict, Any
 from datetime import datetime
 
 # Import existing services and agents
-from services.base import LocalContentStorage
+from elasticsearch import AsyncElasticsearch
 from services.news.intelligence import LocalIntelligenceService
 from agents.news.linkedin_long_form_agent import LinkedInLongFormAgent
 
@@ -21,21 +21,19 @@ class LinkedInLongFormWorker:
     """Worker that wraps the existing LinkedInLongFormAgent for supervisor use"""
     
     def __init__(self):
-        self.content_storage = None
+        self.es_client = None
         self.intelligence_service = None
         self.agent = None
         logger.info("LinkedIn Long Form Worker initialized")
     
     async def initialize_services(self):
-        """Initialize required services"""
+        """Initialize required services - following KYC agent pattern"""
         try:
-            # Initialize content storage (Elasticsearch) - REQUIRED
-            self.content_storage = LocalContentStorage()
-            await self.content_storage.initialize()
+            # Initialize Elasticsearch client directly (like short form worker)
+            self.es_client = AsyncElasticsearch(["http://localhost:9200"])
             
-            # Verify Elasticsearch is actually available - it's fundamental
-            if not hasattr(self.content_storage, 'es') or self.content_storage.es is None:
-                raise RuntimeError("Elasticsearch is not available - it's fundamental to news operations. Install with: pip install elasticsearch>=8.0.0")
+            # Test connection
+            await self.es_client.info()
             
             # Initialize intelligence service (Claude LLM)
             self.intelligence_service = LocalIntelligenceService()
@@ -49,6 +47,9 @@ class LinkedInLongFormWorker:
             
         except Exception as e:
             logger.error(f"❌ LinkedIn service initialization failed: {e}")
+            logger.error(f"❌ Exception type: {type(e)}")
+            import traceback
+            logger.error(f"❌ Full traceback: {traceback.format_exc()}")
             raise
     
     async def generate_linkedin_content(
@@ -80,17 +81,29 @@ class LinkedInLongFormWorker:
             if not self.agent:
                 await self.initialize_services()
             
+            # Create a mock content storage object for the agent
+            class MockContentStorage:
+                def __init__(self, es_client):
+                    self.es = es_client
+            
+            mock_storage = MockContentStorage(self.es_client)
+            
             # Generate LinkedIn article using existing agent
             content_result = await self.agent.generate_article_from_search(
                 query=topic,
-                content_storage=self.content_storage,
+                content_storage=mock_storage,
                 theme=f"Professional insights on {topic}",
                 style=style,
                 days_back=7
             )
             
+            # Debug logging to understand what we're getting back
+            logger.info(f"🔍 Content result keys: {list(content_result.keys()) if isinstance(content_result, dict) else type(content_result)}")
+            logger.info(f"🔍 Success status: {content_result.get('success') if isinstance(content_result, dict) else 'Not a dict'}")
+            
             if not content_result.get("success"):
                 logger.error(f"❌ LinkedIn content generation failed: {content_result.get('error')}")
+                logger.error(f"🔍 Full error result: {content_result}")
                 return {
                     "success": False,
                     "error": content_result.get("error", "Unknown error"),
@@ -98,21 +111,23 @@ class LinkedInLongFormWorker:
                     "timestamp": datetime.now().isoformat()
                 }
             
-            # Extract and structure the content
-            article_content = content_result.get("article", {})
+            # Extract and structure the content - fix the key access issue
+            # The LinkedInLongFormAgent returns content directly, not nested under "article"
+            article_content = content_result.get("content", "")  # Direct content access
+            article_title = content_result.get("title", f"Professional Insights: {topic}")
             
             # Structure LinkedIn content for supervisor
             linkedin_content = {
-                "content": article_content.get("content", ""),  # Use 'content' key expected by test
-                "post_content": article_content.get("content", ""),  # Keep both for compatibility
-                "title": article_content.get("title", f"Professional Insights: {topic}"),
-                "hook": article_content.get("hook", ""),
+                "content": article_content,  # Use 'content' key expected by test
+                "post_content": article_content,  # Keep both for compatibility
+                "title": article_title,
+                "hook": article_content.split('\n')[0] if article_content else "",  # Use first line as hook
                 "topic": topic,
                 "target_audience": target_audience,  # Fix key name for test compatibility
                 "audience": target_audience,
                 "style": style,
                 "tone": tone,
-                "actual_word_count": len(article_content.get("content", "").split()),
+                "actual_word_count": len(article_content.split()),
                 "target_word_count": word_count,
                 "agent_used": "linkedin_long_form_agent",
                 "elasticsearch_connected": True,
@@ -136,6 +151,7 @@ class LinkedInLongFormWorker:
             }
             
             logger.info(f"✅ LinkedIn content generated - {linkedin_content['actual_word_count']} words")
+            logger.info(f"🔍 Content preview: {article_content[:100]}..." if len(article_content) > 100 else f"🔍 Full content: {article_content}")
             
             return {
                 "success": True,
@@ -148,6 +164,9 @@ class LinkedInLongFormWorker:
             
         except Exception as e:
             logger.error(f"❌ LinkedIn content generation failed: {e}")
+            logger.error(f"🔍 Exception type: {type(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             return {
                 "success": False,
                 "error": f"Content generation error: {str(e)}",

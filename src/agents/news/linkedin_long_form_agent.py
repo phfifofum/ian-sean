@@ -5,6 +5,7 @@ Creates comprehensive LinkedIn articles and thought leadership content from fina
 import logging
 from typing import Dict, Any, Optional, List
 from datetime import datetime
+from utils.query_parser import parse_news_query
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,10 @@ class LinkedInLongFormAgent:
             Dictionary with article content and metadata
         """
         try:
+            # Parse query into structured search parameters
+            search_params = await parse_news_query(query, "linkedin_long")
+            logger.info(f"🔍 Parsed query for LinkedIn long: {query} → {search_params.get('q', query)}")
+            
             # Use centralized search utility
             from utils.elastic_and_neo_search import ElasticAndNeoSearch
             
@@ -42,10 +47,16 @@ class LinkedInLongFormAgent:
                 elasticsearch_index="bullion_articles"  # Explicitly specify bullion articles index
             )
             search_result = await search_util.db_search(
-                query=query,
+                query=search_params.get("q", query),
                 agent_type="linkedin_long",
-                days_back=days_back,
-                limit=10
+                days_back=search_params.get("days_back", days_back),
+                hours_back=search_params.get("hours_back"),
+                limit=search_params.get("limit", 10),
+                search_mode=search_params.get("search_mode", "term"),
+                sort_by=search_params.get("sort_by", "relevance"),
+                sentiment_filter=search_params.get("sentiment_filter"),
+                source_filter=search_params.get("source_filter"),
+                topics_filter=search_params.get("topics_filter")
             )
             
             if not search_result.get("success"):
@@ -137,9 +148,10 @@ Requirements:
 - Avoid clichés and dramatic emphasis
 - Avoid "it's not X, it's Y" constructions
 - Avoid repetitive sentence structures
-- End with a direct, actionable statement
+- End with a "Read more here: [ARTICLE_URL]" section with the primary source URL
 - Include relevant hashtags
 - Written like you're speaking directly to finance professionals
+- MUST include source URLs for credibility
 
 Generate a straightforward, long-form LinkedIn POST that informs and engages:
 """
@@ -148,6 +160,11 @@ Generate a straightforward, long-form LinkedIn POST that informs and engages:
             response = await self.intelligence_service.llm.ainvoke(prompt)
             
             article_content = response.content.strip()
+            
+            # Replace [ARTICLE_URL] placeholder with actual source URL
+            primary_source_url = article_summaries[0].get('url', '') if article_summaries else ''
+            if primary_source_url and '[ARTICLE_URL]' in article_content:
+                article_content = article_content.replace('[ARTICLE_URL]', primary_source_url)
             
             # Extract components
             title = self._extract_title(article_content)
@@ -270,8 +287,11 @@ Nothing will stop this train.
 
 You better brace for impact.
 
+Read more here: [ARTICLE_URL]
+
 Onward and Upward.
-""",
+
+#Economics #GovernmentSpending #FiscalPolicy #MarketAnalysis""",
             
             "market_analysis": """
 INPUT: Business strategy mistakes, confusing goals with strategy, leadership challenges
@@ -315,7 +335,10 @@ The second someone asks how they're going to do something, you know you haven't 
 This is your job.
 They're counting on you.
 Don't let them down.
-""",
+
+Read more here: [ARTICLE_URL]
+
+#Strategy #Leadership #BusinessStrategy #Management""",
             
             "educational": """
 INPUT: Employee management, team motivation, business leadership, AI impact on workforce
@@ -417,15 +440,16 @@ Veteran Take: "I've seen this movie before. In 1999, we said the same things abo
         return examples.get(perspective, examples["contrarian"])
     
     def _format_article_sources(self, articles: List[Dict]) -> str:
-        """Format article summaries for prompt"""
+        """Format article summaries for prompt with URLs"""
         formatted = []
         for i, article in enumerate(articles, 1):
+            url_line = f"\nURL: {article['url']}" if article.get('url') else ""
             formatted.append(f"""
 Article {i}: {article['title']}
 Source: {article['source']}
 Summary: {article['summary']}
 Topics: {', '.join(article['topics'][:3])}
-Sentiment: {article['sentiment']}
+Sentiment: {article['sentiment']}{url_line}
 """)
         return '\n'.join(formatted)
     

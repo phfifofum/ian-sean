@@ -489,16 +489,8 @@ class ElasticAndNeoSearch:
         query = params.get("q", "")
         query_lower = query.lower()
         
-        # Auto-detect time filters from natural language
-        if not params.get("days_back") and not params.get("hours_back"):
-            if any(phrase in query_lower for phrase in ["last 2 days", "past 2 days", "2 days"]):
-                enhanced["days_back"] = 2
-            elif any(phrase in query_lower for phrase in ["last week", "past week", "7 days"]):
-                enhanced["days_back"] = 7
-            elif any(phrase in query_lower for phrase in ["today", "24 hours", "last day"]):
-                enhanced["hours_back"] = 24
-            elif any(phrase in query_lower for phrase in ["this month", "30 days"]):
-                enhanced["days_back"] = 30
+        # Note: Time parsing is now handled by agents using query_parser.py utility
+        # This search utility receives pre-parsed parameters from agents
         
         # Auto-detect sentiment filters
         if not params.get("sentiment_filter"):
@@ -514,26 +506,8 @@ class ElasticAndNeoSearch:
             elif any(phrase in query_lower for phrase in ["similar to", "like", "related to"]):
                 enhanced["search_mode"] = "semantic"
         
-        # Use intelligence service to further enhance query if available
-        if self.intelligence_service and hasattr(self.intelligence_service, 'interpret_query'):
-            try:
-                query_analysis = await self.intelligence_service.interpret_query(query)
-                
-                # Extract additional insights from LLM query analysis
-                if query_analysis.get('time_range'):
-                    time_range = query_analysis['time_range']
-                    if 'days' in time_range and not enhanced.get('days_back'):
-                        import re
-                        days_match = re.search(r'(\d+)\s*days?', time_range)
-                        if days_match:
-                            enhanced["days_back"] = int(days_match.group(1))
-                
-                if query_analysis.get('entities') and not enhanced.get('topics'):
-                    entities = query_analysis['entities'][:3]  # Top 3 entities
-                    enhanced["topics"] = ','.join(entities)
-                    
-            except Exception as e:
-                logger.debug(f"Query enhancement failed: {e}")
+        # Note: Query interpretation is now handled by agents using query_parser.py utility
+        # Intelligence service is kept pure for content analysis only
         
         return enhanced
     

@@ -212,29 +212,6 @@ class LocalIntelligenceService(NewsIntelligenceService):
         """Backwards compatible wrapper for existing code"""
         return await self.analyze_article_comprehensive(content, url, source)
     
-    async def interpret_query(self, user_query: str) -> dict:
-        """Convert natural language to structured search parameters"""
-        
-        structured_llm = self.llm.with_structured_output(QueryInterpretation)
-        
-        prompt = f"""
-        Process this news search query: "{user_query}"
-        
-        Convert to structured search parameters for our news intelligence system.
-        """
-        
-        try:
-            query_analysis = await structured_llm.ainvoke(prompt)
-            logger.info(f"Interpreted query: {user_query} → {query_analysis.search_intent}")
-            return query_analysis.dict()
-            
-        except Exception as e:
-            logger.error(f"Query interpretation failed: {e}")
-            return {
-                "search_intent": user_query,
-                "key_terms": [user_query],
-                "error": str(e)
-            }
     
     async def build_relationships(self, articles: List[dict]) -> dict:
         """Build graph relationships using LLM analysis"""

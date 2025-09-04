@@ -14,31 +14,36 @@ const NewsAgentChat = () => {
       type: 'assistant',
       content: `Hello! I'm Rachel, your Communications Manager. 📰
 
-I specialize in comprehensive news analysis and content generation across multiple formats:
+I specialize in **intelligent news analysis** with enhanced natural language understanding:
 
-**🔍 Market Intelligence & Research**
-**📝 Professional Content Creation**  
-**⚡ Quick News Analysis**
-**📊 Daily Market Monitoring**
+**🧠 Smart Query Processing** - Use natural timeframes and filters
+**📝 Professional Content Creation** - LinkedIn posts and comprehensive reports  
+**⚡ Real-Time Intelligence** - Current market insights with source tracking
+**📊 Multi-Format Analysis** - Short form, long form, and detailed research
 
-I can help with:
-• In-depth research on precious metals, market trends, and financial news
-• Professional LinkedIn articles with detailed analysis and insights
-• Quick news summaries and market updates
-• Daily automated content collection and processing
-• Multi-source news analysis with clickable references
-• Trend analysis and market intelligence reporting
+**✨ New Natural Language Features:**
+• **Timeframe queries**: "gold prices last 24 hours", "news from yesterday"
+• **Sentiment filtering**: "positive silver news", "negative market sentiment"  
+• **Source preferences**: "Tesla earnings from Reuters", "Bloomberg reports on"
+• **Smart routing**: I automatically choose the best format for your request
 
-Just ask me about any news topic or request - I'll automatically route to the best specialist for your needs!`,
+**Try these enhanced queries:**
+• "gold prices last week" → Market intelligence with timeframe filtering
+• "positive silver news this week" → Sentiment-filtered content creation
+• "Tesla earnings from Reuters yesterday" → Source-specific research
+
+Just use natural language - I understand timeframes, sentiment, and sources!`,
       timestamp: new Date()
     }]);
   }, []);
 
   const quickSuggestions = [
-    "Give me a short form tweet on the latest news item",
-    "Give me a long form tweet on an in depth article", 
-    "Start news crawler",
-    "Comprehensive report on the past 3 days of market news"
+    "gold prices last 24 hours",
+    "positive silver news this week", 
+    "Tesla earnings from Reuters yesterday",
+    "negative market sentiment today",
+    "central bank decisions last month",
+    "comprehensive report on the past 3 days"
   ];
 
   const handleSubmit = async (query) => {
@@ -137,7 +142,7 @@ Please try again once the service is available.`,
       <div className="chat-header">
         <div className="header-with-button">
           <div>
-            <h2>📰 News Intelligence Agent</h2>
+            <h2>📰 Communication Manager</h2>
           </div>
         </div>
       </div>
@@ -174,7 +179,7 @@ Please try again once the service is available.`,
         </div>
         
         <InputField 
-          placeholder="Enter prompt here......"
+          placeholder="Try: 'gold prices last 24 hours' or 'positive silver news this week'..."
           onSubmit={handleSubmit}
           loading={isLoading}
           multiline={true}

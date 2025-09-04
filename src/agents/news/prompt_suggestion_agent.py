@@ -55,8 +55,8 @@ class PromptSuggestionAgent:
             channel_articles = await self._get_latest_articles_by_channel()
             
             if not any(channel_articles.values()):
-                logger.warning("No recent articles found, returning default prompts")
-                return self._get_default_prompts()
+                logger.error("No recent articles found - cannot generate dynamic prompts")
+                raise ValueError("No recent articles available - suggestion system requires fresh content to generate relevant prompts")
             
             # Analyze articles with Claude to generate prompts
             analysis_text = self._prepare_analysis_text(channel_articles)
@@ -73,7 +73,7 @@ class PromptSuggestionAgent:
             
         except Exception as e:
             logger.error(f"❌ Error generating prompt suggestions: {e}")
-            return self._get_default_prompts()
+            raise
     
     async def _get_latest_articles_by_channel(self) -> Dict[str, List[Dict]]:
         """Get latest 3 articles from each acquisition channel"""
@@ -165,6 +165,8 @@ class PromptSuggestionAgent:
         
         system_prompt = """You are a news intelligence analyst tasked with creating engaging search prompts for users based on recent articles. 
 
+Our system now supports intelligent natural language queries with timeframe parsing and filters, so create prompts that showcase these capabilities.
+
 Analyze the provided articles and generate 5-7 search prompt suggestions that would help users explore the most interesting and relevant topics.
 
 Focus on:
@@ -174,11 +176,12 @@ Focus on:
 - Technology and business developments
 - Precious metals and commodity insights
 
-Create prompts that are:
-- Specific enough to return relevant results
-- Engaging and likely to interest financial professionals
-- Cover different categories (trending, analysis, breaking, market focus)
-- 3-8 words long for optimal searchability
+Create prompts that demonstrate our enhanced capabilities:
+- Include natural timeframes: "last 24 hours", "this week", "yesterday", "last month"
+- Add sentiment filters: "positive news about", "negative coverage of" 
+- Include source preferences: "from Reuters", "Bloomberg reports on"
+- Use natural language: "Tesla earnings report last week", "gold prices today"
+- 4-10 words for comprehensive queries
 
 Categories to use:
 - "trending" - Hot topics getting attention
@@ -186,7 +189,14 @@ Categories to use:
 - "analysis" - Deep dive investigation topics
 - "market_focus" - Specific market/sector analysis
 - "geopolitical" - International relations affecting markets
-- "technology" - Tech developments and innovations"""
+- "technology" - Tech developments and innovations
+
+Examples of good prompts:
+- "positive silver news this week"
+- "Tesla earnings from Reuters yesterday" 
+- "gold prices last 24 hours"
+- "negative market sentiment today"
+- "central bank decisions last month"""
 
         user_prompt = f"""Based on these recent articles from our acquisition channels:
 
@@ -206,22 +216,7 @@ Please analyze the content and provide suggestions for search prompts that would
             
         except Exception as e:
             logger.error(f"Error in Claude analysis: {e}")
-            # Return fallback analysis
-            return PromptSuggestionAnalysis(
-                trending_topics=["gold prices", "market volatility", "central bank policy"],
-                breaking_news_keywords=["breaking", "urgent", "alert"],
-                market_focus_areas=["precious metals", "energy", "technology"],
-                suggested_prompts=[
-                    {"prompt": "gold price trends", "category": "market_focus"},
-                    {"prompt": "breaking financial news", "category": "breaking"},
-                    {"prompt": "central bank decisions", "category": "analysis"}
-                ],
-                channel_insights={
-                    "rss_feeds": "General news coverage",
-                    "website_crawler": "Financial market focus",
-                    "metal_daily": "Precious metals specialization"
-                }
-            )
+            raise RuntimeError(f"LLM analysis failed: {str(e)} - cannot generate prompt suggestions without intelligence service")
     
     def _convert_to_prompt_suggestions(self, analysis: PromptSuggestionAnalysis, 
                                      channel_articles: Dict[str, List[Dict]]) -> List[PromptSuggestion]:
@@ -299,38 +294,6 @@ Please analyze the content and provide suggestions for search prompts that would
         
         return min(0.99, base_score)  # Cap at 0.99
     
-    def _get_default_prompts(self) -> List[PromptSuggestion]:
-        """Return default prompts when no recent articles available"""
-        return [
-            PromptSuggestion(
-                prompt="gold price analysis",
-                category="market_focus",
-                relevance_score=0.75,
-                source_channel="metal_daily",
-                article_count=1
-            ),
-            PromptSuggestion(
-                prompt="breaking financial news",
-                category="breaking",
-                relevance_score=0.85,
-                source_channel="rss_feeds",
-                article_count=1
-            ),
-            PromptSuggestion(
-                prompt="central bank policy",
-                category="analysis",
-                relevance_score=0.70,
-                source_channel="website_crawler",
-                article_count=1
-            ),
-            PromptSuggestion(
-                prompt="market volatility trends",
-                category="trending",
-                relevance_score=0.80,
-                source_channel="website_crawler",
-                article_count=1
-            )
-        ]
 
 # Convenience function
 async def get_dynamic_prompts(max_suggestions: int = 6) -> List[PromptSuggestion]:

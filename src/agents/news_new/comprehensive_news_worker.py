@@ -22,6 +22,7 @@ class ComprehensiveNewsWorker:
     def __init__(self):
         self.es_client = None
         self.intelligence_service = None
+        self.agent = None  # Add missing agent attribute
         logger.info("Comprehensive News Worker initialized")
     
     async def initialize_services(self):
@@ -35,6 +36,23 @@ class ComprehensiveNewsWorker:
             
             # Initialize intelligence service (Claude LLM)
             self.intelligence_service = LocalIntelligenceService()
+            
+            # Initialize the comprehensive news agent with all required parameters
+            from agents.news.comprehensive_news_agent import ComprehensiveNewsAgent
+            
+            # Create a mock content storage object for the agent
+            class MockContentStorage:
+                def __init__(self, es_client):
+                    self.es = es_client
+            
+            mock_storage = MockContentStorage(self.es_client)
+            
+            # Initialize with content_storage, intelligence_service, and optional graph_service
+            self.agent = ComprehensiveNewsAgent(
+                content_storage=mock_storage,
+                intelligence_service=self.intelligence_service,
+                graph_service=None  # Optional parameter
+            )
             
             logger.info("✅ Comprehensive services initialized successfully")
             

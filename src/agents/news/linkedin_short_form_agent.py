@@ -5,6 +5,7 @@ Creates engaging, concise LinkedIn posts from financial news with professional t
 import logging
 from typing import Dict, Any, Optional, List
 from datetime import datetime
+from utils.query_parser import parse_news_query
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,10 @@ class LinkedInShortFormAgent:
             Dictionary with post content and metadata
         """
         try:
+            # Parse query into structured search parameters
+            search_params = await parse_news_query(query, "linkedin_short")
+            logger.info(f"🔍 Parsed query for LinkedIn short: {query} → {search_params.get('q', query)}")
+            
             # Use centralized search utility
             from utils.elastic_and_neo_search import ElasticAndNeoSearch
             
@@ -41,10 +46,16 @@ class LinkedInShortFormAgent:
                 elasticsearch_index="bullion_articles"  # Explicitly specify bullion articles index
             )
             search_result = await search_util.db_search(
-                query=query,
+                query=search_params.get("q", query),
                 agent_type="linkedin_short",
-                days_back=days_back,
-                limit=5
+                days_back=search_params.get("days_back", days_back),
+                hours_back=search_params.get("hours_back"),
+                limit=search_params.get("limit", 5),
+                search_mode=search_params.get("search_mode", "term"),
+                sort_by=search_params.get("sort_by", "relevance"),
+                sentiment_filter=search_params.get("sentiment_filter"),
+                source_filter=search_params.get("source_filter"),
+                topics_filter=search_params.get("topics_filter")
             )
             
             if not search_result.get("success"):

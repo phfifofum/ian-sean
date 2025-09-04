@@ -1184,16 +1184,61 @@ async def get_prompt_suggestions(max_suggestions: int = 6):
             "success": True,
             "suggestions": suggestions,
             "count": len(suggestions),
-            "timestamp": datetime.now().isoformat()
+            "timestamp": datetime.now().isoformat(),
+            "instructions": {
+                "title": "Enhanced Natural Language Search",
+                "description": "Use natural language with timeframes, sentiment filters, and source preferences",
+                "examples": [
+                    "gold prices last 24 hours",
+                    "positive silver news this week", 
+                    "Tesla earnings from Reuters yesterday",
+                    "negative market sentiment today",
+                    "central bank decisions last month"
+                ],
+                "supported_timeframes": [
+                    "today", "yesterday", "last 24 hours", "this week", "last week", "last month"
+                ],
+                "supported_sentiments": [
+                    "positive news about...", "negative coverage of...", "bullish sentiment on..."
+                ],
+                "supported_sources": [
+                    "from Reuters", "Bloomberg reports on", "according to Yahoo Finance"
+                ]
+            }
         }
         
-    except Exception as e:
-        logger.error(f"❌ Prompt suggestions failed: {e}")
+    except ValueError as e:
+        # No recent articles available
+        logger.warning(f"📭 No recent articles for prompt suggestions: {e}")
         return {
             "success": False,
             "error": str(e),
+            "error_type": "no_content",
             "suggestions": [],
-            "count": 0
+            "count": 0,
+            "user_message": "No recent articles available to generate suggestions. Please check back once the system has processed new content."
+        }
+    except RuntimeError as e:
+        # LLM/Intelligence service failure
+        logger.error(f"🤖 LLM service error for prompt suggestions: {e}")
+        return {
+            "success": False,
+            "error": str(e),
+            "error_type": "intelligence_service",
+            "suggestions": [],
+            "count": 0,
+            "user_message": "AI analysis temporarily unavailable. Please try again in a few moments."
+        }
+    except Exception as e:
+        # Other system errors (Elasticsearch, etc.)
+        logger.error(f"❌ Prompt suggestions system error: {e}")
+        return {
+            "success": False,
+            "error": str(e),
+            "error_type": "system_error",
+            "suggestions": [],
+            "count": 0,
+            "user_message": "News suggestion system temporarily unavailable. Please try again later."
         }
 
 # REMOVED: /api/workflow-logs - workflow monitoring not needed

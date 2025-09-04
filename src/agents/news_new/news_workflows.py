@@ -314,7 +314,7 @@ async def news_master_supervisor_node(state: NewsMasterState) -> Dict[str, Any]:
     Workflow Status: {workflow_status}
     """
     
-    # Create routing prompt with failure handling
+    # Create routing prompt with failure handling and improved request understanding
     system_msg = """You are a NEWS MASTER SUPERVISOR managing specialized news agents.
 
 YOUR ROLE:
@@ -323,30 +323,52 @@ YOUR ROLE:
 - NEVER perform work yourself - only delegate and orchestrate
 - HANDLE AGENT FAILURES by routing to alternative agents
 
-ROUTING RULES:
-1. research_query → comprehensive_news_agent (deep research, analysis)
-2. content_generation + linkedin_post → linkedin_long_form_agent (professional content)
-3. content_generation + short_summary → short_form_agent (quick summaries)
-4. daily_processing → daily_crawl_agent (automated content collection)
-5. analysis_request → comprehensive_news_agent (detailed analysis)
+CONTENT TYPE IDENTIFICATION (3 TYPES ONLY):
 
-FAILURE HANDLING RULES:
-- If comprehensive_news_agent = "failed" → route to short_form_agent for simplified analysis
-- If short_form_agent = "failed" → route to linkedin_long_form_agent for alternative content
-- If all agents fail → route to "END" with error explanation
-- NEVER route to an agent that has already failed
+📝 SHORT FORM LINKEDIN (→ short_form_agent):
+- "short LinkedIn post", "LinkedIn quick post", "brief LinkedIn content"
+- "short form LinkedIn", "concise LinkedIn post", "LinkedIn snippet"
+- "LinkedIn update", "quick LinkedIn share", "short professional post"
 
-AGENT SPECIALIZATIONS:
-- comprehensive_news_agent: Deep research, multi-source analysis, comprehensive reports
-- linkedin_long_form_agent: Professional LinkedIn content, engagement strategies  
-- short_form_agent: Summaries, bullet points, quick updates
-- daily_crawl_agent: Automated crawling, trending topics, content alerts
+📰 LONG FORM LINKEDIN (→ linkedin_long_form_agent):
+- "long form LinkedIn", "LinkedIn article", "LinkedIn long post"
+- "comprehensive LinkedIn post", "detailed LinkedIn content"
+- "LinkedIn thought leadership", "professional LinkedIn article"
+- "in-depth LinkedIn post", "LinkedIn industry analysis"
+
+📊 COMPREHENSIVE NEWS REPORT (→ comprehensive_news_agent):
+- "comprehensive report", "detailed analysis", "in-depth research"
+- "comp news report", "full analysis", "thorough investigation"
+- "research report", "complete analysis", "comprehensive news"
+- "detailed news report", "full research", "market analysis report"
+
+ROUTING LOGIC (3 TYPES ONLY):
+1. SHORT FORM LINKEDIN: "short" + "LinkedIn" keywords → short_form_agent
+2. LONG FORM LINKEDIN: "long form" OR "LinkedIn article" OR "comprehensive LinkedIn" → linkedin_long_form_agent
+3. COMPREHENSIVE NEWS: "comprehensive", "report", "analysis", "research" (without LinkedIn) → comprehensive_news_agent
+
+PRIORITY ORDER:
+- LinkedIn keywords (short/long) take precedence over general content keywords
+- "Long form LinkedIn" overrides general "comprehensive" keywords
+- "Short LinkedIn" overrides general "brief" keywords
+- Default: comprehensive_news_agent for unclear requests
+
+FAILURE HANDLING:
+- comprehensive_news_agent fails → linkedin_long_form_agent (alternative detailed content)
+- linkedin_long_form_agent fails → short_form_agent (shorter LinkedIn content)
+- short_form_agent fails → comprehensive_news_agent (non-LinkedIn alternative)
+- All agents fail → END with error
+
+AGENT CAPABILITIES:
+- comprehensive_news_agent: Multi-source research, detailed news reports, market analysis
+- linkedin_long_form_agent: Professional LinkedIn articles, thought leadership content
+- short_form_agent: Concise LinkedIn posts, professional social content
 
 Use route_to_news_agent with:
-- agent_name: Target agent (or "END" if all options exhausted)
-- task_description: Specific task for the agent
-- reasoning: Why this agent is appropriate (include failure handling reasoning)
-- priority: Based on urgency and importance"""
+- agent_name: Target agent based on request analysis
+- task_description: Specific task with format and audience details
+- reasoning: Why this agent matches the request type and keywords
+- priority: Based on urgency and complexity"""
     
     human_msg = f"""Analyze this news request and route to the appropriate agent:
 

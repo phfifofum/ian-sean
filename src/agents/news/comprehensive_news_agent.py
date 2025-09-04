@@ -6,6 +6,7 @@ import os
 import logging
 from typing import List, Dict, Any, Optional
 from datetime import datetime
+from utils.query_parser import parse_news_query
 
 logger = logging.getLogger(__name__)
 
@@ -44,9 +45,9 @@ class ComprehensiveNewsAgent:
             related_articles = []
             processing_log = [f"🚀 Starting news report generation for: {query}"]
             
-            # Step 1a: Claude interprets the query
-            query_analysis = await self.intelligence_service.interpret_query(query)
-            processing_log.append(f"🧠 Query interpreted by Claude: {query_analysis['search_intent'][:100]}...")
+            # Step 1a: Parse query into structured search parameters
+            search_params = await parse_news_query(query, "comprehensive")
+            processing_log.append(f"🧠 Query parsed: {query} → {search_params.get('q', query)}")
             
             # Step 1b: Get Elasticsearch direct matches with enhanced search
             elasticsearch_limit = os.getenv('NEWS_AGENT_ELASTICSEARCH_LIMIT', '')
@@ -73,11 +74,18 @@ class ComprehensiveNewsAgent:
                 elasticsearch_index="bullion_articles",  # Explicitly specify bullion articles index
                 neo4j_domain_config=news_domain_config  # Pass news domain configuration
             )
+            # Use parsed parameters for search with all filters
             search_result = await search_util.db_search(
-                query=query,
-                agent_type="comprehensive",
-                days_back=days_back,
-                limit=elasticsearch_limit
+                query=search_params.get("q", query),
+                agent_type="comprehensive", 
+                days_back=search_params.get("days_back", days_back),
+                hours_back=search_params.get("hours_back"),
+                limit=search_params.get("limit", elasticsearch_limit),
+                search_mode=search_params.get("search_mode", "term"),
+                sort_by=search_params.get("sort_by", "relevance"),
+                sentiment_filter=search_params.get("sentiment_filter"),
+                source_filter=search_params.get("source_filter"),
+                topics_filter=search_params.get("topics_filter")
             )
             
             if not search_result.get("success"):
