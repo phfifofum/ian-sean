@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import HomePage from './views/HomePage';
 import NewsAgentChat from './components/news/NewsAgentChat';
 import ComplianceQueryChat from './components/kyc/ComplianceQueryChat';
@@ -52,6 +52,25 @@ const App = () => {
   const [selectedAgent, setSelectedAgent] = useState(null);
   const [agentFilter, setAgentFilter] = useState('news');
   const [showAgentRow, setShowAgentRow] = useState(false);
+  const [sidebarVisible, setSidebarVisible] = useState(true);
+  const sidebarRef = useRef(null);
+
+  // Click outside to close sidebar
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (sidebarVisible && 
+          sidebarRef.current && 
+          !sidebarRef.current.contains(event.target) &&
+          !event.target.closest('.sidebar-toggle-btn')) {
+        setSidebarVisible(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [sidebarVisible]);
 
   // All available agents in a flat list
   const agents = [
@@ -124,6 +143,8 @@ const App = () => {
       setSelectedAgent(null);
       setCurrentTab('agents');
     }
+    // Hide sidebar after selection
+    setSidebarVisible(false);
   };
 
   const renderContent = () => {
@@ -133,117 +154,114 @@ const App = () => {
 
     if (currentTab === 'agents') {
       return (
-        <div className="agent-selector">
-          <h2>Available Agents</h2>
+        <div className="agent-layout">
+          {/* Sidebar Toggle Button */}
+          {!sidebarVisible && (
+            <button 
+              className="sidebar-toggle-btn"
+              onClick={() => setSidebarVisible(true)}
+              title="Show Agents"
+            >
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M3 12H21M3 6H21M3 18H21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </button>
+          )}
           
-
-          {/* New Agent Test Row - Collapsed shows mini toggle buttons, Expanded shows large cards */}
-          <div 
-            className="agent-test-area"
-            onMouseEnter={() => setShowAgentRow(true)}
-            onMouseLeave={() => setShowAgentRow(false)}
-          >
-            {/* Collapsed: Just toggle buttons */}
-            {!showAgentRow && (
-              <div className="agent-toggle">
-                <div className="toggle-btn-container">
-                  <button className={`toggle-btn ${agentFilter === 'kyc' ? 'active' : ''}`}>
-                    <img src={monicaImage} alt="Monica - Compliance Team" className="toggle-pfp" />
-                    <div className="toggle-text">
-                      <ScaleIcon className="toggle-icon" />
-                      <span>KYC & Compliance</span>
+          {/* Left Sidebar - Agent Selector */}
+          {sidebarVisible && (
+            <div className="agent-sidebar" ref={sidebarRef}>
+            <div className="collapsed-agent-view">
+              <div className="agent-capsule-container">
+                <div className={`agent-capsule ${agentFilter === 'kyc' ? 'selected' : ''}`} onClick={() => handleNewRowAgentSelect('kyc')}>
+                  <img src={monicaImage} alt="Monica" className="capsule-photo" />
+                  <div className="capsule-text">KYC & Compliance</div>
+                </div>
+                <div className="agent-detail-tooltip">
+                  <div className="detail-card" onClick={() => handleNewRowAgentSelect('kyc')}>
+                    <div className="card-avatar">
+                      <img src={monicaImage} alt="Monica" />
                     </div>
-                  </button>
-                </div>
-                <div className="toggle-btn-container">
-                  <button className={`toggle-btn ${agentFilter === 'news' ? 'active' : ''}`}>
-                    <img src={rachelImage} alt="Rachel - Content Team" className="toggle-pfp" />
-                    <div className="toggle-text">
-                      <NewspaperIcon className="toggle-icon" />
-                      <span>News & Content</span>
+                    <h4>{agentPersonas.kyc.name}</h4>
+                    <p>{agentPersonas.kyc.role}</p>
+                    <div className="features-list">
+                      {agentPersonas.kyc.features.map((feature, idx) => (
+                        <div key={idx} className="feature-tag">{feature}</div>
+                      ))}
                     </div>
-                  </button>
-                </div>
-                <div className="toggle-btn-container">
-                  <button className={`toggle-btn ${agentFilter === 'operations' ? 'active' : ''}`}>
-                    <img src={davidImage} alt="David - Operations Team" className="toggle-pfp" />
-                    <div className="toggle-text">
-                      <BuildingOffice2Icon className="toggle-icon" />
-                      <span>Operations & Logistics</span>
-                    </div>
-                  </button>
-                </div>
-                <div className="toggle-btn-container">
-                  <button className={`toggle-btn ${agentFilter === 'finance' ? 'active' : ''}`}>
-                    <img src={danielImage} alt="Daniel - Finance Team" className="toggle-pfp" />
-                    <div className="toggle-text">
-                      <BanknotesIcon className="toggle-icon" />
-                      <span>Finance & Reporting</span>
-                    </div>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Expanded: Large agent cards */}
-            {showAgentRow && (
-              <div className="large-agent-cards">
-                <div className="large-agent-card" onClick={() => handleNewRowAgentSelect('kyc')}>
-                  <div className="large-pfp">
-                    <img src={monicaImage} alt="Monica" className="large-pfp-img" />
-                  </div>
-                  <h3>Monica</h3>
-                  <p className="large-role">Compliance Manager</p>
-                  <div className="large-task">
-                    <div className="task-tag">Compliance Co-pilot</div>
-                    <div className="task-tag">KYC & Sales Monitoring</div>
-                    <div className="task-tag">Regulatory Filing</div>
-                  </div>
-                </div>
-
-                <div className="large-agent-card" onClick={() => handleNewRowAgentSelect('news')}>
-                  <div className="large-pfp">
-                    <img src={rachelImage} alt="Rachel" className="large-pfp-img" />
-                  </div>
-                  <h3>Rachel</h3>
-                  <p className="large-role">Communications Manager</p>
-                  <div className="large-task">
-                    <div className="task-tag">News Curation</div>
-                    <div className="task-tag">Custom Reports</div>
-                    <div className="task-tag">LinkedIn Content</div>
-                  </div>
-                </div>
-
-                <div className="large-agent-card" onClick={() => handleNewRowAgentSelect('operations')}>
-                  <div className="large-pfp">
-                    <img src={davidImage} alt="David" className="large-pfp-img" />
-                  </div>
-                  <h3>David</h3>
-                  <p className="large-role">Operations Manager</p>
-                  <div className="large-task">
-                    <div className="task-tag">Inventory Management</div>
-                    <div className="task-tag">Customer Service</div>
-                    <div className="task-tag">Dispatch Planning</div>
-                  </div>
-                </div>
-
-                <div className="large-agent-card" onClick={() => handleNewRowAgentSelect('finance')}>
-                  <div className="large-pfp">
-                    <img src={danielImage} alt="Daniel" className="large-pfp-img" />
-                  </div>
-                  <h3>Daniel</h3>
-                  <p className="large-role">Trading Manager</p>
-                  <div className="large-task">
-                    <div className="task-tag">Trade Verification</div>
-                    <div className="task-tag">Position Management</div>
-                    <div className="task-tag">Financial Reporting</div>
                   </div>
                 </div>
               </div>
-            )}
-          </div>
-          
-          {selectedAgent ? (
+              
+              <div className="agent-capsule-container">
+                <div className={`agent-capsule ${agentFilter === 'news' ? 'selected' : ''}`} onClick={() => handleNewRowAgentSelect('news')}>
+                  <img src={rachelImage} alt="Rachel" className="capsule-photo" />
+                  <div className="capsule-text">News & Content</div>
+                </div>
+                <div className="agent-detail-tooltip">
+                  <div className="detail-card" onClick={() => handleNewRowAgentSelect('news')}>
+                    <div className="card-avatar">
+                      <img src={rachelImage} alt="Rachel" />
+                    </div>
+                    <h4>{agentPersonas.news.name}</h4>
+                    <p>{agentPersonas.news.role}</p>
+                    <div className="features-list">
+                      {agentPersonas.news.features.map((feature, idx) => (
+                        <div key={idx} className="feature-tag">{feature}</div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              
+              <div className="agent-capsule-container">
+                <div className={`agent-capsule ${agentFilter === 'operations' ? 'selected' : ''}`} onClick={() => handleNewRowAgentSelect('operations')}>
+                  <img src={davidImage} alt="David" className="capsule-photo" />
+                  <div className="capsule-text">Operations</div>
+                </div>
+                <div className="agent-detail-tooltip">
+                  <div className="detail-card" onClick={() => handleNewRowAgentSelect('operations')}>
+                    <div className="card-avatar">
+                      <img src={davidImage} alt="David" />
+                    </div>
+                    <h4>{agentPersonas.operations.name}</h4>
+                    <p>{agentPersonas.operations.role}</p>
+                    <div className="features-list">
+                      {agentPersonas.operations.features.map((feature, idx) => (
+                        <div key={idx} className="feature-tag">{feature}</div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              
+              <div className="agent-capsule-container">
+                <div className={`agent-capsule ${agentFilter === 'finance' ? 'selected' : ''}`} onClick={() => handleNewRowAgentSelect('finance')}>
+                  <img src={danielImage} alt="Daniel" className="capsule-photo" />
+                  <div className="capsule-text">Finance</div>
+                </div>
+                <div className="agent-detail-tooltip">
+                  <div className="detail-card" onClick={() => handleNewRowAgentSelect('finance')}>
+                    <div className="card-avatar">
+                      <img src={danielImage} alt="Daniel" />
+                    </div>
+                    <h4>{agentPersonas.finance.name}</h4>
+                    <p>{agentPersonas.finance.role}</p>
+                    <div className="features-list">
+                      {agentPersonas.finance.features.map((feature, idx) => (
+                        <div key={idx} className="feature-tag">{feature}</div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            </div>
+          )}
+
+          {/* Main Content Area */}
+          <div className={`main-content-area ${!sidebarVisible ? 'sidebar-hidden' : ''}`}>
+            {selectedAgent ? (
             // Show selected agent chat
             (() => {
               const agent = agents.find(a => a.id === selectedAgent);
@@ -291,6 +309,7 @@ const App = () => {
               })()}
             </div>
           )}
+          </div>
         </div>
       );
     }

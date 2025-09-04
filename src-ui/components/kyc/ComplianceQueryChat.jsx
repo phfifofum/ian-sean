@@ -4,6 +4,7 @@ import InputField from '../shared/InputField';
 import CustomerRegistrationModal from '../CustomerRegistrationModal';
 import SaleRegistrationModal from './SaleRegistrationModal';
 import { formatKYCResponse } from '../../utils/agentApi';
+import monicaImage from '../../assets/female_1.png';
 
 const ComplianceQueryChat = () => {
   const [messages, setMessages] = useState([]);
@@ -574,10 +575,10 @@ ${riskScoringResults.recommendation === 'enhanced_monitoring' || customerHistory
 
   return (
     <div className="agent-chat-container">
+      <img src={monicaImage} alt="Monica" className="chat-window-avatar" />
       <div className="chat-header">
         <div className="header-with-button">
           <div>
-            <h2>⚖️ KYC & Compliance</h2>
           </div>
           <div style={{ position: 'relative', display: 'inline-block' }}>
             <button 

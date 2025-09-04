@@ -214,7 +214,7 @@ body {
 
 .main-content {
   flex: 1;
-  max-width: 1200px;
+  max-width: 1400px;
   margin: 0 auto;
   padding: 2rem;
   width: 100%;
@@ -736,6 +736,7 @@ body {
   border: none;
   padding: 0;
   margin: 2rem 0;
+  position: relative;
 }
 
 /* Disabled top row */
@@ -775,12 +776,508 @@ body {
   border: 1px solid #cae5fb;
 }
 
-/* Large Agent Cards (Expanded) */
-.large-agent-cards {
-  margin-top: 1.5rem;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+/* Vertical Sidebar Layout */
+.agent-layout {
+  display: flex;
+  min-height: 100vh;
+  position: relative;
+}
+
+.agent-sidebar {
+  position: fixed;
+  left: 0;
+  top: 70px;
+  bottom: 0;
+  width: 200px;
+  background: white;
+  border-right: 1px solid #e2e8f0;
+  box-shadow: 2px 0 10px rgba(0,0,0,0.1);
+  z-index: 500;
+  transition: all 0.3s ease;
+}
+
+.agent-sidebar:hover .agent-details-panel {
+  display: flex;
+}
+
+.sidebar-header {
+  padding: 1rem;
+  text-align: center;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: #4a5568;
+  background: #f7fafc;
+}
+
+.agent-faces-vertical {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+  align-items: stretch;
+  height: 100%;
+  justify-content: space-evenly;
+}
+
+.face-item-container {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 1rem 0;
+}
+
+.face-item {
+  opacity: 0.6;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.face-item:hover {
+  opacity: 1;
+  transform: scale(1.1);
+}
+
+.face-item img {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #e2e8f0;
+}
+
+.agent-detail-tooltip {
+  position: absolute;
+  left: calc(100% + 0.5rem);
+  top: 0;
+  width: 300px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-shadow: 2px 2px 15px rgba(0,0,0,0.15);
+  display: none;
+  z-index: 501;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.face-item-container:hover .agent-detail-tooltip {
+  display: block;
+}
+
+.agent-capsule-container:hover .agent-detail-tooltip {
+  display: block;
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 0.2s ease-out;
+}
+
+/* Collapsed agent view styles */
+.collapsed-agent-view {
+  height: calc(100vh - 70px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 1rem;
+  box-sizing: border-box;
+}
+
+.agent-capsule-container {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  margin: 1rem 0;
+}
+
+.agent-capsule-container:first-child {
+  margin-top: 2rem;
+}
+
+.agent-capsule-container:last-child {
+  margin-bottom: 2rem;
+}
+
+/* Position tooltips for bottom agents to appear above */
+.agent-capsule-container:nth-child(3) .agent-detail-tooltip,
+.agent-capsule-container:nth-child(4) .agent-detail-tooltip {
+  top: auto;
+  bottom: 0;
+}
+
+.agent-capsule {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.agent-capsule:hover {
+  transform: scale(1.05);
+}
+
+.capsule-photo {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid #990F3D;
+  transition: all 0.3s ease;
+  margin-bottom: 12px;
+}
+
+.agent-capsule:hover .capsule-photo {
+  border-color: #b91c5c;
+  box-shadow: 0 4px 16px rgba(153, 15, 61, 0.3);
+}
+
+.capsule-text {
+  background: transparent;
+  color: #990F3D;
+  border: 2px solid #990F3D;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  transition: all 0.3s ease;
+  box-shadow: 0 2px 8px rgba(153, 15, 61, 0.1);
+}
+
+.agent-capsule:hover .capsule-text {
+  background: #990F3D;
+  color: white;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(153, 15, 61, 0.3);
+}
+
+/* Selected agent styling */
+.agent-capsule.selected .capsule-text {
+  background: #990F3D;
+  color: white;
+  box-shadow: 0 4px 12px rgba(153, 15, 61, 0.3);
+}
+
+.agent-capsule.selected:hover .capsule-text {
+  background: #b91c5c;
+}
+
+.main-content-area {
+  margin-left: 200px; /* Make space for sidebar */
+  flex: 1;
+  padding: 1.5rem 0.75rem;
+  transition: margin-left 0.3s ease;
+}
+
+.main-content-area.sidebar-hidden {
+  margin-left: 0;
+}
+
+/* Sidebar toggle button */
+.sidebar-toggle-btn {
+  position: fixed;
+  left: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: #990F3D;
+  color: white;
+  border: none;
+  border-radius: 50%;
+  width: 50px;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(153, 15, 61, 0.3);
+  transition: all 0.3s ease;
+  z-index: 1000;
+}
+
+.sidebar-toggle-btn:hover {
+  background: #b91c5c;
+  transform: translateY(-50%) scale(1.05);
+  box-shadow: 0 6px 16px rgba(153, 15, 61, 0.4);
+}
+
+/* Chat header with profile picture */
+.chat-header-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.chat-header-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #990F3D;
+}
+
+/* Chat window avatar - positioned half off/half on at top center */
+.chat-window-avatar {
+  position: absolute;
+  top: -40px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 4px solid #990F3D;
+  background: white;
+  z-index: 10;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+}
+
+.agent-chat-container {
+  position: relative;
+}
+
+.detail-card {
+  flex: 1;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 1rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.detail-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+}
+
+.card-avatar {
+  margin-bottom: 1rem;
+}
+
+.card-avatar img {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid #e2e8f0;
+}
+
+.detail-card h4 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #2d3748;
+  margin: 0 0 0.5rem 0;
+}
+
+.detail-card p {
+  font-size: 0.8rem;
+  color: #4a5568;
+  margin: 0 0 1rem 0;
+}
+
+.features-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+}
+
+.feature-tag {
+  background: #f7fafc;
+  color: #4a5568;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  border: 1px solid #e2e8f0;
+  display: inline-block;
+  margin: 0.2rem 0.2rem 0.2rem 0;
+}
+
+.tooltip-description {
+  text-align: center;
+  margin: 0 0 1rem 0;
+  font-size: 0.8rem;
+  color: #4a5568;
+  line-height: 1.4;
+}
+
+/* Agent Hover Row - Unified hover component matching original styling */
+.agent-hover-row {
+  display: flex;
+  justify-content: center;
   gap: 1rem;
+  margin: 2rem 0;
+  padding: 1rem;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  transition: all 0.4s ease;
+  overflow: visible;
+  position: relative;
+}
+
+.agent-hover-row.collapsed {
+  height: 80px;
+}
+
+.agent-hover-row.expanded {
+  height: 80px; /* Keep same height to prevent layout shift */
+  position: relative;
+  z-index: 1000;
+}
+
+/* When expanded, create a second row below that floats as overlay */
+.agent-hover-row.expanded::after {
+  content: '';
+  position: absolute;
+  top: 80px;
+  left: 0;
+  right: 0;
+  height: 280px;
+  background: rgba(248, 236, 228, 0.95);
+  backdrop-filter: blur(10px);
+  z-index: 1000;
+  border-radius: 8px;
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
+}
+
+.agent-hover-row.expanded .agent-card {
+  position: absolute;
+  top: 80px;
+  width: 200px;
+  height: 280px;
+  box-shadow: 0 8px 25px rgba(0,0,0,0.2);
+  background: white;
+  z-index: 1001;
+}
+
+/* Mirror the exact flexbox positioning from collapsed state */
+.agent-hover-row.expanded .agent-card:nth-child(1) {
+  left: calc(50% - 200px - 1.5rem);
+}
+
+.agent-hover-row.expanded .agent-card:nth-child(2) {
+  left: calc(50% - 100px - 0.5rem);
+}
+
+.agent-hover-row.expanded .agent-card:nth-child(3) {
+  left: calc(50% + 0.5rem);
+}
+
+.agent-hover-row.expanded .agent-card:nth-child(4) {
+  left: calc(50% + 100px + 1.5rem);
+}
+
+.agent-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 1;
+  max-width: 200px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  padding: 1.5rem;
+  border-radius: 8px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+
+.agent-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+}
+
+/* Avatar sizing based on state */
+.agent-avatar {
+  transition: all 0.4s ease;
+  margin-bottom: 0.5rem;
+}
+
+.agent-hover-row.collapsed .agent-avatar {
+  width: 50px;
+  height: 50px;
+}
+
+.agent-hover-row.expanded .agent-avatar {
+  width: 80px;
+  height: 80px;
+  margin-bottom: 1rem;
+}
+
+.agent-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid #e2e8f0;
+  transition: all 0.3s ease;
+}
+
+/* Agent details - hidden when collapsed, visible when expanded */
+.agent-details {
+  text-align: center;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: all 0.4s ease;
+  overflow: hidden;
+}
+
+.agent-hover-row.expanded .agent-details {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.agent-details h3 {
+  font-size: 1.2rem;
+  font-weight: 600;
+  color: #2d3748;
+  margin: 0 0 0.5rem 0;
+}
+
+.agent-role {
+  font-size: 0.9rem;
+  color: #4a5568;
+  margin: 0 0 1rem 0;
+  font-weight: 500;
+}
+
+.agent-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: all 0.4s ease 0.2s;
+}
+
+.agent-hover-row.expanded .agent-tasks {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.task-tag {
+  background: #f7fafc;
+  color: #4a5568;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border: 1px solid #e2e8f0;
+  text-align: center;
 }
 
 .large-agent-card {
@@ -920,7 +1417,7 @@ body {
 .chat-header {
   background: #f8f9fa;
   border-bottom: 1px solid #e2e8f0;
-  padding: 1.5rem;
+  padding: 1.25rem;
   border-radius: 12px 12px 0 0;
 }
 
@@ -1190,7 +1687,7 @@ body {
 /* ==================== INPUT SECTION ==================== */
 
 .chat-input-section {
-  padding: 1.5rem;
+  padding: 1.25rem;
   background: white;
   border-top: 1px solid #e2e8f0;
   border-radius: 0 0 12px 12px;

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import MessageBubble from '../shared/MessageBubble';
 import InputField from '../shared/InputField';
 import { formatNewsResponse } from '../../utils/agentApi';
+import rachelImage from '../../assets/female_3.png';
 
 const NewsAgentChat = () => {
   const [messages, setMessages] = useState([]);
@@ -139,10 +140,10 @@ Please try again once the service is available.`,
 
   return (
     <div className="agent-chat-container">
+      <img src={rachelImage} alt="Rachel" className="chat-window-avatar" />
       <div className="chat-header">
         <div className="header-with-button">
-          <div>
-            <h2>📰 Communication Manager</h2>
+          <div className="chat-header-content">
           </div>
         </div>
       </div>
