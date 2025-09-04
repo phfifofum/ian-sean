@@ -621,8 +621,7 @@ Based on the request details, use the handoff_to_supervisor tool to route to the
                 unified_search_results = await search_util.db_search(
                     query=query_text,
                     agent_type="kyc",
-                    limit=10,
-                    graph_service=True  # Enable graph RAG for KYC queries
+                    limit=10
                 )
                 add_reasoning_to_state(state, f"DEBUG: Unified search completed, type: {type(unified_search_results)}")
                 add_reasoning_to_state(state, f"DEBUG: Unified search keys: {list(unified_search_results.keys()) if isinstance(unified_search_results, dict) else 'Not a dict'}")

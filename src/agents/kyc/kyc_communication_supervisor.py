@@ -166,8 +166,7 @@ class CommunicationSupervisor:
             search_results = await self.search_util.db_search(
                 query=search_query,
                 agent_type="kyc", 
-                limit=10,
-                graph_service=True  # Enable graph RAG
+                limit=10
             )
             
             logger.info(f"✅ Search completed: {search_results.get('summary', {}).get('final_unique_count', 0)} results")
