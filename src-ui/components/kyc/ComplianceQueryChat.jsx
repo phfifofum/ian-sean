@@ -27,7 +27,7 @@ I specialize in three core areas of compliance management:
 **📋 Regulatory Filing**
 
 I can help with:
-• Customer identity verification and risk assessment
+• Liaising with staff and third party verification systems to verify customer identity and assess risk
 • Real-time sales transaction surveillance and monitoring
 • Suspicious Activity Report (SAR) preparation
 • Enhanced Due Diligence for high-risk customers
@@ -575,11 +575,50 @@ ${riskScoringResults.recommendation === 'enhanced_monitoring' || customerHistory
 
   return (
     <div className="agent-chat-container">
-      <img src={monicaImage} alt="Monica" className="chat-window-avatar" />
-      <div className="chat-header">
-        <div className="header-with-button">
-          <div>
-          </div>
+      <div className="messages-container">
+        {messages.map(message => (
+          <MessageBubble 
+            key={message.id}
+            type={message.type}
+            content={message.content}
+            timestamp={message.timestamp}
+            agentImage={message.type === 'assistant' ? monicaImage : null}
+            agentName={message.type === 'assistant' ? 'Monica' : null}
+          />
+        ))}
+        {isLoading && (
+          <MessageBubble 
+            type="assistant"
+            isLoading={true}
+            agentImage={monicaImage}
+            agentName="Monica"
+          />
+        )}
+      </div>
+      
+      <div className="chat-input-section">
+        <div className="quick-suggestions">
+          {quickSuggestions.map((suggestion, index) => (
+            <button
+              key={index}
+              className="suggestion-pill"
+              onClick={() => handleSubmit(suggestion)}
+              disabled={isLoading}
+            >
+              {suggestion}
+            </button>
+          ))}
+        </div>
+        
+        <InputField 
+          placeholder="Enter prompt here......"
+          onSubmit={handleSubmit}
+          loading={isLoading}
+          multiline={true}
+        />
+        
+        {/* Triggers button below input, positioned on the left */}
+        <div style={{ display: 'flex', justifyContent: 'flex-start', marginTop: '12px', position: 'relative' }}>
           <div style={{ position: 'relative', display: 'inline-block' }}>
             <button 
               className="triggers-dropdown-btn"
@@ -608,7 +647,7 @@ ${riskScoringResults.recommendation === 'enhanced_monitoring' || customerHistory
               <div 
                 style={{
                   position: 'absolute',
-                  top: '100%',
+                  bottom: '100%',
                   left: '0',
                   backgroundColor: 'white',
                   border: '1px solid #e2e8f0',
@@ -616,7 +655,7 @@ ${riskScoringResults.recommendation === 'enhanced_monitoring' || customerHistory
                   boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
                   zIndex: 1000,
                   minWidth: '200px',
-                  marginTop: '4px'
+                  marginBottom: '4px'
                 }}
               >
                 <div 
@@ -678,45 +717,6 @@ ${riskScoringResults.recommendation === 'enhanced_monitoring' || customerHistory
             )}
           </div>
         </div>
-      </div>
-      
-      <div className="messages-container">
-        {messages.map(message => (
-          <MessageBubble 
-            key={message.id}
-            type={message.type}
-            content={message.content}
-            timestamp={message.timestamp}
-          />
-        ))}
-        {isLoading && (
-          <MessageBubble 
-            type="assistant"
-            isLoading={true}
-          />
-        )}
-      </div>
-      
-      <div className="chat-input-section">
-        <div className="quick-suggestions">
-          {quickSuggestions.map((suggestion, index) => (
-            <button
-              key={index}
-              className="suggestion-pill"
-              onClick={() => handleSubmit(suggestion)}
-              disabled={isLoading}
-            >
-              {suggestion}
-            </button>
-          ))}
-        </div>
-        
-        <InputField 
-          placeholder="Enter prompt here......"
-          onSubmit={handleSubmit}
-          loading={isLoading}
-          multiline={true}
-        />
       </div>
       
       {/* Customer Registration Modal */}
