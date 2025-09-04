@@ -52,7 +52,7 @@ const App = () => {
   const [selectedAgent, setSelectedAgent] = useState(null);
   const [agentFilter, setAgentFilter] = useState('news');
   const [showAgentRow, setShowAgentRow] = useState(false);
-  const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [sidebarVisible, setSidebarVisible] = useState(false);
   const sidebarRef = useRef(null);
 
   // Click outside to close sidebar
@@ -159,7 +159,7 @@ const App = () => {
           {!sidebarVisible && (
             <button 
               className="sidebar-toggle-btn"
-              onClick={() => setSidebarVisible(true)}
+              onMouseEnter={() => setSidebarVisible(true)}
               title="Show Agents"
             >
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -260,7 +260,7 @@ const App = () => {
           )}
 
           {/* Main Content Area */}
-          <div className={`main-content-area ${!sidebarVisible ? 'sidebar-hidden' : ''}`}>
+          <div className={`main-content-area ${sidebarVisible ? 'sidebar-visible' : ''}`}>
             {selectedAgent ? (
             // Show selected agent chat
             (() => {

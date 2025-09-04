@@ -110,6 +110,26 @@ export const formatKYCResponse = (result) => {
     formatted += `\n`;
   }
 
+  // Add document sources from references array
+  if (compliance.references && compliance.references.length > 0) {
+    // Filter to only elasticsearch_direct sources (actual documents)
+    const documentRefs = compliance.references.filter(ref => 
+      ref.type === 'elasticsearch_direct' && ref.title
+    );
+    
+    if (documentRefs.length > 0) {
+      formatted += `📚 **Source Documents:**\n`;
+      documentRefs.slice(0, 8).forEach((ref, index) => {
+        formatted += `• ${ref.title}`;
+        if (ref.source && ref.source !== ref.title) {
+          formatted += ` - ${ref.source}`;
+        }
+        formatted += `\n`;
+      });
+      formatted += `\n`;
+    }
+  }
+
   if (compliance.confidence_score) {
     formatted += `📊 **Confidence Score:** ${Math.round(compliance.confidence_score * 100)}%`;
   }

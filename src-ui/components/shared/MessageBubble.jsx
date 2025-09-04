@@ -2,7 +2,7 @@ import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-const MessageBubble = ({ type, content, timestamp, isLoading }) => {
+const MessageBubble = ({ type, content, timestamp, isLoading, agentImage, agentName }) => {
   const formatTimestamp = (timestamp) => {
     if (!timestamp) return '';
     return new Date(timestamp).toLocaleTimeString([], { 
@@ -21,7 +21,20 @@ const MessageBubble = ({ type, content, timestamp, isLoading }) => {
     return (
       <div className="message-bubble assistant-message loading">
         <div className="message-header">
-          <span className="sender">🤖 AI Assistant</span>
+          <span className="sender">
+            {agentImage ? (
+              <>
+                <img 
+                  src={agentImage} 
+                  alt={agentName || 'AI Assistant'} 
+                  className="message-profile-pic"
+                />
+                {agentName || 'AI Assistant'}
+              </>
+            ) : (
+              '🤖 AI Assistant'
+            )}
+          </span>
         </div>
         <div className="message-content">
           <div className="typing-indicator">
@@ -38,7 +51,20 @@ const MessageBubble = ({ type, content, timestamp, isLoading }) => {
     <div className={`message-bubble ${type}-message`}>
       <div className="message-header">
         <span className="sender">
-          {type === 'user' ? '👤 You' : '🤖 AI Assistant'}
+          {type === 'user' ? (
+            '👤 You'
+          ) : agentImage ? (
+            <>
+              <img 
+                src={agentImage} 
+                alt={agentName || 'AI Assistant'} 
+                className="message-profile-pic"
+              />
+              {agentName || 'AI Assistant'}
+            </>
+          ) : (
+            '🤖 AI Assistant'
+          )}
         </span>
         {timestamp && (
           <span className="timestamp">{formatTimestamp(timestamp)}</span>

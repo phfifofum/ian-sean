@@ -640,7 +640,7 @@ ${riskScoringResults.recommendation === 'enhanced_monitoring' || customerHistory
               onMouseOver={(e) => e.target.style.backgroundColor = '#7a0c31'}
               onMouseOut={(e) => e.target.style.backgroundColor = '#990F3D'}
             >
-              Triggers ▼
+              Triggers ▲
             </button>
             
             {showTriggersDropdown && (
@@ -653,7 +653,7 @@ ${riskScoringResults.recommendation === 'enhanced_monitoring' || customerHistory
                   border: '1px solid #e2e8f0',
                   borderRadius: '8px',
                   boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-                  zIndex: 1000,
+                  zIndex: 9999,
                   minWidth: '200px',
                   marginBottom: '4px'
                 }}

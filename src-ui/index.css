@@ -1727,7 +1727,7 @@ body {
   border-radius: 0 0 12px 12px;
   width: 100%;
   max-width: 100%;
-  overflow: hidden;
+  overflow: visible;
   min-width: 0;
   box-sizing: border-box;
 }

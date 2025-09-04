@@ -140,7 +140,6 @@ Please try again once the service is available.`,
 
   return (
     <div className="agent-chat-container">
-      <img src={rachelImage} alt="Rachel" className="chat-window-avatar" />
       <div className="chat-header">
         <div className="header-with-button">
           <div className="chat-header-content">
@@ -155,12 +154,16 @@ Please try again once the service is available.`,
             type={message.type}
             content={message.content}
             timestamp={message.timestamp}
+            agentImage={message.type === 'assistant' ? rachelImage : null}
+            agentName={message.type === 'assistant' ? 'Rachel' : null}
           />
         ))}
         {isLoading && (
           <MessageBubble 
             type="assistant"
             isLoading={true}
+            agentImage={rachelImage}
+            agentName="Rachel"
           />
         )}
       </div>
