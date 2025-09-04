@@ -107,30 +107,49 @@ class QueryParser:
     def create_search_params_dict(self, search_params: SearchParameters) -> Dict[str, Any]:
         """
         Convert SearchParameters to dictionary format expected by search functions
-        Only include non-None values to avoid overriding search function defaults
+        Rebuilds the query with time context so search utility can handle it naturally
         """
+        # Rebuild the query with time context
+        rebuilt_query = search_params.query
+        
+        # Add time context back to the query so search utility can parse it
+        # Convert hours_back to days_back since search utility only supports days_back
+        if search_params.hours_back is not None:
+            days_equivalent = max(1, search_params.hours_back // 24)
+            if search_params.hours_back <= 24:
+                rebuilt_query += " last 24 hours"  # Let search utility parse this naturally
+            else:
+                rebuilt_query += f" last {days_equivalent} days"
+        elif search_params.days_back is not None:
+            if search_params.days_back == 1:
+                rebuilt_query += " today"
+            elif search_params.days_back == 2:
+                rebuilt_query += " last 2 days"
+            elif search_params.days_back == 7:
+                rebuilt_query += " last week"
+            elif search_params.days_back == 30:
+                rebuilt_query += " last month"
+            else:
+                rebuilt_query += f" last {search_params.days_back} days"
+        
+        # Add sentiment context back to the query
+        if search_params.sentiment_filter:
+            rebuilt_query += f" {search_params.sentiment_filter} sentiment"
+        
+        # Add source context back to the query  
+        if search_params.source_filter:
+            rebuilt_query += f" from {search_params.source_filter}"
+        
+        # Add topic context back to the query
+        if search_params.topics_filter:
+            rebuilt_query += f" about {search_params.topics_filter}"
+        
         params = {
-            "q": search_params.query,
+            "q": rebuilt_query,  # Use rebuilt query with time/filter context
             "search_mode": search_params.search_mode,
             "sort_by": search_params.sort_by,
             "limit": search_params.limit
         }
-        
-        # Only add optional parameters if they have values
-        if search_params.days_back is not None:
-            params["days_back"] = search_params.days_back
-        
-        if search_params.hours_back is not None:
-            params["hours_back"] = search_params.hours_back
-        
-        if search_params.sentiment_filter:
-            params["sentiment_filter"] = search_params.sentiment_filter
-        
-        if search_params.source_filter:
-            params["source_filter"] = search_params.source_filter
-        
-        if search_params.topics_filter:
-            params["topics_filter"] = search_params.topics_filter
         
         return params
 

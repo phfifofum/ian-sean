@@ -1,9 +1,9 @@
 """
-Comprehensive News Worker - Supervisor Integration
-================================================
+Comprehensive Report Worker - Supervisor Integration
+==================================================
 
-Worker node that integrates the existing ComprehensiveNewsAgent with the supervisor architecture.
-Connects to Elasticsearch DB and uses the full news intelligence pipeline.
+Worker node for generating comprehensive market analysis reports.
+Connects to Elasticsearch DB and uses Claude Sonnet 4 for analysis.
 """
 
 import logging
@@ -13,17 +13,17 @@ from datetime import datetime
 # Import existing services - following KYC agent pattern  
 from elasticsearch import AsyncElasticsearch
 from services.news.intelligence import LocalIntelligenceService
+from services.news.elasticsearch_storage import ElasticsearchContentStorage
 
 logger = logging.getLogger(__name__)
 
-class ComprehensiveNewsWorker:
-    """Worker that wraps the existing ComprehensiveNewsAgent for supervisor use"""
+class ComprehensiveReportWorker:
+    """Worker for generating comprehensive market analysis reports"""
     
     def __init__(self):
         self.es_client = None
         self.intelligence_service = None
-        self.agent = None  # Add missing agent attribute
-        logger.info("Comprehensive News Worker initialized")
+        logger.info("Comprehensive Report Worker initialized")
     
     async def initialize_services(self):
         """Initialize required services - following KYC agent pattern"""
@@ -37,22 +37,9 @@ class ComprehensiveNewsWorker:
             # Initialize intelligence service (Claude LLM)
             self.intelligence_service = LocalIntelligenceService()
             
-            # Initialize the comprehensive news agent with all required parameters
-            from agents.news.comprehensive_news_agent import ComprehensiveNewsAgent
-            
-            # Create a mock content storage object for the agent
-            class MockContentStorage:
-                def __init__(self, es_client):
-                    self.es = es_client
-            
-            mock_storage = MockContentStorage(self.es_client)
-            
-            # Initialize with content_storage, intelligence_service, and optional graph_service
-            self.agent = ComprehensiveNewsAgent(
-                content_storage=mock_storage,
-                intelligence_service=self.intelligence_service,
-                graph_service=None  # Optional parameter
-            )
+            # Initialize storage service directly
+            # Note: ComprehensiveNewsAgent functionality is now built into this worker
+            self.content_storage = ElasticsearchContentStorage()
             
             logger.info("✅ Comprehensive services initialized successfully")
             
@@ -79,7 +66,7 @@ class ComprehensiveNewsWorker:
         
         try:
             # Initialize services if not already done
-            if not self.agent:
+            if not self.intelligence_service:
                 await self.initialize_services()
             
             # Enhance query with keywords if provided 
@@ -128,11 +115,11 @@ class ComprehensiveNewsWorker:
             except Exception as expand_error:
                 logger.warning(f"Query expansion failed, using original: {expand_error}")
             
-            # Generate comprehensive report using existing agent 
-            # Let the agent handle all time parsing - just pass a reasonable fallback
-            report_result = await self.agent.generate_news_report(
+            # Generate comprehensive report using direct implementation
+            # Search for relevant articles and generate comprehensive report
+            report_result = await self._generate_comprehensive_report(
                 query=final_query,
-                days_back=days_back  # Only used as fallback if no time params found in query
+                days_back=days_back
             )
             
             if not report_result.get("success"):
@@ -172,7 +159,12 @@ class ComprehensiveNewsWorker:
                 "success": True,
                 "comprehensive_report": comprehensive_report,
                 "agent_used": "comprehensive_news_agent",
-                "timestamp": datetime.now().isoformat()
+                "timestamp": datetime.now().isoformat(),
+                # Common source structure for all news agents
+                "sources_used": report_result.get("sources", []),  # For comprehensive, all found sources are considered used
+                "sources_found": report_result.get("sources", []),
+                "sources_count_used": len(report_result.get("sources", [])),
+                "sources_count_found": len(report_result.get("sources", []))
             }
             
         except Exception as e:
@@ -183,10 +175,110 @@ class ComprehensiveNewsWorker:
                 "agent_used": "comprehensive_news_agent",
                 "timestamp": datetime.now().isoformat()
             }
+    
+    async def _generate_comprehensive_report(self, query: str, days_back: int = 7) -> Dict[str, Any]:
+        """
+        Generate a comprehensive news report by searching articles and creating analysis
+        """
+        try:
+            # Use LLM query parser to extract time parameters from the query
+            from utils.query_parser import parse_news_query
+            from utils.elastic_and_neo_search import ElasticAndNeoSearch
+            
+            logger.info(f"📅 COMPREHENSIVE: Parsing query for time parameters: {query}")
+            
+            # Parse the query and rebuild with time/topic/source context
+            search_params = await parse_news_query(query, agent_type="comprehensive")
+            logger.info(f"📅 COMPREHENSIVE: Rebuilt query with context: {search_params.get('q')}")
+            
+            # Initialize search utility with proper Elasticsearch index and news domain config
+            search_util = ElasticAndNeoSearch(
+                elasticsearch_index="bullion_articles",
+                neo4j_domain_config={
+                    'name': 'financial_news',
+                    'entity_types': ['article', 'source', 'topic', 'entity'],
+                    'relationship_types': ['COVERS', 'MENTIONS', 'PUBLISHED_BY', 'RELATED_TO'],
+                    'discovery_method': 'standard'
+                }
+            )
+            
+            # Use the rebuilt query (query parser reconstructed it with all context)
+            search_result = await search_util.db_search(
+                query=search_params.get("q", query),
+                agent_type="comprehensive",
+                limit=10,  # COMPREHENSIVE: Use more sources for comprehensive analysis
+                search_mode=search_params.get("search_mode", "term"),
+                sort_by=search_params.get("sort_by", "relevance")
+            )
+            
+            if not search_result.get("success") or not search_result.get("final_total_results"):
+                return {
+                    "success": False,
+                    "error": "No relevant articles found",
+                    "sources": []
+                }
+            
+            # Extract articles data from search utility results
+            sources = search_result["final_total_results"]
+            logger.info(f"📚 COMPREHENSIVE: Search utility found {len(sources)} deduplicated sources")
+            
+            # Generate comprehensive report using Claude
+            report_content = await self._generate_report_with_llm(query, sources)
+            
+            return {
+                "success": True,
+                "report": report_content,
+                "sources": sources
+            }
+            
+        except Exception as e:
+            logger.error(f"Report generation error: {e}")
+            return {
+                "success": False,
+                "error": f"Report generation failed: {str(e)}",
+                "sources": []
+            }
+    
+    async def _generate_report_with_llm(self, query: str, sources: list) -> str:
+        """Generate comprehensive report using Claude LLM"""
+        try:
+            from langchain_core.messages import SystemMessage, HumanMessage
+            
+            # Prepare sources context
+            sources_context = "\n\n".join([
+                f"Article {i+1}:\nTitle: {source.get('title', 'Unknown')}\n"
+                f"Summary: {source.get('summary', 'No summary')}\n"
+                f"Source: {source.get('source_domain', 'Unknown')}"
+                for i, source in enumerate(sources[:5])  # Limit to top 5 sources
+            ])
+            
+            report_prompt = f"""Based on the following news articles, create a comprehensive news report about: {query}
+
+Sources:
+{sources_context}
+
+Please create a professional news report that:
+1. Synthesizes information from multiple sources
+2. Identifies key trends and insights
+3. Provides analysis and context
+4. Maintains objectivity and accuracy
+
+Generate a well-structured comprehensive report:"""
+
+            response = await self.intelligence_service.llm.ainvoke([
+                SystemMessage(content="You are a professional financial news analyst creating comprehensive market reports."),
+                HumanMessage(content=report_prompt)
+            ])
+            
+            return response.content
+            
+        except Exception as e:
+            logger.error(f"LLM report generation failed: {e}")
+            return f"Unable to generate comprehensive report: {str(e)}"
 
 # Factory function for easy integration
-async def create_comprehensive_news_worker():
-    """Create and initialize a comprehensive news worker"""
-    worker = ComprehensiveNewsWorker()
+async def create_comprehensive_report_worker():
+    """Create and initialize a comprehensive report worker"""
+    worker = ComprehensiveReportWorker()
     await worker.initialize_services()
     return worker

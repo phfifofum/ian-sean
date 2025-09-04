@@ -1,0 +1,1 @@
+# Brand Guidelines for Precious Metals Industry Content Generation
