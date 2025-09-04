@@ -212,6 +212,44 @@ class LocalIntelligenceService(NewsIntelligenceService):
         """Backwards compatible wrapper for existing code"""
         return await self.analyze_article_comprehensive(content, url, source)
     
+    async def interpret_query(self, user_query: str) -> dict:
+        """Interpret user query for search and analysis purposes"""
+        try:
+            # Use the existing query parser
+            from utils.query_parser import parse_news_query
+            search_params = await parse_news_query(user_query, "comprehensive")
+            
+            return {
+                "success": True,
+                "interpreted_query": search_params.get("q", user_query),
+                "search_parameters": {
+                    "query": search_params.get("q", user_query),
+                    "days_back": search_params.get("days_back"),
+                    "hours_back": search_params.get("hours_back"),
+                    "sentiment_filter": search_params.get("sentiment_filter"),
+                    "source_filter": search_params.get("source_filter"),
+                    "topics_filter": search_params.get("topics_filter"),
+                    "search_mode": search_params.get("search_mode", "term"),
+                    "sort_by": search_params.get("sort_by", "relevance"),
+                    "limit": search_params.get("limit", 20)
+                },
+                "original_query": user_query
+            }
+        except Exception as e:
+            logger.error(f"Query interpretation failed: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "interpreted_query": user_query,
+                "search_parameters": {
+                    "query": user_query,
+                    "search_mode": "term",
+                    "sort_by": "relevance", 
+                    "limit": 20
+                },
+                "original_query": user_query
+            }
+    
     
     async def build_relationships(self, articles: List[dict]) -> dict:
         """Build graph relationships using LLM analysis"""

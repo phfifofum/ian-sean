@@ -70,7 +70,7 @@ class ComprehensiveNewsWorker:
         Args:
             user_query: User's research question
             search_keywords: Additional keywords to enhance search
-            days_back: Number of days to look back for articles
+            days_back: Number of days to look back for articles (fallback if no time params in query)
             
         Returns:
             Structured result with report content and metadata
@@ -82,13 +82,18 @@ class ComprehensiveNewsWorker:
             if not self.agent:
                 await self.initialize_services()
             
-            # Enhance query with keywords if provided
+            # Enhance query with keywords if provided 
             enhanced_query = user_query
             if search_keywords:
                 enhanced_query += f" {' '.join(search_keywords)}"
                 logger.info(f"📌 Enhanced query with keywords: {enhanced_query}")
             
+            # The comprehensive news agent will parse the query itself and extract time parameters
+            # We should not interfere with that process to avoid double parsing issues
+            logger.info(f"⏰ Letting comprehensive news agent handle time parsing for: {enhanced_query}")
+            
             # Optionally expand the query for better coverage
+            # BUT we need to preserve the original query's time parameters
             final_query = enhanced_query
             try:
                 from agents.news_new.news_query_expander import NewsQueryExpander
@@ -96,15 +101,38 @@ class ComprehensiveNewsWorker:
                 expanded_queries = await query_expander.expand_queries(enhanced_query, 3)
                 # Use the most comprehensive expanded query if available
                 if len(expanded_queries) > 1:
-                    final_query = expanded_queries[1]  # Use first expanded query for better coverage
+                    expanded_query = expanded_queries[1]
+                    # Preserve time filtering from original query if present
+                    original_lower = enhanced_query.lower()
+                    expanded_lower = expanded_query.lower()
+                    
+                    # Check if original had time references but expanded doesn't
+                    time_keywords = ["last 24 hours", "yesterday", "today", "last week", "past week", 
+                                   "last month", "past month", "last 2 days", "past 24 hours", 
+                                   "last 12 hours", "this week", "this month"]
+                    
+                    original_has_time = any(time_word in original_lower for time_word in time_keywords)
+                    expanded_has_time = any(time_word in expanded_lower for time_word in time_keywords)
+                    
+                    if original_has_time and not expanded_has_time:
+                        # Extract time portion from original and add to expanded
+                        for time_word in time_keywords:
+                            if time_word in original_lower:
+                                final_query = f"{expanded_query} {time_word}"
+                                logger.info(f"📈 Preserving time filter '{time_word}' in expanded query")
+                                break
+                    else:
+                        final_query = expanded_query
+                    
                     logger.info(f"📈 Using expanded query: {final_query}")
             except Exception as expand_error:
                 logger.warning(f"Query expansion failed, using original: {expand_error}")
             
-            # Generate comprehensive report using existing agent
+            # Generate comprehensive report using existing agent 
+            # Let the agent handle all time parsing - just pass a reasonable fallback
             report_result = await self.agent.generate_news_report(
                 query=final_query,
-                days_back=days_back
+                days_back=days_back  # Only used as fallback if no time params found in query
             )
             
             if not report_result.get("success"):
