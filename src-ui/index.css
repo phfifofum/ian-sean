@@ -957,7 +957,7 @@ body {
   box-shadow: 0 2px 8px rgba(153, 15, 61, 0.1);
 }
 
-.agent-capsule:hover .capsule-text {
+.agent-capsule:hover > .capsule-text {
   background: #990F3D;
   color: white;
   transform: translateY(-2px);
@@ -971,7 +971,7 @@ body {
   box-shadow: 0 4px 12px rgba(153, 15, 61, 0.3);
 }
 
-.agent-capsule.selected:hover .capsule-text {
+.agent-capsule.selected:hover > .capsule-text {
   background: #b91c5c;
 }
 
