@@ -964,15 +964,20 @@ body {
   box-shadow: 0 4px 12px rgba(153, 15, 61, 0.3);
 }
 
-/* Selected agent styling */
+/* Selected agent styling - use border instead of fill */
 .agent-capsule.selected .capsule-text {
-  background: #990F3D;
-  color: white;
-  box-shadow: 0 4px 12px rgba(153, 15, 61, 0.3);
+  border: 2px solid #990F3D;
+  color: #990F3D;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(153, 15, 61, 0.2);
 }
 
 .agent-capsule.selected:hover > .capsule-text {
-  background: #b91c5c;
+  background: #990F3D;
+  color: white;
+  border: 2px solid #990F3D;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(153, 15, 61, 0.3);
 }
 
 .main-content-area {
