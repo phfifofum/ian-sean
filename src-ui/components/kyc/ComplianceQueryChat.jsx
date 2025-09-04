@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import MessageBubble from '../shared/MessageBubble';
 import InputField from '../shared/InputField';
 import CustomerRegistrationModal from '../CustomerRegistrationModal';
@@ -8,6 +8,15 @@ import monicaImage from '../../assets/female_1.png';
 
 const ComplianceQueryChat = () => {
   const [messages, setMessages] = useState([]);
+  const messagesEndRef = useRef(null);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages, isLoading]);
   const [isLoading, setIsLoading] = useState(false);
   const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [showSaleModal, setShowSaleModal] = useState(false);
@@ -594,6 +603,7 @@ ${riskScoringResults.recommendation === 'enhanced_monitoring' || customerHistory
             agentName="Monica"
           />
         )}
+        <div ref={messagesEndRef} />
       </div>
       
       <div className="chat-input-section">

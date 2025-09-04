@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import MessageBubble from '../shared/MessageBubble';
 import InputField from '../shared/InputField';
 import { formatNewsResponse } from '../../utils/agentApi';
@@ -7,6 +7,15 @@ import rachelImage from '../../assets/female_3.png';
 const NewsAgentChat = () => {
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const messagesEndRef = useRef(null);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages, isLoading]);
 
   useEffect(() => {
     // Welcome message
@@ -166,6 +175,7 @@ Please try again once the service is available.`,
             agentName="Rachel"
           />
         )}
+        <div ref={messagesEndRef} />
       </div>
       
       <div className="chat-input-section">
