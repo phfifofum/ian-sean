@@ -24,30 +24,28 @@ const NewsAgentChat = () => {
       type: 'assistant',
       content: `Hello! I'm Rachel, your Communications Manager. 📰
 
-I specialize in **intelligent news analysis** with enhanced natural language understanding:
+**I create:**
+🧠 **Smart Analysis** - Natural language queries with timeframes and sentiment  
+📝 **Professional Content** - LinkedIn posts, articles, and market reports
+⚡ **Real-Time Intelligence** - Current insights with source tracking
 
-**🧠 Smart Query Processing** - Use natural timeframes and filters
-**📝 Professional Content Creation** - LinkedIn posts and comprehensive reports  
-**⚡ Real-Time Intelligence** - Current market insights with source tracking
-**📊 Multi-Format Analysis** - Short form, long form, and detailed research
+**Enhanced features:**
+• Timeframe queries: "gold prices last 24 hours", "news from yesterday"  
+• Sentiment filtering: "positive silver news", "negative market sentiment"
+• Source preferences: "Tesla earnings from Reuters", "Bloomberg reports on"
+• Smart format selection: Automatically chooses best output for your request
 
-**✨ New Natural Language Features:**
-• **Timeframe queries**: "gold prices last 24 hours", "news from yesterday"
-• **Sentiment filtering**: "positive silver news", "negative market sentiment"  
-• **Source preferences**: "Tesla earnings from Reuters", "Bloomberg reports on"
-• **Smart routing**: I automatically choose the best format for your request
+**Try natural language like:**
+"gold prices last week" or "positive silver news this week"
 
-**Try these enhanced queries:**
-• "gold prices last week" → Market intelligence with timeframe filtering
-• "positive silver news this week" → Sentiment-filtered content creation
-• "Tesla earnings from Reuters yesterday" → Source-specific research
-
-Just use natural language - I understand timeframes, sentiment, and sources!`,
+**Just ask naturally - I understand timeframes, sentiment, and sources!**`,
       timestamp: new Date()
     }]);
   }, []);
 
   const quickSuggestions = [
+    "Create a short LinkedIn post about precious metals market developments in the last 24 hours",
+    "Write a long form LinkedIn article on precious metals markets over the last 24 hours",
     "gold prices last 24 hours",
     "positive silver news this week", 
     "Tesla earnings from Reuters yesterday",
@@ -149,13 +147,6 @@ Please try again once the service is available.`,
 
   return (
     <div className="agent-chat-container">
-      <div className="chat-header">
-        <div className="header-with-button">
-          <div className="chat-header-content">
-          </div>
-        </div>
-      </div>
-      
       <div className="messages-container">
         {messages.map(message => (
           <MessageBubble 

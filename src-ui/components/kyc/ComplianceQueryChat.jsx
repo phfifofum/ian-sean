@@ -8,6 +8,7 @@ import monicaImage from '../../assets/female_1.png';
 
 const ComplianceQueryChat = () => {
   const [messages, setMessages] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => {
@@ -17,7 +18,6 @@ const ComplianceQueryChat = () => {
   useEffect(() => {
     scrollToBottom();
   }, [messages, isLoading]);
-  const [isLoading, setIsLoading] = useState(false);
   const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [showSaleModal, setShowSaleModal] = useState(false);
   const [showTriggersDropdown, setShowTriggersDropdown] = useState(false);
@@ -29,23 +29,19 @@ const ComplianceQueryChat = () => {
       type: 'assistant',
       content: `Hello! I'm Monica, your Compliance Manager. ⚖️
 
-I specialize in three core areas of compliance management:
+**I handle:**
+🔍 **Compliance Co-pilot** - Policy questions and guidance
+📊 **KYC & Monitoring** - Customer verification and transaction surveillance  
+📋 **Regulatory Filing** - SAR preparation and AML/CTF reporting
 
-**🔍 Compliance Co-pilot**
-**📊 KYC & Transaction Monitoring** 
-**📋 Regulatory Filing**
-
-I can help with:
-• Liaising with staff and third party verification systems to verify customer identity and assess risk
-• Real-time sales transaction surveillance and monitoring
-• Suspicious Activity Report (SAR) preparation
+**Key services:**
+• Customer identity verification and risk assessment
+• Real-time transaction monitoring and suspicious activity detection
 • Enhanced Due Diligence for high-risk customers
-• AML/CTF compliance and regulatory reporting
-• Document collection, validation, and audit trails
+• Document validation and audit trails
+• Staff compliance support
 
-I also assist staff with compliance questions about law, policy, or SOPs.
-
-Just ask me about any compliance matter or provide customer details for processing!`,
+**Just ask me about any compliance matter or provide customer details for processing!**`,
       timestamp: new Date()
     }]);
   }, []);
