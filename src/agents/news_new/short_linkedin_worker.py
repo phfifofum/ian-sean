@@ -123,7 +123,7 @@ class ShortLinkedInWorker:
                             logger.info(f"📚 DEBUG: published_date value: {sources_used[0].get('published_date', 'NOT FOUND')}")
                         
                         sources_context = "\n\nRelevant source:\n" + "\n".join([
-                            f"- {source.get('title', 'Unknown')}: {source.get('summary', '')[:100]}..."
+                            f"TITLE: {source.get('title', 'Unknown')}\nCONTENT: {source.get('content', source.get('summary', 'No content available'))}"
                             for source in sources_used
                         ])
                         logger.info(f"📚 SHORT FORM: Search utility found and using {len(sources_used)} deduplicated source")
@@ -139,30 +139,67 @@ class ShortLinkedInWorker:
             from typing import List
 
             class LinkedInPostResponse(BaseModel):
-                content: str = Field(description="The LinkedIn post content (max 300 characters)")
+                reasoning: str = Field(description="Step-by-step thinking about brand guideline compliance and AI pattern avoidance")
+                content: str = Field(description="The LinkedIn post content (max 150 characters, must reference specific news details)")
                 sources_referenced: List[int] = Field(description="List of source numbers (1-based) that were actually used to create this content")
+                brand_compliance_check: str = Field(description="Final assessment: any brand guideline violations, or 'COMPLIANT' if none")
 
-            content_prompt = f"""Write a professional LinkedIn post about: {topic}
+            content_prompt = f"""Write a short LinkedIn post about: {topic}
 
-Rules:
-- Maximum 300 characters (LinkedIn post length)
-- Professional tone for financial industry
-- Include key market insight from the ONE source provided
-- No explanations or preambles
-- Generate actual post content only
-- Make it engaging and informative
-- Use ONLY the single source provided below
+In the reasoning field, systematically check:
+1. List specific brand guideline rules that apply to short LinkedIn posts
+2. Identify any AI patterns in my draft content
+3. Check against banned phrases and dramatic structures
+4. Verify compliance within 150 character limit
+
+EXAMPLES OF AI PATTERNS TO AVOID:
+
+❌ BAD: "Here's what's interesting: Gold hit new highs this week."
+✅ GOOD: "Gold rose 26% YTD, outperforming S&P 500."
+
+❌ BAD: "That's not coincidence. That's institutional buying."
+✅ GOOD: "Institutional gold buying drove the rally."
+
+❌ BAD: "Think about this: dealers face margin pressure."
+✅ GOOD: "Dealer margins compress as costs rise."
+
+CRITICAL RULES:
+- Maximum 150 characters
+- Must reference the SPECIFIC article with concrete details (institution names, exact numbers, dates)
+- No generic content - tie directly to the real news provided
+- Use ONLY the source provided below
 
 Available source (USE THIS ONE SOURCE):
 {sources_context}
 
-Return both the LinkedIn post content AND confirm you used source number 1."""
+Create a post that starts with specific news details from this source, not generic market commentary."""
             
             # Load brand guidelines and create system prompt
             brand_guidelines = load_brand_guidelines()
             
             # ALWAYS use short form system prompt - this is the SHORT FORM worker
-            system_prompt = f"You are a professional LinkedIn content creator for the financial industry. You MUST create actual short LinkedIn post content. Never explain why you can't do something. Always generate a real professional LinkedIn post under 300 characters, even if sources are limited. Focus on key market insights and make it engaging.\n\nIMPORTANT: Follow these writing guidelines strictly:\n\n{brand_guidelines}"
+            system_prompt = f"""You are a professional LinkedIn content creator for the financial industry. You MUST create actual short LinkedIn post content that references specific news.
+
+CRITICAL REQUIREMENTS:
+- Under 150 characters maximum
+- Reference the SPECIFIC article provided with concrete details
+- Name actual institutions and use exact numbers from the source
+- NEVER write generic content - always tie to the real news provided
+- Write like Martin Lewis explaining to a mate who knows the business
+
+GOOD EXAMPLES:
+"Bank of America just raised gold targets to $3,000 after China bought 23 tonnes last month. Are your institutional clients placing bigger orders?"
+
+"Fed's 50bp cut sent gold to $2,650 overnight. JPMorgan now expects $2,800 by year-end. Is retail finally catching up to institutional demand?"
+
+BAD (NEVER DO):
+"Gold's entering a new bull market according to fresh macro analysis. Structural drivers creating support."
+
+BANNED PHRASES: "according to analysis," "structural drivers," "institutional flow patterns," "fresh macro analysis"
+
+IMPORTANT: Follow these writing guidelines strictly:
+
+{brand_guidelines}"""
             
             logger.info(f"📝 Sending prompt to Claude with {len(sources_used)} sources")
             logger.info(f"📝 Content format: {content_format}, Word count: {word_count}")
@@ -175,6 +212,11 @@ Return both the LinkedIn post content AND confirm you used source number 1."""
                 SystemMessage(content=system_prompt),
                 HumanMessage(content=content_prompt)
             ])
+            
+            # Log reasoning to monitor Claude's thinking process
+            logger.info(f"📧 SHORT LINKEDIN REASONING:")
+            logger.info(f"📧 {response.reasoning}")
+            logger.info(f"📧 BRAND COMPLIANCE CHECK: {response.brand_compliance_check}")
             
             content = response.content
             sources_referenced_indices = response.sources_referenced

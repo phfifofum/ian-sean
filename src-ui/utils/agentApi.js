@@ -166,15 +166,15 @@ Please ensure the backend services are properly configured and try again.`;
       
       // Check for successful content in different formats
       if (workflowResult.comprehensive_report && workflowResult.comprehensive_report.content) {
-        return formatComprehensiveReport(workflowResult.comprehensive_report);
+        return formatComprehensiveReport(workflowResult.comprehensive_report, workflowResult.sources_used);
       }
       
       if (workflowResult.linkedin_content && workflowResult.linkedin_content.content) {
-        return formatLinkedInContent(workflowResult.linkedin_content);
+        return formatLinkedInContent(workflowResult.linkedin_content, workflowResult.sources_used);
       }
       
       if (workflowResult.short_content && workflowResult.short_content.summary) {
-        return formatShortContent(workflowResult.short_content, workflowResult.key_takeaways);
+        return formatShortContent(workflowResult.short_content, workflowResult.key_takeaways, workflowResult.sources_used);
       }
       
       // If workflow completed but no content found
@@ -275,12 +275,20 @@ const formatNewsContent = (content) => {
 };
 
 // Helper functions for formatting different content types
-const formatComprehensiveReport = (report) => {
+const formatComprehensiveReport = (report, sources_used) => {
   let formatted = `📊 **Comprehensive Market Analysis**\n\n`;
   
   formatted += report.content;
   
-  if (report.sources_found && report.sources_found > 0) {
+  // Add clickable source links at the bottom
+  if (sources_used && sources_used.length > 0) {
+    formatted += `\n\n---\n\n📚 **Sources**:\n\n`;
+    sources_used.forEach((source, index) => {
+      const title = source.title || 'Article';
+      const url = source.url || '#';
+      formatted += `${index + 1}. [${title}](${url})\n`;
+    });
+  } else if (report.sources_found && report.sources_found > 0) {
     formatted += `\n\n📚 **Sources Analyzed**: ${report.sources_found} articles`;
   }
   
@@ -291,7 +299,7 @@ const formatComprehensiveReport = (report) => {
   return formatted;
 };
 
-const formatLinkedInContent = (content) => {
+const formatLinkedInContent = (content, sources_used) => {
   let formatted = `📝 **LinkedIn Article Ready!**\n\n`;
   formatted += `---\n\n`;
   formatted += content.content;
@@ -304,21 +312,31 @@ const formatLinkedInContent = (content) => {
     formatted += `🎯 **Engagement**: ${content.engagement_strategy}\n`;
   }
   
+  // Add clickable source links at the bottom
+  if (sources_used && sources_used.length > 0) {
+    formatted += `\n📚 **Sources**:\n\n`;
+    sources_used.forEach((source, index) => {
+      const title = source.title || 'Article';
+      const url = source.url || '#';
+      formatted += `${index + 1}. [${title}](${url})\n`;
+    });
+  }
+  
   return formatted;
 };
 
-const formatShortContent = (shortContent, keyTakeaways) => {
-  // For short form content, just show the tweet and source - keep it simple
+const formatShortContent = (shortContent, keyTakeaways, sources_used) => {
+  // For short form content, just show the post and source - keep it simple
   const content = shortContent.summary || shortContent.content || '';
   
-  let formatted = `🐦 **Tweet**\n\n`;
+  let formatted = `💼 **LinkedIn Post**\n\n`;
   formatted += content;
   
-  // Add source if available
-  if (shortContent.sources && shortContent.sources.length > 0) {
-    const source = shortContent.sources[0]; // Just show first source
-    if (source.url && source.title) {
-      formatted += `\n\n📰 **Source**: [${source.title}](${source.url})`;
+  // Add "Read more here" link using sources_used from state
+  if (sources_used && sources_used.length > 0) {
+    const source = sources_used[0]; // Just show first source
+    if (source.url) {
+      formatted += `\n\nRead more here: ${source.url}`;
     }
   }
   

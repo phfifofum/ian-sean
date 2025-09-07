@@ -7,7 +7,8 @@ Connects to Elasticsearch DB and uses Claude Sonnet 4 for analysis.
 """
 
 import logging
-from typing import Dict, Any
+import asyncio
+from typing import Dict, Any, List
 from datetime import datetime
 
 # Import existing services - following KYC agent pattern  
@@ -15,7 +16,7 @@ from elasticsearch import AsyncElasticsearch
 from services.news.intelligence import LocalIntelligenceService
 from services.news.elasticsearch_storage import ElasticsearchContentStorage
 from brand_guidelines.loader import load_brand_guidelines
-from utils.llm_models import get_claude_4_opus
+from utils.llm_models import get_claude_4_sonnet, get_claude_4_opus
 
 logger = logging.getLogger(__name__)
 
@@ -208,7 +209,7 @@ class ComprehensiveReportWorker:
             search_result = await search_util.db_search(
                 query=search_params.get("q", query),
                 agent_type="comprehensive",
-                limit=10,  # COMPREHENSIVE: Use more sources for comprehensive analysis
+                limit=10,  # COMPREHENSIVE: Up to 10 articles for parallel processing
                 search_mode=search_params.get("search_mode", "term"),
                 sort_by=search_params.get("sort_by", "relevance"),
                 days_back=search_params.get("days_back"),
@@ -231,15 +232,25 @@ class ComprehensiveReportWorker:
             
             # Extract articles data from search utility results
             sources = search_result["final_total_results"]
-            logger.info(f"📚 COMPREHENSIVE: Search utility found {len(sources)} deduplicated sources")
+            logger.info(f"📚 COMPREHENSIVE: Search utility found {len(sources)} articles for dynamic parallel processing")
             
-            # Generate comprehensive report using Claude
-            report_content = await self._generate_report_with_llm(query, sources)
+            # DYNAMIC PARALLEL PROCESSING: Process articles based on what was actually found
+            logger.info(f"🔄 Starting dynamic parallel processing of {len(sources)} articles (up to 10 max)")
+            
+            # Process each article individually in parallel
+            article_analyses = await self._process_articles_in_parallel(sources, query)
+            
+            # Final synthesis using Opus 4.1 with large context
+            logger.info(f"🎯 Synthesizing {len(article_analyses)} analyses into comprehensive report")
+            final_synthesis = await self._synthesize_comprehensive_report(article_analyses, query)
             
             return {
                 "success": True,
-                "report": report_content,
-                "sources": sources
+                "report": final_synthesis["content"],
+                "sources": sources,
+                "article_analyses": article_analyses,
+                "final_synthesis": final_synthesis,
+                "synthesis_model": final_synthesis["synthesis_model"]
             }
             
         except Exception as e:
@@ -295,6 +306,231 @@ Generate a well-structured comprehensive report:"""
         except Exception as e:
             logger.error(f"LLM report generation failed: {e}")
             return f"Unable to generate comprehensive report: {str(e)}"
+    
+    async def _process_articles_in_parallel(self, articles: List[Dict[str, Any]], query: str) -> List[Dict[str, Any]]:
+        """Process each article individually in parallel using Sonnet"""
+        logger.info(f"🔄 Processing {len(articles)} articles in parallel for comprehensive analysis")
+        
+        # Create tasks for parallel processing
+        tasks = []
+        for i, article in enumerate(articles):
+            task = self._analyze_single_article(article, query, i+1)
+            tasks.append(task)
+        
+        # Run all article analyses in parallel
+        article_analyses = await asyncio.gather(*tasks, return_exceptions=True)
+        
+        # Filter out exceptions and log them
+        valid_analyses = []
+        for i, analysis in enumerate(article_analyses):
+            if isinstance(analysis, Exception):
+                logger.error(f"❌ Article {i+1} analysis failed: {analysis}")
+            else:
+                valid_analyses.append(analysis)
+        
+        logger.info(f"✅ Successfully processed {len(valid_analyses)}/{len(articles)} articles")
+        return valid_analyses
+    
+    async def _analyze_single_article(self, article: Dict[str, Any], query: str, article_num: int) -> Dict[str, Any]:
+        """Analyze a single article using Claude Sonnet"""
+        logger.info(f"📰 Analyzing article {article_num}: {article.get('title', 'Unknown')}")
+        
+        from langchain_core.messages import SystemMessage, HumanMessage
+        from pydantic import BaseModel, Field
+        
+        class ComprehensiveArticleAnalysis(BaseModel):
+            reasoning: str = Field(description="Step-by-step thinking about brand guideline compliance, analysis approach, and how to extract comprehensive insights")
+            key_insights: List[str] = Field(description="5-7 key insights from this article relevant to the query")
+            critical_data: List[str] = Field(description="Important numbers, dates, and factual data points")
+            market_analysis: str = Field(description="Analysis of market implications and trends")
+            stakeholder_impact: str = Field(description="Impact on different market stakeholders")
+            credibility_assessment: str = Field(description="Assessment of source credibility and potential bias")
+            relevance_score: int = Field(description="Relevance to query on scale 1-10")
+            brand_compliance_check: str = Field(description="Final assessment: any brand guideline violations in the analysis, or 'COMPLIANT' if none")
+        
+        content = article.get('content', article.get('summary', ''))
+        title = article.get('title', 'Unknown')
+        
+        analysis_prompt = f"""Analyze this article comprehensively for: {query}
+        
+Article Title: {title}
+Article Content: {content}
+
+In the reasoning field, systematically check:
+1. List specific brand guideline rules that apply to this analysis
+2. Identify any AI patterns in my analysis approach
+3. Check for banned phrases and dramatic structures
+4. Verify analysis compliance before finalizing
+
+EXAMPLES OF AI PATTERNS TO AVOID:
+
+❌ BAD: "Here's what's really happening: central banks are diversifying reserves."
+✅ GOOD: "Central banks are diversifying reserves away from dollar holdings."
+
+❌ BAD: "That's not just inflation hedging. That's portfolio rebalancing."
+✅ GOOD: "This represents portfolio rebalancing, not just inflation hedging."
+
+❌ BAD: "Think about the implications: supply chains face new regulatory costs."
+✅ GOOD: "New regulations will increase supply chain compliance costs."
+
+Provide thorough analysis including all key insights, data points, market implications, and stakeholder impacts."""
+        
+        # Load brand guidelines
+        brand_guidelines = load_brand_guidelines()
+        system_prompt = f"You are a professional financial analyst conducting comprehensive article analysis for market reports.\n\n{brand_guidelines}"
+        
+        # Use Sonnet for individual article analysis
+        llm = get_claude_4_sonnet(temperature=0.1)
+        structured_llm = llm.with_structured_output(ComprehensiveArticleAnalysis)
+        
+        try:
+            analysis = await structured_llm.ainvoke([
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=analysis_prompt)
+            ])
+            
+            # Log reasoning to monitor Claude's thinking process
+            logger.info(f"📧 COMPREHENSIVE ANALYSIS REASONING (Article {article_num}):")
+            logger.info(f"📧 {analysis.reasoning}")
+            logger.info(f"📧 BRAND COMPLIANCE CHECK: {analysis.brand_compliance_check}")
+            
+            return {
+                "article_title": title,
+                "article_url": article.get('url', ''),
+                "analysis": analysis.dict(),
+                "processed_at": datetime.now().isoformat()
+            }
+            
+        except Exception as e:
+            logger.error(f"❌ Failed to analyze article {article_num}: {e}")
+            # Let it fail - no fallbacks during development
+            raise
+    
+    async def _synthesize_comprehensive_report(self, article_analyses: List[Dict[str, Any]], query: str) -> Dict[str, Any]:
+        """Synthesize all article analyses into comprehensive report using Opus 4.1"""
+        logger.info(f"🎯 Synthesizing {len(article_analyses)} analyses into comprehensive report using Opus 4.1")
+        
+        from langchain_core.messages import SystemMessage, HumanMessage
+        from pydantic import BaseModel, Field
+        
+        class ComprehensiveReportSynthesis(BaseModel):
+            reasoning: str = Field(description="Extended thinking about report synthesis, brand compliance, structure, and how to create professional market analysis")
+            executive_summary: str = Field(description="Executive summary of key findings")
+            detailed_analysis: str = Field(description="Comprehensive analysis section with multiple subsections")
+            market_outlook: str = Field(description="Market outlook and implications")
+            key_trends: List[str] = Field(description="Top 5-7 key trends identified")
+            stakeholder_implications: str = Field(description="Implications for different market participants")
+            sources_referenced: List[str] = Field(description="URLs of sources actually referenced in report")
+            brand_compliance_check: str = Field(description="Final brand guideline compliance assessment")
+        
+        # Compile all analyses into comprehensive context
+        analyses_context = ""
+        for i, analysis in enumerate(article_analyses):
+            if analysis.get('analysis'):
+                analyses_context += f"\n\nARTICLE {i+1}: {analysis['article_title']}\n"
+                analyses_context += f"URL: {analysis['article_url']}\n"
+                insights = analysis['analysis'].get('key_insights', [])
+                analyses_context += f"Key Insights: {'; '.join(insights)}\n"
+                data_points = analysis['analysis'].get('critical_data', [])
+                analyses_context += f"Critical Data: {'; '.join(data_points)}\n"
+                analyses_context += f"Market Analysis: {analysis['analysis'].get('market_analysis', '')}\n"
+                analyses_context += f"Stakeholder Impact: {analysis['analysis'].get('stakeholder_impact', '')}\n"
+                analyses_context += f"Relevance Score: {analysis['analysis'].get('relevance_score', 'N/A')}\n"
+        
+        synthesis_prompt = f"""Create a comprehensive market analysis report about: {query}
+
+Based on these detailed article analyses:
+{analyses_context}
+
+In the reasoning field, systematically check:
+1. List specific brand guideline rules that apply to market reports
+2. Identify any AI patterns in my report structure and language
+3. Check each section against banned phrases and dramatic patterns
+4. Verify final report compliance before submitting
+
+EXAMPLES OF AI PATTERNS TO AVOID:
+
+❌ BAD: "Here's where things get complex: monetary policy shifts are creating new dynamics."
+✅ GOOD: "Monetary policy shifts are creating new market dynamics."
+
+❌ BAD: "That's not traditional correlation breakdown. That's regime change."
+✅ GOOD: "This indicates regime change rather than traditional correlation breakdown."
+
+❌ BAD: "Think about what this means for stakeholders: risk management frameworks need updating."
+✅ GOOD: "Stakeholders will need to update their risk management frameworks."
+
+Format: Professional market analysis report with:
+- Executive summary
+- Detailed analysis sections  
+- Market outlook
+- Key trends identified
+- Stakeholder implications
+- Specific data points and evidence from sources"""
+
+        # Load brand guidelines
+        brand_guidelines = load_brand_guidelines()
+        system_prompt = f"""You are a senior financial market analyst creating comprehensive reports for institutional clients.
+
+CRITICAL: Use the analyzed articles to create data-driven, evidence-based content. Reference real insights and data from the provided analyses.
+
+{brand_guidelines}"""
+        
+        # Use Opus 4.1 for final synthesis with large context capability
+        llm = get_claude_4_opus(temperature=0.1)
+        structured_llm = llm.with_structured_output(ComprehensiveReportSynthesis)
+        
+        try:
+            synthesis = await structured_llm.ainvoke([
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=synthesis_prompt)
+            ])
+            
+            # Log reasoning to monitor Claude's synthesis thinking process
+            logger.info(f"📧 COMPREHENSIVE SYNTHESIS REASONING:")
+            logger.info(f"📧 {synthesis.reasoning}")
+            logger.info(f"📧 BRAND COMPLIANCE CHECK: {synthesis.brand_compliance_check}")
+            
+            # Combine all sections into final report content
+            final_content = f"""# {query} - Market Analysis Report
+
+## Executive Summary
+
+{synthesis.executive_summary}
+
+## Detailed Analysis
+
+{synthesis.detailed_analysis}
+
+## Market Outlook
+
+{synthesis.market_outlook}
+
+## Key Trends Identified
+
+{chr(10).join([f"• {trend}" for trend in synthesis.key_trends])}
+
+## Stakeholder Implications
+
+{synthesis.stakeholder_implications}
+"""
+            
+            return {
+                "content": final_content,
+                "executive_summary": synthesis.executive_summary,
+                "detailed_analysis": synthesis.detailed_analysis,
+                "market_outlook": synthesis.market_outlook,
+                "key_trends": synthesis.key_trends,
+                "stakeholder_implications": synthesis.stakeholder_implications,
+                "sources_referenced": synthesis.sources_referenced,
+                "synthesis_model": "claude-opus-4-1",
+                "word_count": len(final_content.split()),
+                "created_at": datetime.now().isoformat()
+            }
+            
+        except Exception as e:
+            logger.error(f"❌ Comprehensive report synthesis failed: {e}")
+            # Let it fail - no fallbacks during development
+            raise
 
 # Factory function for easy integration
 async def create_comprehensive_report_worker():

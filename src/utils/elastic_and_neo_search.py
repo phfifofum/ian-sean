@@ -145,15 +145,45 @@ class ElasticAndNeoSearch:
             # Log total Graph RAG results before deduplication
             logger.info(f"🔍 Neo4j Graph RAG returned {len(graph_results)} articles")
             
-            # Step 5: Deduplicate results (remove Graph RAG articles that are already in Elasticsearch results)
+            # Step 5: Filter Neo4j results to only include articles that exist in the specified Elasticsearch index
+            logger.info(f"🔍 Filtering {len(graph_results)} Neo4j articles to match Elasticsearch index: {self.elasticsearch_index}")
+            
+            # Check each Neo4j article against the specified ES index
+            index_filtered_results = []
+            index_removed = []
+            
+            if graph_results:
+                es_search = ElasticsearchSearch(index_name=self.elasticsearch_index)
+                try:
+                    for article in graph_results:
+                        article_id = article.get('id')
+                        if article_id:
+                            # Check if this article exists in the specified index
+                            exists_in_index = await es_search.article_exists_in_index(article_id)
+                            if exists_in_index:
+                                index_filtered_results.append(article)
+                            else:
+                                index_removed.append({
+                                    "id": article_id,
+                                    "title": article.get('title', 'Unknown'),
+                                    "removed_reason": f"Not found in index {self.elasticsearch_index}"
+                                })
+                                logger.debug(f"🚫 Removing Neo4j article not in {self.elasticsearch_index}: {article.get('title', 'Unknown')[:50]}...")
+                finally:
+                    await es_search.close()
+            
+            logger.info(f"🔍 INDEX FILTER: {len(graph_results)} → {len(index_filtered_results)} Neo4j articles match index {self.elasticsearch_index}")
+            
+            # Step 6: Deduplicate remaining results (remove articles already found by Elasticsearch search)
             local_ids = {article.get('id') for article in local_articles if article.get('id')}
             deduplicated_graph_results = []
             duplicates_removed = []
             
-            for article in graph_results:
+            for article in index_filtered_results:
                 article_id = article.get('id')
                 if article_id and article_id not in local_ids:
                     deduplicated_graph_results.append(article)
+                    logger.debug(f"✅ Keeping unique Graph RAG discovery: {article.get('title', 'Unknown')[:50]}...")
                 elif article_id and article_id in local_ids:
                     # Track duplicates that were removed
                     duplicate_info = {
@@ -166,16 +196,14 @@ class ElasticAndNeoSearch:
                         "removed_reason": "Already found in Elasticsearch results"
                     }
                     duplicates_removed.append(duplicate_info)
-                    logger.debug(f"✅ Keeping unique Graph RAG discovery: {article.get('title', 'Unknown')[:50]}...")
-                else:
                     logger.debug(f"🔄 Removing duplicate: {article.get('title', 'Unknown')[:50]}...")
             
-            logger.info(f"🔍 DEDUPLICATION: {len(graph_results)} → {len(deduplicated_graph_results)} unique Graph RAG results")
+            logger.info(f"🔍 DEDUPLICATION: {len(index_filtered_results)} → {len(deduplicated_graph_results)} unique Graph RAG results")
             
-            # Step 6: Combine all results
+            # Step 7: Combine all results
             all_articles = local_articles + deduplicated_graph_results
             
-            # Step 7: Log final summary with clear counts and article titles
+            # Step 8: Log final summary with clear counts and article titles
             logger.info(f"📊 UNIFIED SEARCH SUMMARY:")
             logger.info(f"   📝 Elasticsearch articles: {len(local_articles)}")
             for i, article in enumerate(local_articles, 1):

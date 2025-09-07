@@ -492,3 +492,52 @@ Remember: This is a **comprehensive LLM-first news intelligence system** that:
 13. **Supports stealth mode processing** with Playwright anti-bot protection for restricted content access
 
 The system is designed as a **professional news intelligence platform** that can understand, analyze, and synthesize financial news from multiple sources into actionable insights with clickable references, comprehensive multimedia analysis, and a unified search architecture that combines the best of both traditional search and Graph RAG capabilities.
+
+## CRITICAL DEVELOPMENT REQUIREMENTS
+
+### No Mock Data, No Fallbacks, Errors Must Surface
+
+**IMPORTANT**: This is a development system where **failures must be visible** for debugging and improvement.
+
+**STRICTLY PROHIBITED**:
+- **NO mock data or placeholder content** - All content must come from real sources
+- **NO fallback responses** - If a service fails, let it fail completely
+- **NO generic error handling** - Specific errors must bubble up for investigation
+- **NO fake or generated data** when real data is unavailable
+- **NO graceful degradation** - System must error out to reveal issues
+
+**REQUIRED BEHAVIOR**:
+- **Let exceptions propagate** - Don't catch and hide errors with fallback content
+- **Fail fast and loud** - Immediate failure is better than masked problems
+- **Surface all issues** - Every error should be visible in logs and responses
+- **No artificial success** - Never return success when underlying processes failed
+- **Real data or failure** - If real data isn't available, the system should fail
+
+**RATIONALE**:
+During development, we need to see every failure, missing dependency, configuration issue, and data problem. Fallback responses mask these issues and prevent proper debugging. The system must be completely transparent about what's working and what isn't.
+
+**EXAMPLES OF WHAT NOT TO DO**:
+```python
+# DON'T DO THIS - Fallback content masks real issues
+except Exception as e:
+    logger.warning(f"LLM failed: {e}")
+    return "Generic market analysis content"
+
+# DON'T DO THIS - Mock data hides missing services  
+if not self.database_connected:
+    return {"sources": [{"title": "Mock Article", "content": "Sample content"}]}
+```
+
+**CORRECT APPROACH**:
+```python
+# DO THIS - Let failures surface
+except Exception as e:
+    logger.error(f"LLM analysis failed: {e}")
+    raise  # Let the error propagate
+
+# DO THIS - Real connections or failure
+if not self.database_connected:
+    raise ConnectionError("Elasticsearch database unavailable - cannot proceed")
+```
+
+This ensures that during development, every component dependency, configuration issue, and integration problem is immediately visible and can be addressed properly.

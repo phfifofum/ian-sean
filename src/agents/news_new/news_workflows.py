@@ -96,10 +96,14 @@ class NewsMasterState(TypedDict):
     search_results: Optional[Dict[str, Any]]           # Search results and analysis
     content_analysis: Optional[Dict[str, Any]]         # Content analysis results
     comprehensive_report: Optional[Dict[str, Any]]     # Full comprehensive report
+    comprehensive_article_analyses: Optional[List[Dict[str, Any]]]  # Parallel article analyses
+    comprehensive_final_synthesis: Optional[Dict[str, Any]]  # Opus 4.1 final synthesis
     research_references: Optional[List[Dict[str, Any]]] # Research citations
     
     # AGENT RESULTS - LinkedIn Long Form Agent  
     linkedin_content: Optional[Dict[str, Any]]         # Generated LinkedIn content
+    linkedin_article_analyses: Optional[List[Dict[str, Any]]]  # Parallel article analyses
+    linkedin_final_synthesis: Optional[Dict[str, Any]]  # Opus 4.1 final synthesis
     engagement_strategy: Optional[Dict[str, Any]]      # Engagement recommendations
     hashtag_suggestions: List[str]                     # Suggested hashtags
     
@@ -113,6 +117,12 @@ class NewsMasterState(TypedDict):
     new_articles_count: int                           # Number of new articles
     trending_topics: List[str]                        # Trending topics identified
     content_alerts: List[Dict[str, Any]]              # Important content alerts
+    
+    # SOURCE TRACKING - Shared across all agents
+    sources_used: Optional[List[Dict[str, Any]]]      # Sources actually used in content generation
+    sources_found: Optional[List[Dict[str, Any]]]     # All sources discovered by search
+    sources_count_used: Optional[int]                 # Count of sources actually used
+    sources_count_found: Optional[int]                # Count of total sources found
     
     # MASTER COMPLETION
     final_result: Optional[Dict[str, Any]]            # Final formatted result
@@ -442,7 +452,13 @@ async def comprehensive_news_agent_node(state: NewsMasterState) -> Dict[str, Any
             return {
                 "comprehensive_agent_status": "task_complete",
                 "comprehensive_report": result["comprehensive_report"],
+                "comprehensive_article_analyses": result.get("comprehensive_report", {}).get("article_analyses", []),
+                "comprehensive_final_synthesis": result.get("comprehensive_report", {}).get("final_synthesis", {}),
                 "search_results": {"query": user_query, "results_found": True},
+                "sources_used": result.get("sources_used", []),
+                "sources_found": result.get("sources_found", []),
+                "sources_count_used": result.get("sources_count_used", 0),
+                "sources_count_found": result.get("sources_count_found", 0),
                 "final_result": result["comprehensive_report"],
                 "confidence_score": 0.9,
                 "messages": [HumanMessage(content=f"COMPREHENSIVE_NEWS_AGENT TASK COMPLETE: Research analysis finished for: {user_query}")]
@@ -509,8 +525,14 @@ async def linkedin_long_form_agent_node(state: NewsMasterState) -> Dict[str, Any
             return {
                 "linkedin_agent_status": "task_complete",
                 "linkedin_content": result["linkedin_content"],
+                "linkedin_article_analyses": result.get("article_analyses", []),
+                "linkedin_final_synthesis": result.get("final_synthesis", {}),
                 "hashtag_suggestions": result.get("hashtag_suggestions", []),
                 "engagement_strategy": result.get("engagement_strategy", {}),
+                "sources_used": result.get("sources_used", []),
+                "sources_found": result.get("sources_found", []),
+                "sources_count_used": result.get("sources_count_used", 0),
+                "sources_count_found": result.get("sources_count_found", 0),
                 "final_result": result["linkedin_content"],
                 "confidence_score": 0.85,
                 "messages": [HumanMessage(content=f"LINKEDIN_LONG_FORM_AGENT TASK COMPLETE: Content created for: {user_query}")]
@@ -585,6 +607,10 @@ async def short_form_agent_node(state: NewsMasterState) -> Dict[str, Any]:
                 "short_content": result["short_content"],
                 "key_takeaways": result.get("key_takeaways", []),
                 "summary_bullets": result.get("summary_bullets", []),
+                "sources_used": result.get("sources_used", []),
+                "sources_found": result.get("sources_found", []),
+                "sources_count_used": result.get("sources_count_used", 0),
+                "sources_count_found": result.get("sources_count_found", 0),
                 "final_result": result["short_content"],
                 "confidence_score": 0.8,
                 "messages": [HumanMessage(content=f"SHORT_FORM_AGENT TASK COMPLETE: Content created for: {user_query}")]

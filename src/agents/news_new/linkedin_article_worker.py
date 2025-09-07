@@ -7,6 +7,7 @@ Focuses on detailed analysis and thought leadership content (800-1500 words).
 """
 
 import logging
+import asyncio
 from typing import Dict, Any, List
 from datetime import datetime
 
@@ -14,7 +15,7 @@ from datetime import datetime
 from elasticsearch import AsyncElasticsearch
 from services.news.intelligence import LocalIntelligenceService
 from brand_guidelines.loader import load_brand_guidelines
-from utils.llm_models import get_claude_4_opus
+from utils.llm_models import get_claude_4_sonnet, get_claude_4_opus
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +107,7 @@ class LinkedInArticleWorker:
                     search_result = await search_util.db_search(
                         query=search_params.get("q", topic),
                         agent_type="linkedin_long",
-                        limit=5,  # LONG FORM: Use multiple sources for comprehensive analysis
+                        limit=3,  # LINKEDIN ARTICLE: Up to 3 articles for parallel processing
                         search_mode=search_params.get("search_mode", "term"),
                         sort_by=search_params.get("sort_by", "relevance"),
                         days_back=search_params.get("days_back"),
@@ -124,127 +125,119 @@ class LinkedInArticleWorker:
                             logger.info(f"📚 DEBUG: Article {i+1}: '{source.get('title', 'NO TITLE')}'")
                             logger.info(f"📚 DEBUG: URL {i+1}: {source.get('url', 'NO URL')}")
                         
-                        sources_context = "\\n\\nRelevant sources:\\n" + "\\n".join([
-                            f"- {source.get('title', 'Unknown')}: {source.get('summary', '')[:200]}..."
-                            for source in sources_used
-                        ])
-                        logger.info(f"📚 LONG FORM: Search utility found and using {len(sources_used)} deduplicated sources")
+                        logger.info(f"📚 LINKEDIN ARTICLE: Search utility found {len(sources_used)} articles for dynamic parallel processing")
                     
                 except Exception as search_error:
                     logger.warning(f"Source search failed: {search_error}")
             
-            # Generate long-form content using Claude - ALWAYS generate article-length content
+            # DYNAMIC PARALLEL PROCESSING: Process articles based on what was actually found
+            if len(sources_used) > 0:
+                logger.info(f"🔄 Starting dynamic parallel processing of {len(sources_used)} articles (up to 3 max)")
+                
+                # Process each article individually in parallel
+                article_analyses = await self._process_articles_in_parallel(sources_used, topic)
+                
+                # Final synthesis using Opus 4.1 with large context
+                logger.info(f"🎯 Synthesizing {len(article_analyses)} analyses into final LinkedIn article")
+                final_synthesis = await self._synthesize_linkedin_article(article_analyses, topic, word_count, style)
+                
+                # Add hashtag suggestions
+                hashtags = await self._generate_hashtags(topic)
+                
+                # Structure the complete result
+                linkedin_content = {
+                    "content": final_synthesis["content"],
+                    "title": final_synthesis["title"],
+                    "topic": topic,
+                    "style": style,
+                    "actual_word_count": final_synthesis["word_count"],
+                    "target_word_count": word_count,
+                    "sources_included": include_sources,
+                    "sources_found": len(sources_used),
+                    "engagement_strategy": final_synthesis["engagement_strategy"],
+                    "brand_compliance": final_synthesis["brand_compliance"],
+                    "synthesis_model": final_synthesis["synthesis_model"],
+                    "agent_used": "linkedin_article_agent",
+                    "elasticsearch_connected": self.es_client is not None,
+                    "timestamp": datetime.now().isoformat()
+                }
+                
+                logger.info(f"✅ LinkedIn article generated via parallel processing - {final_synthesis['word_count']} words from {len(article_analyses)} analyses")
+                
+                # Create consistent structure for workflow
+                return {
+                    "success": True,
+                    "linkedin_content": linkedin_content,
+                    "article_analyses": article_analyses,  # Individual article analyses
+                    "final_synthesis": final_synthesis,    # Opus 4.1 synthesis
+                    "hashtag_suggestions": hashtags,
+                    "agent_used": "linkedin_article_agent",
+                    "timestamp": datetime.now().isoformat(),
+                    # Source tracking
+                    "sources_used": final_synthesis.get("sources_referenced", sources_used),  # URLs actually referenced
+                    "sources_found": sources_used,  # All sources discovered
+                    "sources_count_used": len(final_synthesis.get("sources_referenced", sources_used)),
+                    "sources_count_found": len(sources_used)
+                }
+            
+            # Fallback: No sources found, generate content without sources
+            logger.warning("⚠️ No sources found, generating fallback LinkedIn content")
             from langchain_core.messages import SystemMessage, HumanMessage
             from pydantic import BaseModel, Field
-            from typing import List
-
-            class LinkedInArticleResponse(BaseModel):
-                reasoning: str = Field(description="Your step-by-step thinking process about brand guideline compliance, including what patterns to avoid")
-                content: str = Field(description="The LinkedIn article content (800-1500 words)")
+            
+            class FallbackLinkedInResponse(BaseModel):
+                content: str = Field(description=f"LinkedIn article content ({word_count} words)")
                 title: str = Field(description="Compelling article title")
-                sources_referenced: List[int] = Field(description="List of source numbers (1-based) that were actually used to create this content")
-                brand_compliance_check: str = Field(description="Final assessment: any brand guideline violations found in the content, or 'COMPLIANT' if none")
-
-            content_prompt = f"""Write a professional LinkedIn article about: {topic}
-
-Rules:
-- Target {word_count} words (800-1500 word range)
-- Write like Martin Lewis - direct, conversational, practical
-- NEVER use em dashes or hyphens for asides - use brackets instead
-- NEVER use "it's not X, it's Y" sentence structures
-- NO corporate speak like "this represents," "this signals"
-- Include comprehensive analysis and insights
-- Structure with clear sections and subheadings
-- Generate a compelling title
-- Use the sources provided below for factual backing
-
-Available sources:
-{sources_context}
-
-IMPORTANT: In the reasoning field, show your step-by-step thinking about brand guideline compliance. Think through:
-- How to avoid "it's not X, it's Y" or "That's not X. That's Y" patterns
-- Using brackets instead of em dashes or hyphens for asides
-- Avoiding corporate speak like "this represents," "this signals"
-- Writing in Martin Lewis style - direct, conversational, practical
-- Avoiding dramatic contrasting structures
-
-Include your thinking process in the reasoning field, then write compliant content."""
-            
-            # Load brand guidelines and create system prompt
+                
+            # Load brand guidelines for fallback
             brand_guidelines = load_brand_guidelines()
+            system_prompt = f"You are a professional LinkedIn thought leader. Generate insightful content even without specific sources.\n\n{brand_guidelines}"
             
-            # ALWAYS use long form system prompt - this is the LINKEDIN ARTICLE worker
-            system_prompt = f"You are a professional LinkedIn thought leader and content creator for the financial industry. You MUST create actual long-form LinkedIn article content. Never explain why you can't do something. Always generate a real professional LinkedIn article of {word_count} words, even if sources are limited. Focus on deep analysis, market insights, and thought leadership.\n\nIMPORTANT: Follow these writing guidelines strictly:\n\n{brand_guidelines}"
+            fallback_prompt = f"""Write a professional LinkedIn article about: {topic}
+
+Target: {word_count} words
+Style: {style}
+
+Since no specific sources are available, draw from general industry knowledge and provide valuable insights for precious metals professionals."""
+
+            llm = get_claude_4_sonnet(temperature=0.2)
+            structured_llm = llm.with_structured_output(FallbackLinkedInResponse)
             
-            logger.info(f"📝 Sending prompt to Claude with {len(sources_used)} sources")
-            logger.info(f"📝 Content format: LinkedIn Article, Word count: {word_count}")
-            logger.info(f"📝 SYSTEM PROMPT: {system_prompt}")
-            logger.info(f"📝 CONTENT PROMPT: {content_prompt}")
-            
-            # Use Claude 4.1 Opus with structured output for better content generation
-            opus_llm = get_claude_4_opus()
-            structured_llm = opus_llm.with_structured_output(LinkedInArticleResponse)
             response = await structured_llm.ainvoke([
                 SystemMessage(content=system_prompt),
-                HumanMessage(content=content_prompt)
+                HumanMessage(content=fallback_prompt)
             ])
-            
-            reasoning = response.reasoning
-            content = response.content
-            title = response.title
-            sources_referenced_indices = response.sources_referenced
-            brand_compliance = response.brand_compliance_check
-            logger.info(f"📝 Claude response length: {len(content.split())} words")
-            logger.info(f"📝 Article title: {title}")
-            logger.info(f"📝 REASONING: {reasoning}")
-            logger.info(f"📝 BRAND COMPLIANCE CHECK: {brand_compliance}")
-            
-            # Get the actual sources that Claude referenced
-            sources_actually_used = []
-            if sources_referenced_indices and sources_used:
-                for idx in sources_referenced_indices:
-                    # Convert 1-based index to 0-based
-                    if 1 <= idx <= len(sources_used):
-                        sources_actually_used.append(sources_used[idx - 1])
-                        
-            logger.info(f"📚 Claude referenced {len(sources_actually_used)} out of {len(sources_used)} available sources")
-            
-            # Structure LinkedIn article result
-            linkedin_content = {
-                "content": content,
-                "title": title,
-                "topic": topic,
-                "style": style,
-                "actual_word_count": len(content.split()),
-                "target_word_count": word_count,
-                "sources_included": include_sources,
-                "sources_found": len(sources_used),
-                "sources": sources_actually_used,  # Add actual sources for UI display
-                "agent_used": "linkedin_article_agent",
-                "elasticsearch_connected": self.es_client is not None,
-                "timestamp": datetime.now().isoformat()
-            }
             
             # Add hashtag suggestions
             hashtags = await self._generate_hashtags(topic)
             
-            logger.info(f"✅ LinkedIn article generated - {linkedin_content['actual_word_count']} words")
+            linkedin_content = {
+                "content": response.content,
+                "title": response.title,
+                "topic": topic,
+                "style": style,
+                "actual_word_count": len(response.content.split()),
+                "target_word_count": word_count,
+                "sources_included": False,
+                "sources_found": 0,
+                "agent_used": "linkedin_article_agent",
+                "fallback_mode": True,
+                "timestamp": datetime.now().isoformat()
+            }
             
-            # Create consistent structure across all news agents
-            result = {
+            logger.info(f"✅ Fallback LinkedIn article generated - {linkedin_content['actual_word_count']} words")
+            
+            return {
                 "success": True,
                 "linkedin_content": linkedin_content,
                 "hashtag_suggestions": hashtags,
                 "agent_used": "linkedin_article_agent",
                 "timestamp": datetime.now().isoformat(),
-                # Common source structure for all news agents
-                "sources_used": sources_actually_used,     # Sources actually used to create content
-                "sources_found": sources_used,             # All sources found by search
-                "sources_count_used": len(sources_actually_used),
-                "sources_count_found": len(sources_used)
+                "sources_used": [],
+                "sources_found": [],
+                "sources_count_used": 0,
+                "sources_count_found": 0
             }
-                
-            return result
             
         except Exception as e:
             logger.error(f"❌ LinkedIn article generation failed: {e}")
@@ -254,6 +247,202 @@ Include your thinking process in the reasoning field, then write compliant conte
                 "agent_used": "linkedin_article_agent",
                 "timestamp": datetime.now().isoformat()
             }
+    
+    async def _process_articles_in_parallel(self, articles: List[Dict[str, Any]], topic: str) -> List[Dict[str, Any]]:
+        """Process each article individually in parallel using Sonnet"""
+        logger.info(f"🔄 Processing {len(articles)} articles in parallel")
+        
+        # Create tasks for parallel processing
+        tasks = []
+        for i, article in enumerate(articles):
+            task = self._analyze_single_article(article, topic, i+1)
+            tasks.append(task)
+        
+        # Run all article analyses in parallel
+        article_analyses = await asyncio.gather(*tasks, return_exceptions=True)
+        
+        # Filter out exceptions and log them
+        valid_analyses = []
+        for i, analysis in enumerate(article_analyses):
+            if isinstance(analysis, Exception):
+                logger.error(f"❌ Article {i+1} analysis failed: {analysis}")
+            else:
+                valid_analyses.append(analysis)
+        
+        logger.info(f"✅ Successfully processed {len(valid_analyses)}/{len(articles)} articles")
+        return valid_analyses
+    
+    async def _analyze_single_article(self, article: Dict[str, Any], topic: str, article_num: int) -> Dict[str, Any]:
+        """Analyze a single article using Claude Sonnet"""
+        logger.info(f"📰 Analyzing article {article_num}: {article.get('title', 'Unknown')}")
+        
+        from langchain_core.messages import SystemMessage, HumanMessage
+        from pydantic import BaseModel, Field
+        
+        class ArticleAnalysis(BaseModel):
+            reasoning: str = Field(description="Step-by-step thinking about brand guideline compliance, what patterns to avoid, and how to extract insights properly")
+            key_insights: List[str] = Field(description="3-5 key insights from this article relevant to the topic")
+            relevant_quotes: List[str] = Field(description="2-3 most relevant quotes or data points")
+            market_implications: str = Field(description="What this article suggests about market trends")
+            linkedin_relevance: str = Field(description="How this relates to professional/dealer operations")
+            source_credibility: str = Field(description="Assessment of source credibility and bias")
+            brand_compliance_check: str = Field(description="Final assessment: any brand guideline violations in the analysis, or 'COMPLIANT' if none")
+        
+        content = article.get('content', article.get('summary', ''))
+        title = article.get('title', 'Unknown')
+        
+        analysis_prompt = f"""Analyze this article for LinkedIn content about: {topic}
+        
+Article Title: {title}
+Article Content: {content}
+
+In the reasoning field, systematically check:
+1. List specific brand guideline rules that apply to this content analysis
+2. Identify any AI patterns in my analysis approach
+3. Check for banned phrases and patterns in extracted insights
+4. Verify compliance before finalizing
+
+EXAMPLES OF AI PATTERNS TO AVOID:
+
+❌ BAD: "Here's what makes this significant: gold is outperforming expectations."
+✅ GOOD: "Gold rose 26% year-to-date, outperforming the S&P 500."
+
+❌ BAD: "That's not just market noise. That's a fundamental shift."
+✅ GOOD: "This represents a fundamental shift in market dynamics."
+
+❌ BAD: "Think about the operational reality: margins are compressing while compliance costs rise."
+✅ GOOD: "Dealer margins are compressing as compliance costs increase."
+
+Then extract the most relevant insights, quotes, and data points for a professional audience."""
+        
+        # Load brand guidelines
+        brand_guidelines = load_brand_guidelines()
+        system_prompt = f"You are a professional financial analyst extracting insights for LinkedIn content.\n\n{brand_guidelines}"
+        
+        # Use Sonnet for individual article analysis
+        llm = get_claude_4_sonnet(temperature=0.1)
+        structured_llm = llm.with_structured_output(ArticleAnalysis)
+        
+        try:
+            analysis = await structured_llm.ainvoke([
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=analysis_prompt)
+            ])
+            
+            # Log reasoning to monitor Claude's thinking process
+            logger.info(f"📧 LINKEDIN ARTICLE ANALYSIS REASONING (Article {article_num}):")
+            logger.info(f"📧 {analysis.reasoning}")
+            logger.info(f"📧 BRAND COMPLIANCE CHECK: {analysis.brand_compliance_check}")
+            
+            return {
+                "article_title": title,
+                "article_url": article.get('url', ''),
+                "analysis": analysis.dict(),
+                "processed_at": datetime.now().isoformat()
+            }
+            
+        except Exception as e:
+            logger.error(f"❌ Failed to analyze article {article_num}: {e}")
+            return {
+                "article_title": title,
+                "article_url": article.get('url', ''),
+                "analysis": None,
+                "error": str(e),
+                "processed_at": datetime.now().isoformat()
+            }
+    
+    async def _synthesize_linkedin_article(self, article_analyses: List[Dict[str, Any]], topic: str, word_count: int, style: str) -> Dict[str, Any]:
+        """Synthesize all article analyses into final LinkedIn article using Opus 4.1"""
+        logger.info(f"🎯 Synthesizing {len(article_analyses)} analyses into LinkedIn article using Opus 4.1")
+        
+        from langchain_core.messages import SystemMessage, HumanMessage
+        from pydantic import BaseModel, Field
+        
+        class LinkedInSynthesis(BaseModel):
+            reasoning: str = Field(description="Extended thinking about brand guideline compliance, content strategy, and how to synthesize analyses while avoiding AI patterns")
+            title: str = Field(description="Compelling LinkedIn article title")
+            content: str = Field(description=f"Complete LinkedIn article content ({word_count} words)")
+            key_sources_used: List[str] = Field(description="URLs of sources actually referenced in content")
+            engagement_strategy: str = Field(description="Strategy for maximizing LinkedIn engagement")
+            brand_compliance: str = Field(description="Final brand guideline compliance assessment")
+        
+        # Compile all analyses into context
+        analyses_context = ""
+        for i, analysis in enumerate(article_analyses):
+            if analysis.get('analysis'):
+                analyses_context += f"\n\nARTICLE {i+1}: {analysis['article_title']}\n"
+                analyses_context += f"URL: {analysis['article_url']}\n"
+                insights = analysis['analysis'].get('key_insights', [])
+                analyses_context += f"Key Insights: {'; '.join(insights)}\n"
+                quotes = analysis['analysis'].get('relevant_quotes', [])
+                analyses_context += f"Relevant Quotes: {'; '.join(quotes)}\n"
+                analyses_context += f"Market Implications: {analysis['analysis'].get('market_implications', '')}\n"
+                analyses_context += f"LinkedIn Relevance: {analysis['analysis'].get('linkedin_relevance', '')}\n"
+        
+        synthesis_prompt = f"""Create a comprehensive LinkedIn article about: {topic}
+
+Target: {word_count} words
+Style: {style}
+
+Based on these article analyses:
+{analyses_context}
+
+In the reasoning field, systematically check:
+1. List specific brand guideline rules that apply to LinkedIn content
+2. Identify any AI patterns in my draft before writing
+3. Check each sentence against banned phrases and patterns
+4. Verify final content compliance before submitting
+
+EXAMPLES OF AI PATTERNS TO AVOID:
+
+❌ BAD: "Here's where it gets interesting: institutions are treating gold differently."
+✅ GOOD: "Institutions now treat gold as a core holding, not just a crisis hedge."
+
+❌ BAD: "That's not a coincidence. That's strategic positioning."
+✅ GOOD: "This reflects strategic positioning by institutional investors."
+
+❌ BAD: "Think about what this means for dealers: inventory management becomes complex."
+✅ GOOD: "For dealers, this creates more complex inventory management challenges."
+
+Format: Professional LinkedIn article with strong opening, clear structure, specific data from sources, and engaging conclusion."""
+
+        # Load brand guidelines
+        brand_guidelines = load_brand_guidelines()
+        system_prompt = f"""You are a professional LinkedIn thought leader creating comprehensive articles for the financial industry.
+
+CRITICAL: Use the analyzed articles to create specific, data-driven content. Reference real insights and quotes from the provided analyses.
+
+{brand_guidelines}"""
+        
+        # Use Opus 4.1 for final synthesis
+        llm = get_claude_4_opus(temperature=0.2)
+        structured_llm = llm.with_structured_output(LinkedInSynthesis)
+        
+        try:
+            synthesis = await structured_llm.ainvoke([
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=synthesis_prompt)
+            ])
+            
+            # Log reasoning to monitor Claude's synthesis thinking process
+            logger.info(f"📧 LINKEDIN SYNTHESIS REASONING:")
+            logger.info(f"📧 {synthesis.reasoning}")
+            logger.info(f"📧 BRAND COMPLIANCE CHECK: {synthesis.brand_compliance}")
+            
+            return {
+                "title": synthesis.title,
+                "content": synthesis.content,
+                "word_count": len(synthesis.content.split()),
+                "sources_referenced": synthesis.key_sources_used,
+                "engagement_strategy": synthesis.engagement_strategy,
+                "brand_compliance": synthesis.brand_compliance,
+                "synthesis_model": "claude-opus-4-1",
+                "created_at": datetime.now().isoformat()
+            }
+            
+        except Exception as e:
+            logger.error(f"❌ LinkedIn synthesis failed: {e}")
+            raise
     
     async def _generate_hashtags(self, topic: str) -> list:
         """Generate relevant hashtags for the topic"""

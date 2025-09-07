@@ -208,6 +208,27 @@ class ElasticsearchSearch:
                 "latest_article": "N/A"
             }
     
+    async def article_exists_in_index(self, article_id: str) -> bool:
+        """
+        Check if an article exists in the current index
+        
+        Args:
+            article_id: The article ID to check
+            
+        Returns:
+            True if article exists in current index, False otherwise
+        """
+        try:
+            response = await self.es.exists(
+                index=self.index_name,
+                id=article_id
+            )
+            return response
+            
+        except Exception as e:
+            logger.warning(f"Failed to check if article {article_id} exists in index {self.index_name}: {e}")
+            return False
+    
     async def close(self):
         """Close Elasticsearch connection"""
         if self.es:
