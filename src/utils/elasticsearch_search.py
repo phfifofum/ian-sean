@@ -65,7 +65,7 @@ class ElasticsearchSearch:
             # Match all if no search term
             query = {"match_all": {}}
         else:
-            # Multi-field search
+            # Multi-field search with minimum_should_match for better relevance
             query = {
                 "multi_match": {
                     "query": query_term,
@@ -78,7 +78,8 @@ class ElasticsearchSearch:
                     ],
                     "type": "best_fields",
                     "fuzziness": "AUTO",
-                    "operator": "or"
+                    "operator": "or",
+                    "minimum_should_match": "60%"
                 }
             }
         

@@ -19,6 +19,11 @@ def load_brand_guidelines() -> str:
     with open(writing_guidelines_path, 'r') as f:
         writing_guidelines = f.read().strip()
     
+    # Load prompt enforcement rules
+    enforcement_path = guidelines_dir / "prompt_enforcement.md" 
+    with open(enforcement_path, 'r') as f:
+        prompt_enforcement = f.read().strip()
+    
     # Get current date for dynamic injection
     current_date = datetime.now().strftime("%B %d, %Y")
     
@@ -33,6 +38,10 @@ def load_brand_guidelines() -> str:
 ## CURRENT DATE CONTEXT
 - Today's date: {current_date}
 - Make anything timely related to {current_date}. When referencing "today," "this week," "recent," "last 24 hours," or any time-sensitive information, base it on {current_date}
-</writing-guidelines>"""
+</writing-guidelines>
+
+<prompt-enforcement>
+{prompt_enforcement}
+</prompt-enforcement>"""
     
     return formatted_guidelines

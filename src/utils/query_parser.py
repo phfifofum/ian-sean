@@ -22,7 +22,6 @@ class SearchParameters(BaseModel):
     # Content filters (matching actual search function parameters)
     sentiment_filter: Optional[str] = Field(description="positive, negative, or neutral")
     source_filter: Optional[str] = Field(description="Specific source domain")
-    topics_filter: Optional[str] = Field(description="Comma-separated topic filters")
     
     # Search configuration (matching search function defaults)
     search_mode: str = Field(default="term", description="term, semantic, or topics")
@@ -73,20 +72,21 @@ class QueryParser:
             
             Instructions:
             1. Extract clean search terms (remove timeframe references like "last week", "yesterday")
-            2. Detect timeframes and convert to days_back or hours_back:
+            2. PRESERVE SPECIFIC TERMS: Keep exact terms like "precious metals", "gold", "silver" - do not generalize
+            3. Detect timeframes and convert to days_back or hours_back:
                - "today", "last 24 hours", "past 24 hours" → hours_back: 24
                - "yesterday", "last 2 days" → days_back: 2  
                - "last week", "past week" → days_back: 7
                - "last month", "30 days" → days_back: 30
-            3. Detect sentiment: "positive", "negative", or "neutral"
-            4. Extract source domains if mentioned (e.g., "bloomberg.com", "reuters.com")
-            5. Extract topic filters (financial topics, market segments)
-            6. Set appropriate search_mode: "term" (default), "semantic" (for "similar to", "related to"), "topics" (for "about", "regarding")
+            4. Detect sentiment: "positive", "negative", or "neutral"
+            5. Extract source domains if mentioned (e.g., "bloomberg.com", "reuters.com")
+            6. Set appropriate search_mode: "term" (default), "semantic" (for "similar to", "related to")
             
             Examples:
             - "gold prices last week" → query: "gold prices", days_back: 7
-            - "positive news about silver today" → query: "silver", hours_back: 24, sentiment_filter: "positive"
+            - "positive news about silver today" → query: "silver", hours_back: 24, sentiment_filter: "positive"  
             - "Tesla earnings from Reuters" → query: "Tesla earnings", source_filter: "reuters.com"
+            - "precious metals markets" → query: "precious metals markets" (keep specific, don't generalize)
             """
             
             search_params = await structured_llm.ainvoke(prompt)
@@ -140,9 +140,6 @@ class QueryParser:
         if search_params.source_filter:
             rebuilt_query += f" from {search_params.source_filter}"
         
-        # Add topic context back to the query
-        if search_params.topics_filter:
-            rebuilt_query += f" about {search_params.topics_filter}"
         
         params = {
             "q": rebuilt_query,  # Use rebuilt query with time/filter context
