@@ -129,6 +129,7 @@ class CustomerDatabaseService:
     def __init__(self, database_url: str = None):
         self.database_url = database_url or os.getenv('POSTGRES_URL', "postgresql://saas_user:devpassword@localhost:5432/saas_agents")
         self.pool: Optional[Pool] = None
+        self._operation_semaphore = asyncio.Semaphore(3)  # Limit to 3 concurrent operations
         
     async def initialize(self) -> bool:
         """Initialize database connection pool"""
@@ -137,17 +138,23 @@ class CustomerDatabaseService:
             raise ImportError("asyncpg is required for database operations")
             
         try:
+            # Close existing pool if any
+            if hasattr(self, 'pool') and self.pool and not self.pool._closed:
+                await self.pool.close()
+                
             self.pool = await asyncpg.create_pool(
                 self.database_url,
-                min_size=2,  # Increased minimum connections
-                max_size=20,  # Increased maximum connections  
-                command_timeout=30,  # Reduced timeout for faster failure detection
+                min_size=5,    # Higher minimum for better concurrency  
+                max_size=15,   # Reasonable maximum
+                command_timeout=10,  # Short timeout to fail fast
                 server_settings={
                     'application_name': 'trader_agent',
-                    'jit': 'off'  # Disable JIT for faster connection establishment
+                    'tcp_keepalives_idle': '600',     # Keep connections alive
+                    'tcp_keepalives_interval': '30',  # Check every 30 seconds
+                    'tcp_keepalives_count': '3'       # 3 failed checks before disconnect
                 }
             )
-            logger.info("Database connection pool initialized")
+            logger.info("Database connection pool initialized successfully")
             return True
         except Exception as e:
             logger.error(f"Failed to initialize database pool: {e}")
@@ -155,23 +162,44 @@ class CustomerDatabaseService:
     
     async def close(self):
         """Close database connection pool"""
-        if self.pool:
+        if self.pool and not self.pool._closed:
             await self.pool.close()
             logger.info("Database connection pool closed")
     
-    async def _execute_with_retry(self, operation_func, max_retries: int = 3, delay: float = 0.5):
-        """Execute database operation with retry logic for connection issues"""
+    async def _ensure_healthy_pool(self):
+        """Ensure the connection pool is healthy and available"""
+        if not self.pool or self.pool._closed:
+            logger.warning("Connection pool is closed, reinitializing...")
+            await self.initialize()
+        return True
+    
+    async def _execute_with_retry(self, operation_func, max_retries: int = 2, delay: float = 0.1):
+        """Execute database operation with simple retry for connection pool contention"""
+        last_exception = None
+        
         for attempt in range(max_retries):
             try:
+                # Ensure pool is available
+                if not self.pool or self.pool._closed:
+                    await self.initialize()
+                
                 return await operation_func()
+                
             except Exception as e:
+                last_exception = e
                 error_str = str(e).lower()
-                if "another operation is in progress" in error_str or "connection" in error_str:
-                    if attempt < max_retries - 1:
-                        logger.warning(f"Database connection issue (attempt {attempt + 1}/{max_retries}): {e}")
-                        await asyncio.sleep(delay * (attempt + 1))  # Exponential backoff
-                        continue
-                raise e
+                
+                # Only retry on specific connection contention errors
+                if ("another operation is in progress" in error_str) and attempt < max_retries - 1:
+                    logger.debug(f"Connection contention (attempt {attempt + 1}/{max_retries}), retrying...")
+                    await asyncio.sleep(delay * (attempt + 1))  # Small delay for contention
+                    continue
+                    
+                # Don't retry other errors - let them bubble up
+                break
+        
+        # If we get here, all retries failed
+        raise last_exception
     
     async def create_customer(self, customer_data: Dict[str, Any]) -> Optional[str]:
         """Create new customer record"""
@@ -454,9 +482,7 @@ class CustomerDatabaseService:
     
     async def search_customers(self, filters: Dict[str, Any], limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
         """Search customers with filters"""
-        if not self.pool:
-            logger.error("Database pool not initialized - cannot search customers")
-            raise ConnectionError("Database connection not available")
+        await self._ensure_healthy_pool()
         
         async def _search_operation():
             async with self.pool.acquire() as conn:
@@ -488,12 +514,18 @@ class CustomerDatabaseService:
                 results = await conn.fetch(query, *params)
                 return [dict(row) for row in results]
         
-        try:
-            return await self._execute_with_retry(_search_operation)
-                
-        except Exception as e:
-            logger.error(f"Failed to search customers: {e}")
-            return []
+        async with self._operation_semaphore:  # Limit concurrent operations
+            try:
+                return await self._execute_with_retry(_search_operation)
+                    
+            except Exception as e:
+                error_str = str(e).lower()
+                if "event loop is closed" in error_str:
+                    logger.warning(f"Event loop closed during search - returning empty results: {e}")
+                    return []
+                else:
+                    logger.error(f"Failed to search customers: {e}")
+                    return []
     
     async def get_customers_by_kyc_status(self, kyc_status: str, limit: int = 50) -> List[Dict[str, Any]]:
         """Get customers by KYC status"""
