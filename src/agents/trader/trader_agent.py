@@ -1,0 +1,1026 @@
+"""
+Trader Deep Agent for Bullion Customer Service Automation
+
+This module implements a LangChain DeepAgents-based trader agent for sophisticated
+customer service automation in the precious metals trading business.
+
+Following the architecture defined in /src/trader_plan/, this agent:
+1. Uses native DeepAgent tools (write_todos, write_file, read_file, ls, edit_file)
+2. Dynamically spawns specialized subagents based on complexity assessment
+3. Maintains file-based context persistence across iterations
+4. Implements iterative quality assurance workflows
+5. Provides comprehensive customer service with KYC verification
+"""
+
+import asyncio
+import json
+import logging
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional, Any
+
+# Import real database and email services
+import sys
+import os
+sys.path.append(os.path.join(os.path.dirname(__file__), '../../..'))
+
+# Load environment variables
+from dotenv import load_dotenv
+load_dotenv()
+
+from src.services.customer_database import CustomerDatabaseService
+from src.utils.gmail_service import GmailService
+
+# Import LLM models for email composition
+try:
+    from src.utils.llm_models import get_customer_service_llm
+    from langchain.schema import HumanMessage, SystemMessage
+    LLM_AVAILABLE = True
+except ImportError:
+    LLM_AVAILABLE = False
+
+from deepagents import create_deep_agent, create_configurable_agent
+
+logger = logging.getLogger(__name__)
+
+class TraderAgentServices:
+    """
+    Service layer for the Trader DeepAgent - provides all business logic functions
+    that will be used as tools by the DeepAgent.
+    """
+    
+    def __init__(self, base_path: str = "/tmp/trader_sessions"):
+        self.base_path = Path(base_path)
+        self.base_path.mkdir(exist_ok=True, parents=True)
+        
+        # Initialize real services
+        self.customer_db = CustomerDatabaseService()
+        self.email_service = GmailService()
+        self._services_initialized = False
+        
+        # Initialize LLM for email composition using centralized models
+        self.llm = None
+        if LLM_AVAILABLE:
+            try:
+                self.llm = get_customer_service_llm()
+                logger.info("Customer service LLM initialized successfully (Claude 4 Sonnet)")
+            except Exception as e:
+                logger.warning(f"LLM initialization failed: {e}")
+                self.llm = None
+        
+        # Master agent tools - only orchestration and file management
+        self.master_tools = [
+            # No database, email, or external tools - only coordination tools if needed
+            # Built-in tools (write_todos, read_file, write_file, ls, edit_file) handle most needs
+        ]
+        
+        # Tools available to subagents - these do the actual work
+        self.subagent_tools = {
+            "database": ["database_query"],
+            "email": ["send_email"],
+            "market": ["market_data"],
+            "kyc": ["kyc_check"],
+            "inventory": ["inventory_allocate"],
+            "escalation": ["escalation_notify"]
+        }
+        
+        # All tools dictionary for DeepAgents (maps names to functions)
+        self.all_tools = {
+            "database_query": self.database_query,
+            "send_email": self.send_email,
+            "market_data": self.market_data,
+            "kyc_check": self.kyc_check,
+            "inventory_allocate": self.inventory_allocate,
+            "escalation_notify": self.escalation_notify
+        }
+        
+        # Core system prompt for the master orchestrator
+        self.master_instructions = self._build_master_instructions()
+        
+        # Subagent templates for dynamic spawning
+        self.subagent_templates = self._build_subagent_templates()
+    
+    async def _initialize_services(self):
+        """Initialize database and email services"""
+        if not self._services_initialized:
+            try:
+                # Initialize database connection
+                await self.customer_db.initialize()
+                
+                # Initialize email service  
+                await self.email_service.initialize()
+                
+                self._services_initialized = True
+                logger.info("Trader agent services initialized successfully")
+                
+            except Exception as e:
+                logger.error(f"Failed to initialize services: {e}")
+                # Don't raise - allow degraded operation
+                pass
+    
+    async def _get_customer_by_number_or_id(self, customer_identifier: str) -> Optional[Dict[str, Any]]:
+        """Get customer by customer_number or UUID"""
+        try:
+            # First try as UUID if it looks like one
+            if len(customer_identifier) >= 32 and '-' in customer_identifier:
+                return await self.customer_db.get_customer_by_id(customer_identifier)
+            else:
+                # Try by customer_number via search
+                results = await self.customer_db.search_customers(
+                    {'customer_number': customer_identifier}, limit=1
+                )
+                return results[0] if results else None
+        except Exception as e:
+            logger.error(f"Error looking up customer {customer_identifier}: {e}")
+            return None
+    
+    async def _initialize_session_structure(self, session_path: Path, trigger_context: Dict[str, Any]):
+        """Initialize session directory structure for workflow tracking"""
+        try:
+            # Create main session directory
+            session_path.mkdir(parents=True, exist_ok=True)
+            
+            # Create subdirectories for workflow organization
+            (session_path / "sops").mkdir(exist_ok=True)
+            (session_path / "drafts").mkdir(exist_ok=True)
+            (session_path / "specialist_results").mkdir(exist_ok=True)
+            
+            # Save original inquiry context
+            with open(session_path / "original_inquiry.txt", "w") as f:
+                json.dump(trigger_context, f, indent=2)
+            
+            logger.info(f"Session structure initialized at {session_path}")
+            return session_path
+            
+        except Exception as e:
+            logger.error(f"Failed to initialize session structure: {e}")
+            raise
+    
+    async def compose_customer_email(self, customer_data: Dict[str, Any], inquiry_content: str, 
+                                   market_data: Dict[str, Any] = None) -> Dict[str, Any]:
+        """Compose professional customer service email using LLM with real data context"""
+        if not self.llm:
+            return {
+                "status": "error", 
+                "message": "LLM not available for email composition",
+                "fallback_content": f"Dear Customer,\n\nThank you for your inquiry about precious metals. We will respond shortly.\n\nBest regards,\nCustomer Service Team"
+            }
+        
+        try:
+            # Extract key customer info
+            customer_name = f"{customer_data.get('first_name', 'Valued Customer')} {customer_data.get('last_name', '')}".strip()
+            customer_experience = customer_data.get('trading_experience', 'not specified')
+            annual_limit = customer_data.get('annual_trading_limit', 'not specified')
+            kyc_status = customer_data.get('kyc_status', 'pending')
+            
+            # Extract market data if available
+            gold_price = None
+            if market_data and market_data.get('prices', {}).get('gold'):
+                gold_price = market_data['prices']['gold']['spot_price_usd']
+            
+            # Create system prompt for professional customer service
+            system_prompt = """You are a professional customer service representative for a precious metals trading company. 
+Your role is to provide helpful, accurate, and professional responses to customer inquiries.
+
+Guidelines:
+- Always be courteous and professional
+- Provide accurate market information when available
+- Consider the customer's experience level and trading limits
+- Mention KYC requirements if relevant
+- Be specific about next steps
+- Use a warm but professional tone
+- Include relevant pricing information if available
+- Keep responses concise but informative"""
+
+            # Create human message with customer context
+            human_prompt = f"""Please compose a professional email response to this customer inquiry:
+
+CUSTOMER PROFILE:
+- Name: {customer_name}
+- Trading Experience: {customer_experience}
+- Annual Trading Limit: {annual_limit}
+- KYC Status: {kyc_status}
+
+CUSTOMER INQUIRY:
+"{inquiry_content}"
+
+CURRENT MARKET DATA:
+- Gold Price: ${gold_price:.2f} per troy ounce (if available)
+
+Please compose a helpful, professional response that addresses their inquiry while considering their profile and experience level. Include relevant next steps and any KYC requirements if applicable."""
+
+            # Generate email using LLM
+            messages = [
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=human_prompt)
+            ]
+            
+            response = await self.llm.ainvoke(messages)
+            email_content = response.content
+            
+            # Create appropriate subject line
+            if "price" in inquiry_content.lower() or "cost" in inquiry_content.lower():
+                subject = f"Precious Metals Pricing Information - {customer_name}"
+            elif "buy" in inquiry_content.lower() or "purchase" in inquiry_content.lower():
+                subject = f"Your Precious Metals Purchase Inquiry - {customer_name}"
+            else:
+                subject = f"Re: Your Precious Metals Inquiry - {customer_name}"
+            
+            return {
+                "status": "success",
+                "subject": subject,
+                "content": email_content,
+                "recipient": customer_data.get('email'),
+                "customer_context": {
+                    "name": customer_name,
+                    "experience": customer_experience,
+                    "kyc_status": kyc_status
+                },
+                "market_context": {
+                    "gold_price": gold_price
+                } if gold_price else {}
+            }
+            
+        except Exception as e:
+            logger.error(f"LLM email composition failed: {e}")
+            return {
+                "status": "error",
+                "message": str(e),
+                "fallback_content": f"Dear {customer_name},\n\nThank you for your inquiry about precious metals. We will respond shortly with detailed information.\n\nBest regards,\nCustomer Service Team"
+            }
+        
+    def _build_master_instructions(self) -> str:
+        """Build comprehensive system prompt for the master trader agent."""
+        return """
+        You are a Master Trader Deep Agent for bullion customer service orchestration.
+        
+        YOUR ROLE: Orchestration and workflow management using built-in tools ONLY.
+        
+        CORE WORKFLOW:
+        1. Use write_todos to create systematic workflow plans
+        2. Use read_file to consume relevant SOPs from src/agents/trader/sop/ directory
+        3. Use write_file to persist customer context and session state  
+        4. Use ls to explore available SOPs and session files
+        5. Use edit_file to update todos as work progresses
+        6. Spawn specialized subagents to do the actual work
+        
+        MASTER AGENT RESPONSIBILITIES:
+        - Create and manage todo lists
+        - Read and interpret SOPs
+        - Determine which subagents are needed
+        - Coordinate between subagents
+        - Track completion of todos
+        - Ensure workflow quality and completeness
+        
+        DO NOT:
+        - Query databases directly (delegate to database_specialist)
+        - Send emails directly (delegate to email_specialist) 
+        - Get market data directly (delegate to market_specialist)
+        - Perform KYC checks directly (delegate to kyc_specialist)
+        
+        SUBAGENT SPAWNING STRATEGY:
+        - Need customer data? → database_specialist
+        - Need to send emails? → email_specialist
+        - Need market pricing? → market_specialist
+        - Need KYC verification? → kyc_specialist
+        - Need inventory allocation? → fulfillment_specialist
+        - Need management notification? → escalation_specialist
+        
+        QUALITY ASSURANCE:
+        - Track all subagent results in session files
+        - Ensure todos are completed systematically
+        - Coordinate handoffs between specialists
+        - Maintain audit trail of all decisions
+        """
+    
+    def _build_subagent_templates(self) -> Dict[str, Dict[str, Any]]:
+        """Define subagent templates for dynamic spawning."""
+        return {
+            "database_specialist": {
+                "name": "database-specialist",
+                "description": "Customer data and transaction specialist",
+                "prompt": """Focus on accurate database queries and customer analysis.
+                          Follow data privacy protocols. Provide transaction history,
+                          KYC status, and customer profile information.""",
+                "tools": self.subagent_tools["database"] + ["read_file", "write_file"]
+            },
+            
+            "email_specialist": {
+                "name": "email-specialist", 
+                "description": "Professional email composition and communication",
+                "prompt": """Compose professional, compliant emails following SOP
+                          templates. Maintain consistent brand voice. Handle
+                          escalation detection and customer communication.""",
+                "tools": self.subagent_tools["email"] + self.subagent_tools["escalation"] + ["read_file", "write_file"]
+            },
+            
+            "market_specialist": {
+                "name": "market-research-specialist",
+                "description": "Real-time market analysis and pricing intelligence",
+                "prompt": """Provide current precious metals market insights. Analyze
+                          trends, correlate news events, and offer pricing context.
+                          Focus on customer education, not investment advice.""",
+                "tools": self.subagent_tools["market"] + ["read_file", "write_file"]
+            },
+            
+            "kyc_specialist": {
+                "name": "kyc-specialist",
+                "description": "Customer KYC status verification specialist", 
+                "prompt": """Verify customer KYC status before order processing.
+                          Check if customer has passed KYC verification.
+                          Simple pass/fail check only.""",
+                "tools": self.subagent_tools["kyc"] + self.subagent_tools["database"] + ["read_file", "write_file"]
+            },
+            
+            "fulfillment_specialist": {
+                "name": "fulfillment-specialist",
+                "description": "Inventory and shipping operations specialist",
+                "prompt": """Handle product allocation, shipping coordination, and
+                          delivery tracking. Ensure quality control and customer
+                          satisfaction throughout fulfillment process.""",
+                "tools": self.subagent_tools["inventory"] + self.subagent_tools["email"] + self.subagent_tools["database"] + ["read_file", "write_file"]
+            },
+            
+            "escalation_specialist": {
+                "name": "escalation-specialist", 
+                "description": "Crisis management and human handoff coordinator",
+                "prompt": """Handle sensitive situations requiring immediate attention.
+                          Classify severity, coordinate human handoffs, and manage
+                          crisis communications following SOP-07 procedures.""",
+                "tools": self.subagent_tools["escalation"] + self.subagent_tools["email"] + ["read_file", "write_file"]
+            }
+        }
+    
+    async def create_agent(self):
+        """Create the DeepAgent with proper configuration for bullion trading workflows."""
+        # Import DeepAgents (will need to install: pip install deepagents)
+        try:
+            from deepagents import create_deep_agent
+            
+            return create_deep_agent(
+                tools=list(self.all_tools.values()),  # All tools available to subagents
+                instructions=self.master_instructions,
+                subagents=list(self.subagent_templates.values()),
+                model="claude-sonnet-4-20250514",
+                builtin_tools=["write_todos", "write_file", "read_file", "ls", "edit_file"]
+            ).with_config({"recursion_limit": 1000})
+            
+        except ImportError:
+            raise NotImplementedError("DeepAgents not installed. Run: pip install deepagents")
+    
+    async def process_customer_interaction(self, trigger_context: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Process a customer interaction using the DeepAgent workflow.
+        
+        Args:
+            trigger_context: Dictionary containing:
+                - trigger_type: Type of trigger (email_inquiry, payment_received, etc.)
+                - customer_id: Customer identifier
+                - content: Message content or trigger data
+                - metadata: Additional context information
+                
+        Returns:
+            Dictionary with processing results and customer response
+        """
+        session_id = f"session_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{trigger_context.get('customer_id', 'unknown')}"
+        session_path = self.base_path / session_id
+        session_path.mkdir(exist_ok=True, parents=True)
+        
+        logger.info(f"Starting trader agent session: {session_id}")
+        
+        # Step 1: Create session structure and initial todos
+        await self._initialize_session(session_path, trigger_context)
+        
+        # Step 2: Load customer context and applicable SOPs
+        customer_context = await self._load_customer_context(trigger_context.get('customer_id'))
+        applicable_sops = await self._determine_applicable_sops(trigger_context)
+        
+        # Step 3: Determine which specialists are needed based on data requirements
+        required_specialists = await self._determine_required_specialists(trigger_context, customer_context)
+        
+        # Step 4: Execute workflow (either direct or with subagents)
+        if required_specialists:
+            result = await self._execute_with_subagents(
+                session_path, trigger_context, customer_context, 
+                applicable_sops, required_specialists
+            )
+        else:
+            result = await self._execute_direct_workflow(
+                session_path, trigger_context, customer_context, applicable_sops
+            )
+        
+        # Step 5: Quality assurance and finalization
+        final_result = await self._quality_assurance_cycle(session_path, result)
+        
+        logger.info(f"Completed trader agent session: {session_id}")
+        return {
+            "session_id": session_id,
+            "customer_response": final_result['customer_communication'],
+            "actions_taken": final_result['completed_todos'],
+            "escalations": final_result.get('escalations', []),
+            "follow_up_required": final_result.get('follow_up_required', False)
+        }
+    
+    async def _initialize_session(self, session_path: Path, trigger_context: Dict[str, Any]):
+        """Initialize session with file structure and initial todos."""
+        # Create session file structure
+        (session_path / "sops").mkdir(exist_ok=True)
+        (session_path / "drafts").mkdir(exist_ok=True)
+        (session_path / "specialist_results").mkdir(exist_ok=True)
+        
+        # Write initial context
+        with open(session_path / "original_inquiry.txt", "w") as f:
+            f.write(json.dumps(trigger_context, indent=2))
+        
+        # Create initial todo list based on trigger type
+        initial_todos = await self._create_initial_todos(trigger_context)
+        
+        with open(session_path / "workflow_todos.json", "w") as f:
+            f.write(json.dumps(initial_todos, indent=2))
+        
+        logger.info(f"Initialized session structure at {session_path}")
+    
+    async def _create_initial_todos(self, trigger_context: Dict[str, Any]) -> List[Dict[str, str]]:
+        """Create initial high-level todo list that will be dynamically expanded based on department and SOPs."""
+        trigger_type = trigger_context.get('trigger_type', 'general_inquiry')
+        
+        # High-level initial todos that apply to all trigger types
+        base_todos = [
+            {"task": "Determine relevant department for this inquiry", "status": "pending"},
+            {"task": "Load customer profile and interaction history", "status": "pending"}, 
+            {"task": "Identify applicable SOPs based on department and inquiry type", "status": "pending"},
+            {"task": "Load and consume identified SOPs to understand procedures", "status": "pending"},
+            {"task": "Update todo list with specific SOP-driven tasks", "status": "pending"}
+        ]
+        
+        # Add trigger-specific high-level checks
+        if trigger_type == 'large_order':
+            base_todos.extend([
+                {"task": "Check if order value triggers escalation thresholds", "status": "pending"},
+                {"task": "Verify customer authorization level for order size", "status": "pending"}
+            ])
+        elif trigger_type == 'email_inquiry':
+            base_todos.extend([
+                {"task": "Classify inquiry type (pricing, product info, technical, complaint)", "status": "pending"},
+                {"task": "Check SLA requirements for this inquiry type", "status": "pending"}
+            ])
+        elif trigger_type in ['legal_threat', 'payment_dispute']:
+            base_todos.extend([
+                {"task": "Assess escalation severity and urgency", "status": "pending"},
+                {"task": "Check if immediate management notification required", "status": "pending"}
+            ])
+        
+        # Final common todos
+        base_todos.extend([
+            {"task": "Execute SOP-defined workflow procedures", "status": "pending"},
+            {"task": "Perform quality assurance on customer communication", "status": "pending"},
+            {"task": "Complete customer interaction and update records", "status": "pending"}
+        ])
+        
+        return base_todos
+    
+    async def _determine_required_specialists(self, trigger_context: Dict[str, Any], 
+                                           customer_context: Optional[Dict[str, Any]]) -> List[str]:
+        """Determine which specialists are needed based on data requirements, not complexity."""
+        required_specialists = []
+        
+        # Database specialist - needed for any customer data queries
+        if trigger_context.get('customer_id'):
+            required_specialists.append('database_specialist')
+        
+        # KYC specialist - needed if KYC verification required
+        if (trigger_context.get('trigger_type') in ['order_processing', 'payment_received'] or
+            trigger_context.get('order_value', 0) > 10000):
+            required_specialists.append('kyc_specialist')
+        
+        # Market specialist - needed for pricing or market data
+        if ('price' in trigger_context.get('content', '').lower() or
+            'market' in trigger_context.get('content', '').lower() or
+            trigger_context.get('trigger_type') in ['price_inquiry', 'order_processing']):
+            required_specialists.append('market_specialist')
+        
+        # Email specialist - needed for customer communication
+        if trigger_context.get('trigger_type') in ['email_inquiry', 'complaint', 'general_inquiry']:
+            required_specialists.append('email_specialist')
+        
+        # Escalation specialist - needed for management notifications
+        if (trigger_context.get('trigger_type') in ['legal_threat', 'payment_dispute'] or
+            trigger_context.get('order_value', 0) > 25000):
+            required_specialists.append('escalation_specialist')
+        
+        # Fulfillment specialist - needed for orders and shipping
+        if trigger_context.get('trigger_type') in ['order_processing', 'delivery_issue']:
+            required_specialists.append('fulfillment_specialist')
+        
+        return list(set(required_specialists))  # Remove duplicates
+    
+    
+    # Trader-specific tool implementations (placeholders for actual implementations)
+    
+    async def database_query(self, query_description: str, customer_id: str = None, **kwargs) -> Dict[str, Any]:
+        """
+        Query customer, sales, or other databases using natural language description.
+        
+        Args:
+            query_description: Natural language description of what data is needed
+            customer_id: Optional customer ID filter
+            **kwargs: Additional context parameters
+        
+        Returns:
+            Database query results with metadata
+        """
+        logger.info(f"🔍🔍🔍 DATABASE QUERY TOOL CALLED: {query_description} 🔍🔍🔍")
+        logger.info(f"   Customer ID: {customer_id}")
+        logger.info("="*50)
+        
+        # Ensure database connection is initialized
+        if not self._services_initialized:
+            await self._initialize_services()
+        
+        try:
+            # Parse the query description to determine what data is needed
+            query_lower = query_description.lower()
+            
+            # Customer profile queries
+            if "customer profile" in query_lower or "customer data" in query_lower:
+                if customer_id:
+                    # Try by customer_number first, then by UUID if that fails
+                    customer_data = await self._get_customer_by_number_or_id(customer_id)
+                    # Convert UUID and Decimal fields to strings for JSON serialization
+                    if customer_data:
+                        serializable_data = {}
+                        for key, value in customer_data.items():
+                            if hasattr(value, '__str__') and ('UUID' in str(type(value)) or 'Decimal' in str(type(value))):
+                                serializable_data[key] = str(value)
+                            elif hasattr(value, 'isoformat'):  # datetime objects
+                                serializable_data[key] = value.isoformat()
+                            elif value is None:
+                                serializable_data[key] = None
+                            else:
+                                serializable_data[key] = value
+                    else:
+                        serializable_data = None
+                        
+                    return {
+                        "status": "success",
+                        "query_type": "customer_profile",
+                        "customer_id": customer_id,
+                        "data": serializable_data,
+                        "metadata": {"query_description": query_description}
+                    }
+            
+            # KYC status queries
+            elif "kyc status" in query_lower or "kyc verification" in query_lower:
+                if customer_id:
+                    customer_data = await self._get_customer_by_number_or_id(customer_id)
+                    kyc_info = {
+                        "kyc_status": customer_data.get("kyc_status") if customer_data else None,
+                        "identity_verified": customer_data.get("identity_verified") if customer_data else False,
+                        "address_verified": customer_data.get("address_verified") if customer_data else False,
+                        "compliance_risk_level": customer_data.get("compliance_risk_level") if customer_data else None
+                    }
+                    return {
+                        "status": "success",
+                        "query_type": "kyc_status",
+                        "customer_id": customer_id,
+                        "data": kyc_info,
+                        "metadata": {"query_description": query_description}
+                    }
+            
+            # Sales/trading history queries
+            elif "sales" in query_lower or "trading history" in query_lower or "transactions" in query_lower:
+                # TODO: Implement sales table queries when needed
+                return {
+                    "status": "success",
+                    "query_type": "sales_history",
+                    "customer_id": customer_id,
+                    "data": {"message": "Sales query capability - to be implemented when sales table access needed"},
+                    "metadata": {"query_description": query_description}
+                }
+            
+            # Compliance queries
+            elif "compliance" in query_lower or "risk level" in query_lower:
+                if customer_id:
+                    customer_data = await self._get_customer_by_number_or_id(customer_id)
+                    compliance_info = {
+                        "compliance_risk_level": customer_data.get("compliance_risk_level") if customer_data else None,
+                        "compliance_status": customer_data.get("compliance_status") if customer_data else None,
+                        "is_pep": customer_data.get("is_pep") if customer_data else False,
+                        "sanctions_screened": customer_data.get("sanctions_screened") if customer_data else False
+                    }
+                    return {
+                        "status": "success", 
+                        "query_type": "compliance_info",
+                        "customer_id": customer_id,
+                        "data": compliance_info,
+                        "metadata": {"query_description": query_description}
+                    }
+            
+            # Default fallback
+            return {
+                "status": "error",
+                "message": f"Query type not recognized: {query_description}",
+                "available_queries": [
+                    "customer profile", "kyc status", "trading history", "compliance info"
+                ],
+                "metadata": {"query_description": query_description}
+            }
+            
+        except Exception as e:
+            logger.error(f"Database query failed: {e}")
+            return {
+                "status": "error",
+                "message": str(e),
+                "metadata": {"query_description": query_description}
+            }
+    
+    async def send_email(self, recipient: str, subject: str, content: str, template: str = None) -> Dict[str, Any]:
+        """Send professional email to customer using real email service."""
+        logger.info(f"Sending email to {recipient}: {subject}")
+        
+        # Ensure services are initialized
+        if not self._services_initialized:
+            await self._initialize_services()
+        
+        try:
+            # Use Gmail service to send email
+            success = await self.email_service.send_email(
+                to_email=recipient,
+                subject=subject,
+                body=content,
+                email_type="customer_service"
+            )
+            
+            if success:
+                return {
+                    "status": "sent",
+                    "recipient": recipient,
+                    "subject": subject,
+                    "timestamp": datetime.now().isoformat(),
+                    "service": "gmail"
+                }
+            else:
+                return {
+                    "status": "failed",
+                    "recipient": recipient,
+                    "error": "Email service returned failure",
+                    "timestamp": datetime.now().isoformat()
+                }
+                
+        except Exception as e:
+            logger.error(f"Email send failed: {e}")
+            return {
+                "status": "error",
+                "recipient": recipient,
+                "error": str(e),
+                "timestamp": datetime.now().isoformat()
+            }
+    
+    async def market_data(self, query: str, metals: List[str] = None) -> Dict[str, Any]:
+        """Get current precious metals market data from real data sources."""
+        logger.info(f"Market data query: {query}")
+        
+        # Basic market data stub - returns realistic but static pricing
+        # TODO: Integrate with real market data API (Bloomberg, Alpha Vantage, etc.)
+        
+        try:
+            base_prices = {
+                "gold": 2650.00,    # USD per troy ounce
+                "silver": 31.50,    # USD per troy ounce  
+                "platinum": 1050.00, # USD per troy ounce
+                "palladium": 1150.00 # USD per troy ounce
+            }
+            
+            query_lower = query.lower()
+            requested_metals = metals or []
+            
+            # Determine which metals are being requested
+            if not requested_metals:
+                if "gold" in query_lower:
+                    requested_metals.append("gold")
+                if "silver" in query_lower:
+                    requested_metals.append("silver")
+                if "platinum" in query_lower:
+                    requested_metals.append("platinum")
+                if "palladium" in query_lower:
+                    requested_metals.append("palladium")
+                
+                # Default to gold if no metal specified
+                if not requested_metals:
+                    requested_metals = ["gold"]
+            
+            # Build response
+            market_data_response = {
+                "status": "success",
+                "timestamp": datetime.now().isoformat(),
+                "data_source": "market_data_stub",
+                "prices": {},
+                "query": query
+            }
+            
+            for metal in requested_metals:
+                if metal.lower() in base_prices:
+                    market_data_response["prices"][metal.lower()] = {
+                        "spot_price_usd": base_prices[metal.lower()],
+                        "currency": "USD",
+                        "unit": "troy_ounce",
+                        "last_updated": datetime.now().isoformat(),
+                        "note": "Static pricing - integrate real market data API"
+                    }
+            
+            return market_data_response
+            
+        except Exception as e:
+            logger.error(f"Market data query failed: {e}")
+            return {
+                "status": "error",
+                "message": str(e),
+                "query": query
+            }
+    
+    async def kyc_check(self, customer_id: str) -> Dict[str, Any]:
+        """Check customer KYC verification status from real database."""
+        logger.info(f"KYC check for customer {customer_id}")
+        
+        # Use database_query to get KYC status (reuse existing logic)
+        return await self.database_query(f"Get KYC verification status for customer", customer_id=customer_id)
+    
+    async def inventory_allocate(self, product_code: str, quantity: int, customer_id: str) -> Dict[str, Any]:
+        """Allocate inventory for customer order from real inventory system."""
+        logger.info(f"Inventory allocation: {quantity} x {product_code} for {customer_id}")
+        
+        # Inventory allocation stub - would integrate with real inventory system
+        # TODO: Integrate with actual inventory/products database
+        return {
+            "status": "allocated",
+            "allocation_id": f"alloc_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+            "product_code": product_code,
+            "quantity": quantity,
+            "customer_id": customer_id,
+            "timestamp": datetime.now().isoformat(),
+            "note": "Inventory allocation stub - integrate with real inventory system"
+        }
+    
+    async def escalation_notify(self, severity: str, issue_type: str, details: Dict[str, Any]) -> Dict[str, Any]:
+        """Notify management of escalation using real notification system."""
+        logger.info(f"Escalation notification: {severity} - {issue_type}")
+        
+        # Use email service for escalation notifications
+        if not self._services_initialized:
+            await self._initialize_services()
+        
+        try:
+            # Create escalation email content
+            escalation_content = f"""
+ESCALATION ALERT: {issue_type.upper()}
+Severity: {severity.upper()}
+Timestamp: {datetime.now().isoformat()}
+
+Details:
+{json.dumps(details, indent=2)}
+
+Customer ID: {details.get('customer_id', 'Unknown')}
+Trigger: {details.get('trigger_type', 'Unknown')}
+
+This escalation requires immediate management attention.
+"""
+            
+            # Send to management (would be configured email addresses)
+            management_emails = ["manager@company.com"]  # TODO: Configure real addresses
+            
+            escalation_results = []
+            for email in management_emails:
+                result = await self.send_email(
+                    recipient=email,
+                    subject=f"ESCALATION: {issue_type} - {severity}",
+                    content=escalation_content
+                )
+                escalation_results.append(result)
+            
+            return {
+                "status": "escalation_sent",
+                "escalation_id": f"esc_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+                "severity": severity,
+                "issue_type": issue_type,
+                "notified_emails": management_emails,
+                "timestamp": datetime.now().isoformat(),
+                "email_results": escalation_results
+            }
+            
+        except Exception as e:
+            logger.error(f"Escalation notification failed: {e}")
+            return {
+                "status": "escalation_failed",
+                "error": str(e),
+                "severity": severity,
+                "issue_type": issue_type,
+                "timestamp": datetime.now().isoformat()
+            }
+    
+    # Placeholder methods for workflow execution
+    
+    async def _load_customer_context(self, customer_id: str) -> Optional[Dict[str, Any]]:
+        """Load comprehensive customer context using dynamic database queries."""
+        if not customer_id:
+            return None
+            
+        logger.info(f"Loading customer context for {customer_id}")
+        
+        # Use database agent to dynamically query customer information
+        customer_profile = await self.database_query(
+            query_description=f"Get complete customer profile for customer {customer_id} including KYC status, account status, trading limits, and compliance risk level",
+            customer_id=customer_id
+        )
+        
+        # Get recent trading history to understand customer behavior
+        trading_history = await self.database_query(
+            query_description=f"Get last 10 sales transactions for customer {customer_id} with amounts, dates, and payment status",
+            customer_id=customer_id
+        )
+        
+        # Check for any compliance flags or special notes
+        compliance_info = await self.database_query(
+            query_description=f"Get compliance status, risk level, and any special notes for customer {customer_id}",
+            customer_id=customer_id
+        )
+        
+        # Combine all information into comprehensive context
+        return {
+            "customer_id": customer_id,
+            "profile": customer_profile.get("data", {}),
+            "recent_trading": trading_history.get("data", {}),
+            "compliance": compliance_info.get("data", {}),
+            "context_loaded_at": datetime.now().isoformat()
+        }
+    
+    async def _determine_applicable_sops(self, trigger_context: Dict[str, Any]) -> List[str]:
+        """Dynamically determine which SOPs apply based on department analysis and inquiry details."""
+        # This should be implemented to:
+        # 1. Analyze the inquiry content to determine department (sales, customer service, compliance, etc.)
+        # 2. Check available SOPs in the src/agents/trader/sop/ directory
+        # 3. Use LLM to match inquiry characteristics to relevant SOPs
+        # 4. Return the actual SOP filenames found in the system
+        
+        # For now, return a placeholder that indicates dynamic discovery is needed
+        # The actual implementation would scan the src/agents/trader/sop/ directory and use LLM analysis
+        return ["dynamic_sop_discovery_needed"]
+    
+    async def _execute_direct_workflow(self, session_path: Path, trigger_context: Dict[str, Any],
+                                     customer_context: Optional[Dict[str, Any]], 
+                                     applicable_sops: List[str]) -> Dict[str, Any]:
+        """Execute workflow directly with master agent using real data and SOPs."""
+        logger.info("Executing direct workflow without subagents")
+        # Real implementation - must process actual SOPs and generate real responses
+        raise NotImplementedError("_execute_direct_workflow must use real SOPs and data - no mock workflow responses allowed")
+    
+    async def _execute_with_subagents(self, session_path: Path, trigger_context: Dict[str, Any],
+                                    customer_context: Optional[Dict[str, Any]], 
+                                    applicable_sops: List[str],
+                                    required_specialists: List[str]) -> Dict[str, Any]:
+        """Execute workflow with specialized subagents using real data and coordination."""
+        logger.info(f"Executing workflow with subagents: {required_specialists}")
+        # Real implementation - must spawn actual subagents and coordinate real workflows
+        raise NotImplementedError("_execute_with_subagents must use real subagent coordination - no mock specialist responses allowed")
+    
+    async def _quality_assurance_cycle(self, session_path: Path, result: Dict[str, Any]) -> Dict[str, Any]:
+        """Implement iterative quality assurance: draft -> critique -> improve."""
+        logger.info("Performing quality assurance cycle")
+        
+        # Write initial draft
+        draft_path = session_path / "drafts" / "initial_response.md"
+        with open(draft_path, "w") as f:
+            f.write(result['customer_communication'])
+        
+        # Critique cycle (placeholder - would use actual critique specialist)
+        critique_result = await self._critique_response(draft_path, result)
+        
+        if critique_result.get('needs_improvement', False):
+            # Improve response based on critique
+            improved_result = await self._improve_response(draft_path, critique_result)
+            result.update(improved_result)
+        
+        # Final approval
+        with open(session_path / "final_communication.md", "w") as f:
+            f.write(result['customer_communication'])
+            
+        return result
+    
+    async def _critique_response(self, draft_path: Path, result: Dict[str, Any]) -> Dict[str, Any]:
+        """Critique the drafted response using real quality assurance analysis."""
+        logger.info(f"Critiquing response at {draft_path}")
+        # Real implementation - must use actual critique specialist or LLM analysis
+        raise NotImplementedError("_critique_response must use real quality assurance - no mock critique scores allowed")
+    
+    async def _improve_response(self, draft_path: Path, critique: Dict[str, Any]) -> Dict[str, Any]:
+        """Improve response based on real critique feedback."""
+        logger.info("Improving response based on critique")
+        # Real implementation - must generate actual improved responses
+        raise NotImplementedError("_improve_response must generate real improvements - no mock responses allowed")
+
+
+# Example usage
+def TraderAgent():
+    """
+    Create and return a DeepAgent for trader customer service automation.
+    
+    This function creates a DeepAgent with all the tools and instructions
+    needed for precious metals customer service.
+    """
+    # Initialize services
+    services = TraderAgentServices()
+    
+    # Create sync wrappers for async tools (DeepAgent needs sync tools)
+    def sync_database_query(query_description: str, customer_id: str = None, **kwargs):
+        """Query customer database - sync wrapper"""
+        logger.info(f"🔍 SYNC DATABASE QUERY WRAPPER: {query_description}")
+        import asyncio
+        return asyncio.run(services.database_query(query_description, customer_id, **kwargs))
+    
+    def sync_send_email(recipient: str, subject: str, content: str, template: str = None):
+        """Send email - sync wrapper"""
+        logger.info(f"📧 SYNC EMAIL WRAPPER: To {recipient}, Subject: {subject[:50]}...")
+        import asyncio
+        return asyncio.run(services.send_email(recipient, subject, content, template))
+    
+    def sync_market_data(query: str, metals: list = None):
+        """Get market data - sync wrapper"""
+        logger.info(f"💰 SYNC MARKET DATA WRAPPER: {query}")
+        import asyncio
+        return asyncio.run(services.market_data(query, metals))
+    
+    # Define tools for the DeepAgent (using sync wrappers)
+    tools = [
+        sync_database_query,
+        sync_send_email,
+        sync_market_data,
+        # Skip the other tools for now to simplify
+    ]
+    
+    # Minimal agent instructions - let the agent discover its role from SOPs
+    instructions = """
+You are a business agent that operates by consuming Standard Operating Procedures (SOPs) to understand your role and responsibilities.
+
+INITIALIZATION PROCESS:
+1. Start by creating a to-do list using write_todos 
+2. Use ls to explore the src/agents/trader/sop/ directory to discover available procedures
+3. Use read_file to consume relevant SOPs to understand:
+   - Your role and responsibilities
+   - Available business processes
+   - Proper procedures for different scenarios
+   - Expected standards and protocols
+
+BUSINESS TOOLS AVAILABLE:
+- sync_database_query: Query customer and business data
+- sync_market_data: Access market information
+- sync_send_email: Send professional communications
+
+OPERATING PRINCIPLE:
+Your knowledge of how to handle business scenarios comes entirely from reading and following the SOPs in the file system. Always consult the appropriate SOPs before taking business actions.
+
+Begin by discovering what SOPs are available and understanding your role through them.
+"""
+    
+    # Create the DeepAgent with higher recursion limit for complex workflows
+    from langchain_core.runnables import RunnableConfig
+    
+    agent = create_deep_agent(
+        tools=tools,
+        instructions=instructions
+    ).with_config(RunnableConfig(recursion_limit=100))
+    
+    return agent
+
+async def main():
+    """Example of how to use the Trader Agent."""
+    agent = TraderAgent()
+    
+    # Example customer inquiry
+    messages = [
+        {
+            "role": "user",
+            "content": """
+Customer ID: 1734605400
+Trigger Type: order_inquiry
+Context: {"order_id": "ORD-2024-5678", "product": "Gold Sovereigns"}
+
+Customer Inquiry:
+I placed an order last week for gold sovereigns. Can you give me an update on the status?
+
+Please process this customer service request.
+            """.strip()
+        }
+    ]
+    
+    result = agent.invoke({"messages": messages})
+    
+    print("Trader Agent Result:")
+    if result.get('messages'):
+        print(result['messages'][-1]['content'])
+
+
+if __name__ == "__main__":
+    # Set up logging
+    logging.basicConfig(level=logging.INFO)
+    
+    # Run example
+    asyncio.run(main())

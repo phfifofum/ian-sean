@@ -52,6 +52,7 @@ dependencies = [
     "google-auth-oauthlib>=1.2.2",
     "langgraph-swarm>=0.0.14",
     "pytest>=8.4.1",
+    "deepagents>=0.0.5",
 ]
 
 [project.optional-dependencies]

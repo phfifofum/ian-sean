@@ -75,6 +75,14 @@ def get_worker_llm(temperature: float = 0.1) -> ChatAnthropic:
     """Get LLM optimized for worker/processing tasks"""
     return get_claude_4_sonnet(temperature=temperature)
 
+def get_customer_service_llm() -> ChatAnthropic:
+    """Get LLM optimized for professional customer service communications"""
+    return ChatAnthropic(
+        model=CLAUDE_4_SONNET,
+        temperature=0.2,  # Slightly creative but professional
+        max_tokens=1500,  # Appropriate length for customer emails
+    )
+
 # Model Information
 MODEL_INFO = {
     CLAUDE_4_SONNET: {
