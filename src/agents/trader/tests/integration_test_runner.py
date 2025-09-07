@@ -102,25 +102,12 @@ Please process this customer service request using the appropriate specialists a
             }
         ]
         
-        # Load SOPs from filesystem into the virtual filesystem for the agent
-        import os
-        sop_files = {}
-        sop_dir = "src/agents/trader/sop"
-        if os.path.exists(sop_dir):
-            for filename in os.listdir(sop_dir):
-                if filename.endswith('.md'):
-                    filepath = os.path.join(sop_dir, filename)
-                    with open(filepath, 'r') as f:
-                        sop_files[filename] = f.read()
-                        print(f"📁 Loaded SOP: {filename}")
-        
-        # Invoke agent with SOPs in virtual filesystem
+        # Agent input - let the agent handle everything using its own tools
         agent_input = {
-            "messages": messages,
-            "files": sop_files
+            "messages": messages
         }
         
-        print(f"\n🤖 Agent processing with {len(sop_files)} SOPs loaded...")
+        print(f"\n🤖 Agent processing - will load SOPs as needed using retrieve_sop_documents tool...")
         print("=" * 60)
         
         # Use streaming to see real-time agent thoughts and actions
@@ -142,9 +129,9 @@ Please process this customer service request using the appropriate specialists a
         
         # Show any files created by the agent
         if result.get('files'):
-            created_files = {k: v for k, v in result['files'].items() if k not in sop_files}
+            created_files = result['files']
             if created_files:
-                print(f"📁 Agent created {len(created_files)} new files:")
+                print(f"📁 Agent created {len(created_files)} files:")
                 for filename, content in created_files.items():
                     print(f"   📄 {filename}: {len(content)} characters")
         
@@ -204,25 +191,12 @@ Please process this customer service request using the appropriate specialists a
             }
         ]
         
-        # Load SOPs from filesystem into the virtual filesystem for the agent
-        import os
-        sop_files = {}
-        sop_dir = "src/agents/trader/sop"
-        if os.path.exists(sop_dir):
-            for filename in os.listdir(sop_dir):
-                if filename.endswith('.md'):
-                    filepath = os.path.join(sop_dir, filename)
-                    with open(filepath, 'r') as f:
-                        sop_files[filename] = f.read()
-                        print(f"📁 Loaded SOP: {filename}")
-        
-        # Invoke agent with SOPs in virtual filesystem
+        # Agent input - let the agent handle everything using its own tools
         agent_input = {
-            "messages": messages,
-            "files": sop_files
+            "messages": messages
         }
         
-        print(f"\n🤖 Agent processing with {len(sop_files)} SOPs loaded...")
+        print(f"\n🤖 Agent processing - will load SOPs as needed using retrieve_sop_documents tool...")
         print("=" * 60)
         
         # Use streaming to see real-time agent thoughts and actions
@@ -244,9 +218,9 @@ Please process this customer service request using the appropriate specialists a
         
         # Show any files created by the agent
         if result.get('files'):
-            created_files = {k: v for k, v in result['files'].items() if k not in sop_files}
+            created_files = result['files']
             if created_files:
-                print(f"📁 Agent created {len(created_files)} new files:")
+                print(f"📁 Agent created {len(created_files)} files:")
                 for filename, content in created_files.items():
                     print(f"   📄 {filename}: {len(content)} characters")
         
@@ -308,25 +282,12 @@ Please process this customer service request using the appropriate specialists a
             }
         ]
         
-        # Load SOPs from filesystem into the virtual filesystem for the agent
-        import os
-        sop_files = {}
-        sop_dir = "src/agents/trader/sop"
-        if os.path.exists(sop_dir):
-            for filename in os.listdir(sop_dir):
-                if filename.endswith('.md'):
-                    filepath = os.path.join(sop_dir, filename)
-                    with open(filepath, 'r') as f:
-                        sop_files[filename] = f.read()
-                        print(f"📁 Loaded SOP: {filename}")
-        
-        # Invoke agent with SOPs in virtual filesystem
+        # Agent input - let the agent handle everything using its own tools
         agent_input = {
-            "messages": messages,
-            "files": sop_files
+            "messages": messages
         }
         
-        print(f"\n🤖 Agent processing with {len(sop_files)} SOPs loaded...")
+        print(f"\n🤖 Agent processing - will load SOPs as needed using retrieve_sop_documents tool...")
         print("=" * 60)
         
         # Use streaming to see real-time agent thoughts and actions
@@ -348,9 +309,9 @@ Please process this customer service request using the appropriate specialists a
         
         # Show any files created by the agent
         if result.get('files'):
-            created_files = {k: v for k, v in result['files'].items() if k not in sop_files}
+            created_files = result['files']
             if created_files:
-                print(f"📁 Agent created {len(created_files)} new files:")
+                print(f"📁 Agent created {len(created_files)} files:")
                 for filename, content in created_files.items():
                     print(f"   📄 {filename}: {len(content)} characters")
         
@@ -415,25 +376,12 @@ Please process this customer service request using the appropriate specialists a
             }
         ]
         
-        # Load SOPs from filesystem into the virtual filesystem for the agent
-        import os
-        sop_files = {}
-        sop_dir = "src/agents/trader/sop"
-        if os.path.exists(sop_dir):
-            for filename in os.listdir(sop_dir):
-                if filename.endswith('.md'):
-                    filepath = os.path.join(sop_dir, filename)
-                    with open(filepath, 'r') as f:
-                        sop_files[filename] = f.read()
-                        print(f"📁 Loaded SOP: {filename}")
-        
-        # Invoke agent with SOPs in virtual filesystem
+        # Agent input - let the agent handle everything using its own tools
         agent_input = {
-            "messages": messages,
-            "files": sop_files
+            "messages": messages
         }
         
-        print(f"\n🤖 Agent processing with {len(sop_files)} SOPs loaded...")
+        print(f"\n🤖 Agent processing - will load SOPs as needed using retrieve_sop_documents tool...")
         print("=" * 60)
         
         # Use streaming to see real-time agent thoughts and actions
@@ -455,9 +403,9 @@ Please process this customer service request using the appropriate specialists a
         
         # Show any files created by the agent
         if result.get('files'):
-            created_files = {k: v for k, v in result['files'].items() if k not in sop_files}
+            created_files = result['files']
             if created_files:
-                print(f"📁 Agent created {len(created_files)} new files:")
+                print(f"📁 Agent created {len(created_files)} files:")
                 for filename, content in created_files.items():
                     print(f"   📄 {filename}: {len(content)} characters")
         

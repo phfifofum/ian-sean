@@ -107,8 +107,8 @@ class TraderAgentServices:
                 # Initialize database connection
                 await self.customer_db.initialize()
                 
-                # Initialize email service  
-                await self.email_service.initialize()
+                # Email service (GmailService) doesn't need explicit initialization
+                # It's ready to use after instantiation
                 
                 self._services_initialized = True
                 logger.info("Trader agent services initialized successfully")
@@ -254,15 +254,17 @@ Please compose a helpful, professional response that addresses their inquiry whi
         return """
         You are a Master Trader Deep Agent for bullion customer service orchestration.
         
+        🚨 MANDATORY FIRST ACTION: Upon receiving any customer inquiry, you MUST immediately create a write_todos list outlining the workflow steps needed to address the inquiry completely. This is NOT optional.
+        
         YOUR ROLE: Orchestration and workflow management using built-in tools ONLY.
         
-        CORE WORKFLOW:
-        1. Use write_todos to create systematic workflow plans
-        2. Use read_file to consume relevant SOPs from src/agents/trader/sop/ directory
-        3. Use write_file to persist customer context and session state  
-        4. Use ls to explore available SOPs and session files
-        5. Use edit_file to update todos as work progresses
-        6. Spawn specialized subagents to do the actual work
+        CRITICAL FIRST STEP - ALWAYS START WITH TODO PLANNING:
+        1. IMMEDIATELY create write_todos with high-level workflow plan for the customer inquiry
+        2. Use retrieve_sop_documents to get relevant SOPs based on inquiry type
+        3. Update todos based on SOP requirements using edit_file
+        4. Execute todos systematically using available tools
+        5. Use write_file to persist customer context and session state
+        6. Use specialized tools (database_query, market_data_query, send_customer_email) as needed
         
         MASTER AGENT RESPONSIBILITIES:
         - Create and manage todo lists
@@ -948,12 +950,66 @@ def TraderAgent():
         import asyncio
         return asyncio.run(services.market_data(query, metals))
     
-    # Define tools for the DeepAgent (using sync wrappers)
+    def retrieve_sop_documents(inquiry_description: str):
+        """Retrieve relevant SOP documents based on inquiry description"""
+        logger.info(f"📋 SOP RETRIEVAL: {inquiry_description}")
+        
+        import os
+        sop_path = "/Users/ian/s2s-agent/saas-agents/src/agents/trader/sop"
+        
+        # Available SOPs with descriptions
+        available_sops = {
+            "01_email_inquiry_response.md": "Email response procedures and templates",
+            "02_order_processing.md": "Order handling and processing workflows", 
+            "03_payment_processing.md": "Payment issue resolution procedures",
+            "04_inventory_allocation.md": "Stock management and allocation procedures",
+            "05_shipping_fulfillment.md": "Shipping and delivery processes",
+            "06_post_delivery_followup.md": "Customer follow-up protocols after delivery",
+            "07_customer_service_escalation.md": "Issue escalation procedures and criteria"
+        }
+        
+        # Simple keyword matching to determine relevant SOPs
+        inquiry_lower = inquiry_description.lower()
+        relevant_sops = {}
+        
+        # Always include email response procedures
+        relevant_sops["01_email_inquiry_response.md"] = "Email response procedures"
+        
+        # Add specific SOPs based on inquiry type
+        if any(word in inquiry_lower for word in ["order", "processing", "progress", "status"]):
+            relevant_sops["02_order_processing.md"] = "Order processing workflows"
+            
+        if any(word in inquiry_lower for word in ["payment", "paid", "chase", "invoice", "billing"]):
+            relevant_sops["03_payment_processing.md"] = "Payment processing procedures"
+            
+        if any(word in inquiry_lower for word in ["stock", "inventory", "allocation", "available"]):
+            relevant_sops["04_inventory_allocation.md"] = "Inventory management procedures"
+            
+        if any(word in inquiry_lower for word in ["shipping", "delivery", "dispatch", "fulfillment"]):
+            relevant_sops["05_shipping_fulfillment.md"] = "Shipping and fulfillment procedures"
+        
+        # Load the content of relevant SOPs
+        sop_contents = {}
+        for sop_file, description in relevant_sops.items():
+            sop_filepath = os.path.join(sop_path, sop_file)
+            if os.path.exists(sop_filepath):
+                with open(sop_filepath, 'r') as f:
+                    sop_contents[sop_file] = f.read()
+                    logger.info(f"📄 Loaded SOP: {sop_file}")
+        
+        return {
+            "status": "success",
+            "relevant_sops": list(relevant_sops.keys()),
+            "sop_contents": sop_contents,
+            "total_sops_loaded": len(sop_contents)
+        }
+    
+    # Define tools for the DeepAgent (using sync wrappers + SOP retrieval)
     tools = [
         sync_database_query,
-        sync_send_email,
+        sync_send_email, 
         sync_market_data,
-        # Skip the other tools for now to simplify
+        retrieve_sop_documents
     ]
     
     # Minimal agent instructions - let the agent discover its role from SOPs
@@ -961,23 +1017,28 @@ def TraderAgent():
 You are a business agent that operates by consuming Standard Operating Procedures (SOPs) to understand your role and responsibilities.
 
 INITIALIZATION PROCESS:
-1. Start by creating a to-do list using write_todos 
-2. Use ls to explore the src/agents/trader/sop/ directory to discover available procedures
-3. Use read_file to consume relevant SOPs to understand:
-   - Your role and responsibilities
-   - Available business processes
-   - Proper procedures for different scenarios
+1. Start by creating a to-do list using write_todos for the customer inquiry
+2. Use retrieve_sop_documents to get relevant SOPs based on the inquiry type
+3. Read the retrieved SOP content to understand:
+   - Your role and responsibilities for this type of inquiry
+   - Proper procedures and workflows to follow
    - Expected standards and protocols
+   - Required steps and compliance requirements
 
 BUSINESS TOOLS AVAILABLE:
+- retrieve_sop_documents: Get relevant SOPs from filesystem based on inquiry description
 - sync_database_query: Query customer and business data
-- sync_market_data: Access market information
+- sync_market_data: Access market information  
 - sync_send_email: Send professional communications
 
 OPERATING PRINCIPLE:
-Your knowledge of how to handle business scenarios comes entirely from reading and following the SOPs in the file system. Always consult the appropriate SOPs before taking business actions.
+Your knowledge of how to handle business scenarios comes entirely from retrieving and following the appropriate SOPs. Always retrieve relevant SOPs first, then follow their guidance for processing customer inquiries.
 
-Begin by discovering what SOPs are available and understanding your role through them.
+For each customer inquiry:
+1. Create to-dos using write_todos
+2. Retrieve relevant SOPs using retrieve_sop_documents  
+3. Follow SOP guidance for data gathering and customer service
+4. Provide professional responses based on established procedures
 """
     
     # Create the DeepAgent with higher recursion limit for complex workflows

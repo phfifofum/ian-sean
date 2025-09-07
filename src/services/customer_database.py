@@ -139,9 +139,13 @@ class CustomerDatabaseService:
         try:
             self.pool = await asyncpg.create_pool(
                 self.database_url,
-                min_size=1,
-                max_size=10,
-                command_timeout=60
+                min_size=2,  # Increased minimum connections
+                max_size=20,  # Increased maximum connections  
+                command_timeout=30,  # Reduced timeout for faster failure detection
+                server_settings={
+                    'application_name': 'trader_agent',
+                    'jit': 'off'  # Disable JIT for faster connection establishment
+                }
             )
             logger.info("Database connection pool initialized")
             return True
@@ -154,6 +158,20 @@ class CustomerDatabaseService:
         if self.pool:
             await self.pool.close()
             logger.info("Database connection pool closed")
+    
+    async def _execute_with_retry(self, operation_func, max_retries: int = 3, delay: float = 0.5):
+        """Execute database operation with retry logic for connection issues"""
+        for attempt in range(max_retries):
+            try:
+                return await operation_func()
+            except Exception as e:
+                error_str = str(e).lower()
+                if "another operation is in progress" in error_str or "connection" in error_str:
+                    if attempt < max_retries - 1:
+                        logger.warning(f"Database connection issue (attempt {attempt + 1}/{max_retries}): {e}")
+                        await asyncio.sleep(delay * (attempt + 1))  # Exponential backoff
+                        continue
+                raise e
     
     async def create_customer(self, customer_data: Dict[str, Any]) -> Optional[str]:
         """Create new customer record"""
@@ -440,7 +458,7 @@ class CustomerDatabaseService:
             logger.error("Database pool not initialized - cannot search customers")
             raise ConnectionError("Database connection not available")
         
-        try:
+        async def _search_operation():
             async with self.pool.acquire() as conn:
                 where_clauses = ["deleted_at IS NULL"]
                 params = []
@@ -469,6 +487,9 @@ class CustomerDatabaseService:
                 
                 results = await conn.fetch(query, *params)
                 return [dict(row) for row in results]
+        
+        try:
+            return await self._execute_with_retry(_search_operation)
                 
         except Exception as e:
             logger.error(f"Failed to search customers: {e}")
