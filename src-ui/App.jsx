@@ -3,6 +3,7 @@ import HomePage from './views/HomePage';
 import NewsAgentChat from './components/news/NewsAgentChat';
 import ComplianceQueryChat from './components/kyc/ComplianceQueryChat';
 import CustomerOnboardingChat from './components/kyc/CustomerOnboardingChat';
+import OperationsChat from './components/operations/OperationsChat';
 import bullionLogo from './assets/bullionagentslogoreplace.png';
 import {
   NewspaperIcon,
@@ -94,6 +95,13 @@ const App = () => {
       category: 'KYC & Compliance',
       description: 'Guide customers through KYC requirements',
       component: CustomerOnboardingChat
+    },
+    {
+      id: 'operations_agent',
+      name: 'Operations Manager',
+      category: 'Operations & Logistics',
+      description: 'Customer service, order processing, and operational workflows',
+      component: OperationsChat
     }
   ];
 
@@ -137,7 +145,12 @@ const App = () => {
       setAgentFilter('kyc');
       setSelectedAgent('compliance_query');
       setCurrentTab('agents');
-    } else if (category === 'operations' || category === 'finance') {
+    } else if (category === 'operations') {
+      // Go directly to operations manager
+      setAgentFilter('operations');
+      setSelectedAgent('operations_agent');
+      setCurrentTab('agents');
+    } else if (category === 'finance') {
       // Show building in progress
       setAgentFilter(category);
       setSelectedAgent(null);
@@ -286,7 +299,6 @@ const App = () => {
                       <WrenchScrewdriverIcon className="coming-soon-icon" />
                       <h3>Coming Soon</h3>
                       <p>
-                        {agentFilter === 'operations' && 'Operations & Logistics agents are currently in development. These will include customer service automation, inventory management, and marketing assistance.'}
                         {agentFilter === 'finance' && 'Finance & Reporting agents are currently in development. These will include trade verification, real-time reporting, and automated alerts for teams and executives.'}
                       </p>
                     </div>

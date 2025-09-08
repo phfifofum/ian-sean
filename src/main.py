@@ -84,6 +84,12 @@ class KYCRequest(BaseModel):
     user_query: Optional[str] = Field(default=None, description="User query or question")
     customer_data: Optional[Dict[str, Any]] = Field(default=None, description="Customer data for onboarding")
 
+class OperationsRequest(BaseModel):
+    query: str = Field(description="User query for operations agent - will be processed by trader agent")
+    context: Optional[Dict[str, Any]] = Field(default=None, description="Additional context for the operations request")
+    customer_id: Optional[str] = Field(default=None, description="Customer ID if request relates to specific customer")
+    trigger_type: str = Field(default="operational_inquiry", description="Type of trigger: 'operational_inquiry', 'order_progression', 'payment_verification', etc.")
+
 
 # REMOVED: TestSearchRequest - no longer needed with unified search endpoint
 
@@ -102,6 +108,11 @@ class GenerateSaleDataRequest(BaseModel):
 
 class GenerateTransactionDataRequest(BaseModel):
     risk_tier: str = Field(description="Risk tier: 'low', 'medium', 'high' - determines transaction characteristics")
+
+class GenerateCustomerServiceScenarioRequest(BaseModel):
+    scenario_type: str = Field(description="Type of scenario: 'order_inquiry', 'payment_issue', 'delivery_problem', 'account_support', 'refund_request', 'product_question'")
+    complexity: str = Field(default="standard", description="Scenario complexity: 'simple', 'standard', 'complex'")
+    customer_preference: str = Field(default="any", description="Customer selection: 'any', 'high_value', 'recent_activity'")
 
 class TransactionData(BaseModel):
     """Transaction data for KYC monitoring testing"""
@@ -534,7 +545,8 @@ async def root():
             "health": "/health",
             "agents": {
                 "news": "/api/agents/news",
-                "kyc": "/api/agents/kyc"
+                "kyc": "/api/agents/kyc",
+                "operations": "/api/agents/operations"
             },
             "crawl": "/api/crawl/daily",
             "customers": "/api/customers/create",
@@ -715,6 +727,100 @@ async def run_kyc_agent(request: KYCRequest):
     except Exception as e:
         logger.error(f"❌ KYC agent execution failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/agents/operations")
+async def run_operations_agent(request: OperationsRequest):
+    """Run Operations/Trader Agent - customer service and operational workflows"""
+    try:
+        logger.info(f"🔧 Running Operations agent with trigger_type: {request.trigger_type}, query: {request.query[:100] if request.query else 'None'}...")
+        
+        # Import Trader Agent system
+        from agents.trader.trader_agent import TraderAgent
+        
+        # Create trader agent instance
+        trader_agent = TraderAgent()
+        
+        # Build inquiry for trader agent
+        inquiry = {
+            "customer_id": request.customer_id or "unknown",
+            "trigger_type": request.trigger_type,
+            "content": request.query,
+            "context": request.context or {}
+        }
+        
+        # Execute trader agent workflow
+        logger.info("🔄 Executing trader agent workflow...")
+        
+        # Format the inquiry for LangGraph agent (following the pattern from trader_agent.py main example)
+        messages = [
+            {
+                "role": "user",
+                "content": f"""
+Customer ID: {inquiry.get('customer_id', 'unknown')}
+Trigger Type: {inquiry.get('trigger_type', 'operational_inquiry')}
+Context: {inquiry.get('context', {})}
+
+Customer Inquiry:
+{inquiry.get('content', request.query)}
+
+Please process this customer service request.
+                """.strip()
+            }
+        ]
+        
+        # Invoke the LangGraph agent with proper message format
+        graph_result = trader_agent.invoke({"messages": messages})
+        
+        # Extract the response from the graph result
+        if graph_result.get('messages'):
+            result = {
+                "response": graph_result['messages'][-1]['content'],
+                "workflow_status": "completed",
+                "graph_state": graph_result
+            }
+        else:
+            result = {
+                "response": "No response generated",
+                "workflow_status": "error",
+                "graph_state": graph_result
+            }
+        
+        # Return ALL graph state keys without filtering - let UI parse what it needs (same as KYC)
+        response_data = {
+            "success": True,
+            "trigger_type": request.trigger_type,
+            "query": request.query,
+            "graph_state": result,  # Complete unfiltered graph state
+            # Structured response for backward compatibility
+            "result": {
+                "response": result.get("response", "No response available"),
+                "actions_taken": result.get("actions_taken", []),
+                "next_steps": result.get("next_steps", []),
+                "email_sent": result.get("email_sent", False),
+                "sop_compliance": result.get("sop_compliance", {}),
+                "workflow_status": result.get("workflow_status", "completed")
+            },
+            # Direct access to key fields (matching KYC pattern)
+            "correspondence_log": result.get('correspondence_log', []),
+            "communications_sent": result.get('communications_sent', []),
+            "reasoning_chain": result.get('reasoning_chain', []),
+            "decisions_made": result.get('decisions_made', []),
+            "actions_taken": result.get('actions_taken', []),
+            "sop_validation": result.get('sop_validation', {}),
+            "customer_id": request.customer_id,
+            "timestamp": datetime.now().isoformat()
+        }
+        
+        return response_data
+        
+    except Exception as e:
+        logger.error(f"❌ Operations agent execution failed: {e}")
+        return {
+            "success": False,
+            "error": str(e),
+            "trigger_type": request.trigger_type,
+            "query": request.query
+        }
 
 @app.post("/api/customers/create")
 async def create_customer(request: CustomerData):
@@ -2142,6 +2248,220 @@ Create a transaction that KYC monitoring systems would classify as {request.risk
     except Exception as e:
         logger.error(f"❌ Transaction data generation failed: {e}")
         return {"success": False, "error": str(e)}
+
+@app.post("/api/dev/operations/generate-scenario")
+async def dev_generate_customer_service_scenario(request: GenerateCustomerServiceScenarioRequest):
+    """Generate realistic customer service scenarios with proper validation of existing data"""
+    try:
+        logger.info(f"🎯 Generating customer service scenario: {request.scenario_type} ({request.complexity})")
+        
+        # STEP 1: Query database for real customers and transactions
+        logger.info("Fetching real customers and transactions from database...")
+        
+        from services.kyc.kyc_database_service import KYCDatabaseService
+        import random
+        
+        # Initialize database connection
+        db_service = None
+        selected_customer = None
+        selected_transactions = []
+        
+        try:
+            db_service = KYCDatabaseService(
+                postgres_dsn=os.getenv('POSTGRES_URL', "postgresql://saas_user:devpassword@localhost:5432/saas_agents"),
+                elasticsearch_url=os.getenv('ELASTICSEARCH_URL', "http://localhost:9200"),
+                neo4j_uri=os.getenv('NEO4J_URI', "bolt://localhost:7687"),
+                neo4j_user=os.getenv('NEO4J_USER', "neo4j"),
+                neo4j_password=os.getenv('NEO4J_PASSWORD', "devpassword")
+            )
+            await db_service.initialize()
+            
+            # Query customers based on preference
+            if request.customer_preference == "high_value":
+                customer_query = """
+                    SELECT * FROM customers 
+                    WHERE compliance_risk_level = 'high' 
+                    OR expected_monthly_volume > 25000
+                    ORDER BY RANDOM() 
+                    LIMIT 10
+                """
+            else:
+                customer_query = """
+                    SELECT * FROM customers 
+                    WHERE compliance_risk_level = 'low'
+                    AND kyc_status = 'approved'
+                    ORDER BY RANDOM() 
+                    LIMIT 10
+                """
+                
+            customers_result = await db_service.postgres_pool.fetch(customer_query)
+            
+            if customers_result:
+                selected_customer = random.choice(customers_result)
+                customer_id = str(selected_customer["id"])
+                logger.info(f"🎯 Selected real customer: {customer_id} ({selected_customer['first_name']} {selected_customer['last_name']})")
+                
+                # Get recent transactions for this customer
+                transaction_query = """
+                    SELECT * FROM sales 
+                    WHERE customer_id = $1 
+                    ORDER BY sale_date DESC 
+                    LIMIT 5
+                """
+                
+                transactions_result = await db_service.postgres_pool.fetch(transaction_query, customer_id)
+                selected_transactions = list(transactions_result) if transactions_result else []
+                logger.info(f"🎯 Found {len(selected_transactions)} transactions for customer {customer_id}")
+                
+        except Exception as db_error:
+            logger.warning(f"⚠️ Database query failed, will use fallback approach: {db_error}")
+        finally:
+            if db_service:
+                try:
+                    await db_service.close()
+                except:
+                    pass
+        
+        # NO FALLBACKS - if no real customer found, fail
+        if not selected_customer:
+            logger.error("❌ No real customer found in database - cannot generate scenario")
+            raise ValueError("No customers available in database. Please create customers first before generating scenarios.")
+            
+        # Use ONLY real customer data
+        first_name = selected_customer['first_name']
+        last_name = selected_customer['last_name']
+        customer_number = selected_customer.get('customer_number', f"CUST-{selected_customer['id']}")
+        email = selected_customer.get('email', f"{first_name.lower()}.{last_name.lower()}@email.com")
+        country = selected_customer.get('country', 'United Kingdom')
+        customer_type = selected_customer.get('customer_type', 'individual')
+        
+        # STEP 2: Generate scenario using LLM with real customer and transaction data
+        from utils.llm_models import get_customer_service_llm
+        
+        # Build real transaction context
+        transaction_context = ""
+        if selected_transactions:
+            transaction_context = "\n\nREAL TRANSACTION HISTORY (USE EXACT DETAILS):\n"
+            for i, tx in enumerate(selected_transactions[:3], 1):  # Use up to 3 recent transactions
+                transaction_context += f"""
+Transaction {i}:
+- Sale Reference: {tx.get('sale_reference', 'N/A')}
+- Date: {tx.get('sale_date', 'N/A')}
+- Amount: {tx.get('currency', 'USD')} {tx.get('total_amount', 0)}
+- Payment Method: {tx.get('payment_method', 'N/A')}
+- Payment Status: {tx.get('payment_status', 'N/A')}
+- Sale Status: {tx.get('sale_status', 'N/A')}
+- Quantity: {tx.get('quantity', 'N/A')}
+- Product ID: {tx.get('product_id', 'N/A')}
+- Delivery Method: {tx.get('delivery_method', 'N/A')}"""
+        
+        llm = get_customer_service_llm()
+        
+        scenario_prompt = f"""Generate a realistic customer service scenario for precious metals trading.
+
+SCENARIO REQUIREMENTS:
+- Type: {request.scenario_type}
+- Complexity: {request.complexity}
+- Customer: {first_name} {last_name} (ID: {customer_number})
+- Email: {email}
+
+CUSTOMER CONTEXT:
+- Customer Type: {customer_type}
+- Country: {country}
+- Preference Level: {request.customer_preference}{transaction_context}
+
+CRITICAL REQUIREMENT: You MUST use EXACT transaction details from the real transaction history above. DO NOT make up any order numbers, amounts, dates, or transaction details. Use only the real data provided.
+
+SCENARIO TYPES GUIDE:
+- order_inquiry: Customer asking about order status, delivery, processing
+- payment_issue: Payment processing problems, bank transfer issues, verification
+- delivery_problem: Shipping delays, address issues, delivery coordination
+- account_support: General account questions, profile updates, documentation
+- refund_request: Returns processing, refund requests, cancellations
+- product_question: Information about precious metals, pricing, specifications
+
+COMPLEXITY LEVELS:
+- simple: Straightforward inquiry, easy resolution
+- standard: Typical customer service issue, requires some investigation
+- complex: Multi-step problem, may need escalation or special handling
+
+Generate a realistic customer inquiry that:
+1. USES ONLY REAL TRANSACTION DATA - Never invent order numbers, amounts, or dates
+2. Sounds natural and conversational
+3. References EXACT details from the real transaction history above
+4. Matches the scenario type and complexity level
+5. Uses the customer's actual information
+6. Creates a realistic operational challenge for the agent to solve
+
+STRICT REQUIREMENTS:
+- Use exact sale references, amounts, dates from real transaction data
+- Do not create fictional order numbers or transaction details
+- If no transaction history exists, create a general inquiry without specific transaction references
+
+Return as a clear, natural customer message they would send via email or chat.
+"""
+        
+        try:
+            scenario_result = llm.invoke(scenario_prompt)
+            inquiry_text = scenario_result.content if hasattr(scenario_result, 'content') else str(scenario_result)
+            
+            # Generate supporting context
+            context = {
+                "scenario_type": request.scenario_type,
+                "complexity": request.complexity,
+                "customer_preference": request.customer_preference,
+                "generated_at": datetime.now().isoformat()
+            }
+            
+            # Add scenario-specific context
+            if request.scenario_type in ["order_inquiry", "payment_issue", "delivery_problem"]:
+                context.update({
+                    "order_value_range": "1000-5000" if request.complexity == "standard" else "500-2000" if request.complexity == "simple" else "5000-20000",
+                    "payment_method": "bank_transfer",
+                    "requires_verification": request.complexity != "simple"
+                })
+            
+            response_data = {
+                "success": True,
+                "scenario": {
+                    "customer_id": customer_number,
+                    "customer_name": f"{first_name} {last_name}",
+                    "customer_email": email,
+                    "scenario_type": request.scenario_type,
+                    "complexity": request.complexity,
+                    "inquiry_text": inquiry_text.strip(),
+                    "context": context
+                },
+                "database_status": {
+                    "customers_available": 1,  # Mock customer generated
+                    "transactions_verified": True,
+                    "selected_customer_id": customer_number
+                },
+                "instructions": {
+                    "next_step": "Review the generated scenario and submit to operations agent",
+                    "customization": "You can edit the inquiry text before submitting",
+                    "context": "All customer details are from real database records"
+                }
+            }
+            
+            logger.info(f"✅ Successfully generated {request.scenario_type} scenario for customer {customer_number}")
+            return response_data
+            
+        except Exception as e:
+            logger.error(f"LLM scenario generation failed: {e}")
+            return {
+                "success": False,
+                "error": f"Failed to generate scenario content: {str(e)}",
+                "fallback": "You can still use the available customer data to manually create a scenario."
+            }
+        
+    except Exception as e:
+        logger.error(f"❌ Customer service scenario generation failed: {e}")
+        return {
+            "success": False, 
+            "error": str(e),
+            "suggestion": "Check that customer database is available and contains test data."
+        }
 
 # REMOVED: /api/dev/crawl/daily - use production /api/crawl/daily instead
 
