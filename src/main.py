@@ -772,18 +772,67 @@ Please process this customer service request.
         graph_result = trader_agent.invoke({"messages": messages})
         
         # Extract the response from the graph result
-        if graph_result.get('messages'):
-            result = {
-                "response": graph_result['messages'][-1]['content'],
-                "workflow_status": "completed",
-                "graph_state": graph_result
-            }
-        else:
-            result = {
-                "response": "No response generated",
-                "workflow_status": "error",
-                "graph_state": graph_result
-            }
+        # Handle different return formats from DeepAgents
+        logger.info(f"🔍 DEBUG: graph_result type: {type(graph_result)}")
+        logger.info(f"🔍 DEBUG: graph_result hasattr get: {hasattr(graph_result, 'get')}")
+        logger.info(f"🔍 DEBUG: graph_result hasattr content: {hasattr(graph_result, 'content')}")
+        
+        try:
+            if hasattr(graph_result, 'get') and callable(getattr(graph_result, 'get')) and graph_result.get('messages'):
+                # Dictionary format with message objects - find the last AIMessage with text content
+                messages = graph_result['messages']
+                response_content = "No response found"
+                
+                # Look through messages in reverse to find the last AIMessage with text content
+                for message in reversed(messages):
+                    if hasattr(message, 'content'):
+                        content = message.content
+                        if isinstance(content, str):
+                            # Simple string content
+                            response_content = content
+                            break
+                        elif isinstance(content, list):
+                            # List of content objects - extract text
+                            text_parts = []
+                            for item in content:
+                                if isinstance(item, dict) and item.get('type') == 'text':
+                                    text_parts.append(item.get('text', ''))
+                            if text_parts:
+                                response_content = '\n'.join(text_parts)
+                                break
+                
+                logger.info("🔍 DEBUG: Using dictionary format")
+            elif hasattr(graph_result, 'content'):
+                # AIMessage object format
+                response_content = graph_result.content
+                logger.info("🔍 DEBUG: Using AIMessage format")
+            elif isinstance(graph_result, str):
+                # String format
+                response_content = graph_result
+                logger.info("🔍 DEBUG: Using string format")
+            else:
+                # Try to extract content from the last message if it's a list
+                logger.info("🔍 DEBUG: Trying list/fallback format")
+                if isinstance(graph_result, list) and len(graph_result) > 0:
+                    last_message = graph_result[-1]
+                    response_content = last_message.content if hasattr(last_message, 'content') else str(last_message)
+                else:
+                    response_content = str(graph_result)
+        except Exception as e:
+            logger.error(f"🔍 DEBUG: Error extracting response: {e}")
+            response_content = "Response extraction failed"
+        
+        result = {
+            "response": response_content,
+            "workflow_status": "completed",
+            "graph_state_str": str(graph_result)  # Convert to string to avoid serialization issues
+        }
+        
+        # Log the exact data structures before serialization
+        logger.info(f"🔍 DEBUG: graph_result type: {type(graph_result)}")
+        logger.info(f"🔍 DEBUG: graph_result content: {repr(graph_result)}")
+        logger.info(f"🔍 DEBUG: result dict: {result}")
+        logger.info(f"🔍 DEBUG: response_content: {repr(response_content)}")
         
         # Return ALL graph state keys without filtering - let UI parse what it needs (same as KYC)
         response_data = {
@@ -810,6 +859,9 @@ Please process this customer service request.
             "customer_id": request.customer_id,
             "timestamp": datetime.now().isoformat()
         }
+        
+        logger.info(f"🔍 DEBUG: Final response_data keys: {list(response_data.keys())}")
+        logger.info(f"🔍 DEBUG: About to return response_data")
         
         return response_data
         
