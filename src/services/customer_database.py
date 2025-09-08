@@ -351,13 +351,12 @@ class CustomerDatabaseService:
             return None
     
     async def get_customer_by_id(self, customer_id: str) -> Optional[Dict[str, Any]]:
-        """Retrieve customer by ID"""
-        if not self.pool:
-            logger.error("Database pool not initialized - cannot get customer")
-            raise ConnectionError("Database connection not available")
-        
+        """Retrieve customer by ID using dedicated connection"""
         try:
-            async with self.pool.acquire() as conn:
+            # Use dedicated connection to avoid pool concurrency issues
+            conn = await asyncpg.connect(self.database_url)
+            
+            try:
                 query = "SELECT * FROM customers WHERE id = $1 AND deleted_at IS NULL"
                 result = await conn.fetchrow(query, customer_id)
                 
@@ -372,8 +371,11 @@ class CustomerDatabaseService:
                     return customer_data
                 return None
                 
+            finally:
+                await conn.close()
+                
         except Exception as e:
-            logger.error(f"Failed to retrieve customer {customer_id}: {e}")
+            logger.error(f"Failed to retrieve customer {customer_id} with dedicated connection: {e}")
             return None
     
     async def get_customer_by_email(self, email: str) -> Optional[Dict[str, Any]]:
@@ -481,11 +483,12 @@ class CustomerDatabaseService:
         return await self.update_customer(customer_id, update_data)
     
     async def search_customers(self, filters: Dict[str, Any], limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
-        """Search customers with filters"""
-        await self._ensure_healthy_pool()
-        
-        async def _search_operation():
-            async with self.pool.acquire() as conn:
+        """Search customers with filters using dedicated connection"""
+        try:
+            # Use a dedicated connection for this operation instead of pool
+            conn = await asyncpg.connect(self.database_url)
+            
+            try:
                 where_clauses = ["deleted_at IS NULL"]
                 params = []
                 param_counter = 1
@@ -513,19 +516,13 @@ class CustomerDatabaseService:
                 
                 results = await conn.fetch(query, *params)
                 return [dict(row) for row in results]
-        
-        async with self._operation_semaphore:  # Limit concurrent operations
-            try:
-                return await self._execute_with_retry(_search_operation)
-                    
-            except Exception as e:
-                error_str = str(e).lower()
-                if "event loop is closed" in error_str:
-                    logger.warning(f"Event loop closed during search - returning empty results: {e}")
-                    return []
-                else:
-                    logger.error(f"Failed to search customers: {e}")
-                    return []
+                
+            finally:
+                await conn.close()  # Always close the dedicated connection
+                
+        except Exception as e:
+            logger.error(f"Failed to search customers with dedicated connection: {e}")
+            return []
     
     async def get_customers_by_kyc_status(self, kyc_status: str, limit: int = 50) -> List[Dict[str, Any]]:
         """Get customers by KYC status"""

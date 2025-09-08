@@ -287,7 +287,7 @@ class GmailService:
             "to_email": to_email,
             "subject": subject,
             "body_length": len(body),
-            "email_type": email_type.value,
+            "email_type": email_type.value if hasattr(email_type, 'value') else str(email_type),
             "metadata": metadata or {}
         }
         
@@ -376,7 +376,7 @@ class GmailService:
                 "process": "generic_workflow",
                 "stage": "document_collection",
                 "original_subject": subject,
-                "email_type": email_type.value
+                "email_type": email_type.value if hasattr(email_type, 'value') else str(email_type)
             }
             
             if metadata:

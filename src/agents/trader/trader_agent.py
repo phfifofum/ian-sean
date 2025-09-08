@@ -33,15 +33,55 @@ from src.utils.gmail_service import GmailService
 
 # Import LLM models for email composition
 try:
-    from src.utils.llm_models import get_customer_service_llm
+    from src.utils.llm_models import get_customer_service_llm, get_validation_llm
     from langchain.schema import HumanMessage, SystemMessage
+    from langchain_core.output_parsers import PydanticOutputParser
     LLM_AVAILABLE = True
 except ImportError:
     LLM_AVAILABLE = False
 
 from deepagents import create_deep_agent, create_configurable_agent
+from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
+
+# SOP Compliance Validation Schema
+class SOPValidationCheck(BaseModel):
+    """Individual validation check for each schema field"""
+    todo_list: List[str] = Field(description="Specific SOP requirements to check for this field")
+    analysis_result: str = Field(description="PASS or FAIL")
+    reasoning: str = Field(description="Detailed reasoning for the pass/fail decision")
+
+class SOPComplianceValidation(BaseModel):
+    """Universal schema for any SOP compliance validation with detailed analysis"""
+    sop_reference: str = Field(description="Which SOP(s) this validation is checking against")
+    
+    # Core SOP Execution
+    step_by_step_process_followed: SOPValidationCheck = Field(description="Agent followed the step-by-step procedure outlined in SOP")
+    required_information_gathered: SOPValidationCheck = Field(description="All required information was collected")
+    proper_verification_completed: SOPValidationCheck = Field(description="Appropriate verification steps were performed")
+    
+    # Compliance & Legal
+    legal_compliance_maintained: SOPValidationCheck = Field(description="All legal and regulatory requirements followed")
+    required_disclaimers_included: SOPValidationCheck = Field(description="Mandatory disclaimers and warnings included")
+    documentation_standards_met: SOPValidationCheck = Field(description="Proper documentation and record-keeping followed")
+    
+    # Optional: Communication (when SOP requires it)
+    communication_standards_met: Optional[SOPValidationCheck] = Field(default=None, description="Professional communication standards followed if applicable")
+    customer_properly_addressed: Optional[SOPValidationCheck] = Field(default=None, description="Customer addressed appropriately if communication required")
+    
+    # Optional: Payment (when SOP involves payment)
+    payment_procedures_followed: Optional[SOPValidationCheck] = Field(default=None, description="Payment procedures followed correctly if applicable")
+    payment_verification_completed: Optional[SOPValidationCheck] = Field(default=None, description="Payment verification completed if required")
+    
+    # Quality & Process
+    quality_standards_met: SOPValidationCheck = Field(description="Response meets established quality benchmarks")
+    escalation_criteria_followed: SOPValidationCheck = Field(description="Proper escalation procedures followed when applicable")
+    follow_up_actions_completed: SOPValidationCheck = Field(description="Required follow-up actions were taken or scheduled")
+    
+    # Overall Assessment
+    overall_sop_compliance: SOPValidationCheck = Field(description="Overall compliance with SOP requirements")
+    critical_violations: List[str] = Field(description="Critical violations that require immediate attention")
 
 class TraderAgentServices:
     """
@@ -828,19 +868,21 @@ This escalation requires immediate management attention.
             
         logger.info(f"Loading customer context for {customer_id}")
         
-        # Use database agent to dynamically query customer information
+        # Make database queries SEQUENTIALLY to avoid connection conflicts
+        logger.info("Loading customer profile...")
         customer_profile = await self.database_query(
             query_description=f"Get complete customer profile for customer {customer_id} including KYC status, account status, trading limits, and compliance risk level",
             customer_id=customer_id
         )
         
-        # Get recent trading history to understand customer behavior
+        logger.info("Loading trading history...")
         trading_history = await self.database_query(
             query_description=f"Get last 10 sales transactions for customer {customer_id} with amounts, dates, and payment status",
             customer_id=customer_id
         )
         
         # Check for any compliance flags or special notes
+        logger.info("Loading compliance info...")
         compliance_info = await self.database_query(
             query_description=f"Get compliance status, risk level, and any special notes for customer {customer_id}",
             customer_id=customer_id
@@ -950,6 +992,216 @@ def TraderAgent():
         import asyncio
         return asyncio.run(services.market_data(query, metals))
     
+    def _extract_relevant_sop_sections(sop_content: str) -> str:
+        """Extract only relevant sections from SOP to reduce context bloat"""
+        # Focus on key sections: procedures, requirements, compliance, steps
+        lines = sop_content.split('\n')
+        relevant_lines = []
+        
+        for line in lines:
+            line_lower = line.lower().strip()
+            # Include lines that contain key procedural terms
+            if any(keyword in line_lower for keyword in [
+                'procedure', 'requirement', 'must', 'shall', 'step', 'process',
+                'compliance', 'verification', 'documentation', 'legal', 'disclaimer',
+                'payment', 'communication', 'escalation', 'follow-up', 'quality'
+            ]):
+                relevant_lines.append(line)
+            # Include section headers
+            elif line.startswith('#') or line.startswith('##'):
+                relevant_lines.append(line)
+        
+        return '\n'.join(relevant_lines[:50])  # Limit to 50 most relevant lines
+    
+    def _summarize_execution(execution_summary: str) -> str:
+        """Summarize execution to key actions taken"""
+        # Extract key actions and decisions from execution summary
+        if len(execution_summary) <= 1000:
+            return execution_summary
+        
+        # Focus on key action indicators
+        lines = execution_summary.split('\n')
+        key_lines = []
+        
+        for line in lines:
+            line_lower = line.lower().strip()
+            if any(action in line_lower for action in [
+                'retrieved', 'sent', 'verified', 'checked', 'queried', 'loaded',
+                'processed', 'validated', 'contacted', 'updated', 'completed'
+            ]):
+                key_lines.append(line)
+        
+        return '\n'.join(key_lines[:20])  # Top 20 key action lines
+    
+    def _summarize_email_content(email_content: str) -> str:
+        """Summarize email content to essential elements"""
+        if not email_content or len(email_content) <= 500:
+            return email_content or "No email content"
+        
+        # Extract first 300 chars + last 200 chars for context
+        return f"{email_content[:300]}...\n\n[EMAIL TRUNCATED]\n\n...{email_content[-200:]}"
+    
+    def _create_isolated_validation_contexts(sop_content: str, execution_summary: str, email_content: str = None) -> dict:
+        """Create isolated context objects following LangChain context engineering principles"""
+        
+        # ISOLATE: Separate different types of context
+        contexts = {
+            'sop_requirements': {
+                'content': _extract_sop_requirements(sop_content),
+                'type': 'requirements'
+            },
+            'execution': {
+                'content': _compress_execution_actions(execution_summary),
+                'type': 'actions'
+            },
+            'communication': {
+                'content': _extract_communication_elements(email_content) if email_content else "No communication generated",
+                'type': 'output'
+            }
+        }
+        
+        return contexts
+    
+    def _extract_sop_requirements(sop_content: str) -> str:
+        """Return full SOP content - validation needs complete context"""
+        # Don't filter SOP content - validation needs full context to properly assess compliance
+        return sop_content
+    
+    def _compress_execution_actions(execution_summary: str) -> str:
+        """Return full execution summary - isolation should handle token management"""
+        # Don't compress - let context isolation handle token management
+        return execution_summary
+    
+    def _extract_communication_elements(email_content: str) -> str:
+        """Return full email content - isolation should handle token management"""
+        # Don't extract elements - let context isolation handle token management
+        return email_content if email_content else "No communication generated"
+    
+    def _select_primary_sop_focus(sop_content: str, execution_summary: str) -> str:
+        """Select primary SOP focus based on execution type"""
+        
+        # Determine execution type from summary
+        if "order" in execution_summary.lower():
+            focus = "Order Processing SOP"
+        elif "payment" in execution_summary.lower():
+            focus = "Payment Processing SOP"
+        elif "email" in execution_summary.lower():
+            focus = "Email Inquiry Response SOP"
+        elif "shipping" in execution_summary.lower():
+            focus = "Shipping Fulfillment SOP"
+        else:
+            focus = "General Customer Service SOP"
+        
+        return focus
+
+    def validate_sop_compliance(execution_summary: str, loaded_sops: str, email_content: str = None):
+        """Validate SOP compliance using structured output with detailed analysis for each field"""
+        logger.info(f"✅ SOP COMPLIANCE VALIDATION: Analyzing against loaded SOPs")
+        
+        if not LLM_AVAILABLE:
+            return {"validation_skipped": "LLM not available for validation"}
+        
+        # Split SOPs and extract only key sections to reduce context bloat
+        sop_sections = loaded_sops.split("---") if "---" in loaded_sops else [loaded_sops]
+        all_validations = []
+        
+        for i, sop_content in enumerate(sop_sections):
+            if not sop_content.strip():
+                continue
+                
+            try:
+                logger.info(f"🔍 Validating against SOP section {i+1} of {len(sop_sections)}")
+                
+                # Apply LangChain context engineering principles
+                
+                # 1. ISOLATE: Create separate context objects for different validation aspects
+                validation_contexts = _create_isolated_validation_contexts(
+                    sop_content.strip(), execution_summary, email_content
+                )
+                
+                # 2. COMPRESS: Use only essential information for each validation pass
+                for context_type, context_data in validation_contexts.items():
+                    logger.info(f"   📋 Validating {context_type} context ({len(context_data['content'])} chars)")
+                
+                # 3. SELECT: Choose most relevant SOP sections for this execution type
+                primary_sop_focus = _select_primary_sop_focus(sop_content.strip(), execution_summary)
+                
+                # Get validation LLM (Opus 4.1 with large context window)
+                llm = get_validation_llm()
+                structured_llm = llm.with_structured_output(SOPComplianceValidation)
+                
+                # 4. WRITE: Create focused validation prompt using context engineering
+                validation_prompt = f"""
+                SOP COMPLIANCE VALIDATION - Context Engineered Analysis
+                
+                PRIMARY SOP FOCUS: {primary_sop_focus}
+                
+                EXECUTION ACTIONS (compressed):
+                {validation_contexts['execution']['content']}
+                
+                SOP REQUIREMENTS (selected):
+                {validation_contexts['sop_requirements']['content']}
+                
+                COMMUNICATION RESULT:
+                {validation_contexts['communication']['content']}
+                
+                VALIDATION INSTRUCTIONS:
+                For each schema field, create a focused analysis:
+                - todo_list: Extract SPECIFIC SOP requirements for this field
+                - analysis_result: "PASS" or "FAIL" based on SOP comparison
+                - reasoning: Detailed comparison of what SOP required vs what agent did
+                
+                Apply context engineering: Focus only on what's relevant to this execution type.
+                """
+                
+                # Get validation result
+                validation_result = structured_llm.invoke(validation_prompt)
+                
+                # Log detailed validation results
+                logger.info(f"📋 SOP VALIDATION RESULTS (Section {i+1}):")
+                logger.info(f"   SOP Reference: {validation_result.sop_reference}")
+                
+                # Log each field with full details
+                fields_to_log = [
+                    ('step_by_step_process_followed', 'Step-by-step process'),
+                    ('required_information_gathered', 'Required information'),
+                    ('proper_verification_completed', 'Verification completed'),
+                    ('legal_compliance_maintained', 'Legal compliance'),
+                    ('required_disclaimers_included', 'Disclaimers included'),
+                    ('documentation_standards_met', 'Documentation standards'),
+                    ('communication_standards_met', 'Communication standards'),
+                    ('customer_properly_addressed', 'Customer addressed'),
+                    ('payment_procedures_followed', 'Payment procedures'),
+                    ('payment_verification_completed', 'Payment verification'),
+                    ('quality_standards_met', 'Quality standards'),
+                    ('escalation_criteria_followed', 'Escalation criteria'),
+                    ('follow_up_actions_completed', 'Follow-up actions'),
+                    ('overall_sop_compliance', 'Overall compliance')
+                ]
+                
+                for field_name, display_name in fields_to_log:
+                    field_value = getattr(validation_result, field_name)
+                    if field_value:  # Skip None optional fields
+                        logger.info(f"   🔸 {display_name}:")
+                        logger.info(f"      TODO: {field_value.todo_list}")
+                        logger.info(f"      RESULT: {field_value.analysis_result}")
+                        logger.info(f"      REASON: {field_value.reasoning}")
+                
+                if validation_result.critical_violations:
+                    logger.warning(f"   ⚠️ Critical violations: {validation_result.critical_violations}")
+                
+                all_validations.append(validation_result.dict())
+                
+            except Exception as e:
+                logger.error(f"❌ SOP validation failed for section {i+1}: {e}")
+                all_validations.append({"validation_error": str(e), "sop_section": i+1})
+        
+        return {
+            "validations": all_validations,
+            "total_sop_sections": len(sop_sections),
+            "validation_summary": "Multiple SOP sections validated in parallel" if len(all_validations) > 1 else "Single SOP validated"
+        }
+    
     def retrieve_sop_documents(inquiry_description: str):
         """Retrieve relevant SOP documents based on inquiry description"""
         logger.info(f"📋 SOP RETRIEVAL: {inquiry_description}")
@@ -1009,7 +1261,8 @@ def TraderAgent():
         sync_database_query,
         sync_send_email, 
         sync_market_data,
-        retrieve_sop_documents
+        retrieve_sop_documents,
+        validate_sop_compliance
     ]
     
     # Minimal agent instructions - let the agent discover its role from SOPs
@@ -1030,6 +1283,7 @@ BUSINESS TOOLS AVAILABLE:
 - sync_database_query: Query customer and business data
 - sync_market_data: Access market information  
 - sync_send_email: Send professional communications
+- validate_sop_compliance: Validate that execution followed loaded SOP procedures (use after completing work)
 
 OPERATING PRINCIPLE:
 Your knowledge of how to handle business scenarios comes entirely from retrieving and following the appropriate SOPs. Always retrieve relevant SOPs first, then follow their guidance for processing customer inquiries.

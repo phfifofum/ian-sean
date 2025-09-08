@@ -60,19 +60,19 @@ async def test_order_progression():
     
     agent = TraderAgent()
     
-    # Customer inquiry about progressing an existing order
+    # Customer inquiry about progressing an existing order - using real Emma Thompson data
     inquiry = {
-        "customer_id": "1734605400",  # Sarah Thompson
+        "customer_id": "1756896993",  # Emma Thompson (real customer)
         "trigger_type": "order_progression",
         "content": """
-        Hi, I placed order #ORD-2024-5678 for 3x 1oz Gold Sovereigns last week. 
-        Payment was made via bank transfer on Monday. Can you please progress this 
-        order and let me know the expected delivery timeframe? My reference was GT-240901-003.
+        Hi, I placed order TXN-20241213-78945-1734108000 for gold purchase last week. 
+        Payment was made via bank transfer and shows as cleared. Can you please progress this 
+        order and let me know the expected delivery timeframe? My external reference was WEB-20241213-7894.
         """.strip(),
         "context": {
-            "order_id": "ORD-2024-5678",
-            "payment_reference": "GT-240901-003",
-            "order_value": 2850.00,
+            "order_id": "TXN-20241213-78945-1734108000",
+            "payment_reference": "WEB-20241213-7894",
+            "order_value": 2095.00,
             "payment_method": "bank_transfer"
         }
     }
@@ -127,13 +127,8 @@ Please process this customer service request using the appropriate specialists a
         print("=" * 60)
         print(f"✅ Agent processing completed successfully")
         
-        # Show any files created by the agent
-        if result.get('files'):
-            created_files = result['files']
-            if created_files:
-                print(f"📁 Agent created {len(created_files)} files:")
-                for filename, content in created_files.items():
-                    print(f"   📄 {filename}: {len(content)} characters")
+        # The result is just the completion of the stream - no files to check
+        result = {"completed": True}
         
         return True, result
         
@@ -148,9 +143,9 @@ async def test_product_advice():
     
     agent = TraderAgent()
     
-    # Customer inquiry seeking investment advice
+    # Customer inquiry seeking investment advice - using real Emma Thompson data
     inquiry = {
-        "customer_id": "1734605400",  # Sarah Thompson
+        "customer_id": "1756896993",  # Emma Thompson (real customer)
         "trigger_type": "product_advice",
         "content": """
         Hi, I'm looking to diversify my retirement portfolio with precious metals. 
@@ -216,13 +211,8 @@ Please process this customer service request using the appropriate specialists a
         print("=" * 60)
         print(f"✅ Agent processing completed successfully")
         
-        # Show any files created by the agent
-        if result.get('files'):
-            created_files = result['files']
-            if created_files:
-                print(f"📁 Agent created {len(created_files)} files:")
-                for filename, content in created_files.items():
-                    print(f"   📄 {filename}: {len(content)} characters")
+        # The result is just the completion of the stream - no files to check
+        result = {"completed": True}
         
         return True, result
         
@@ -237,19 +227,18 @@ async def test_payment_chase():
     
     agent = TraderAgent()
     
-    # Customer inquiry about payment chase
+    # Customer inquiry about payment chase - using real Emma Thompson pending order
     inquiry = {
-        "customer_id": "1734605400",  # Sarah Thompson
+        "customer_id": "1756896993",  # Emma Thompson (real customer)
         "trigger_type": "payment_chase",
         "content": """
-        Customer Sarah Thompson placed order #ORD-2024-4321 for £1,850 worth 
-        of silver coins 5 days ago. Payment was due within 48 hours but we 
-        haven't received payment yet. Please follow up with the customer 
-        about payment status and next steps.
+        Customer Emma Thompson placed order TXN-20241218-47293-1734519600 for $4,184.55 worth 
+        of gold coins 5 days ago. Payment was due within 48 hours but shows as still pending. 
+        Please follow up with the customer about payment status and next steps.
         """.strip(),
         "context": {
-            "order_id": "ORD-2024-4321",
-            "order_value": 1850.00,
+            "order_id": "TXN-20241218-47293-1734519600",
+            "order_value": 4184.55,
             "days_overdue": 3,
             "payment_method": "bank_transfer",
             "chase_level": 1  # First chase
@@ -307,13 +296,8 @@ Please process this customer service request using the appropriate specialists a
         print("=" * 60)
         print(f"✅ Agent processing completed successfully")
         
-        # Show any files created by the agent
-        if result.get('files'):
-            created_files = result['files']
-            if created_files:
-                print(f"📁 Agent created {len(created_files)} files:")
-                for filename, content in created_files.items():
-                    print(f"   📄 {filename}: {len(content)} characters")
+        # The result is just the completion of the stream - no files to check
+        result = {"completed": True}
         
         return True, result
         
@@ -328,25 +312,25 @@ async def test_stock_allocation_dispatch():
     
     agent = TraderAgent()
     
-    # Internal request to allocate stock and arrange dispatch
+    # Internal request to allocate stock and arrange dispatch - using real Emma Thompson delivered order
     inquiry = {
-        "customer_id": "1734605400",  # Sarah Thompson
+        "customer_id": "1756896993",  # Emma Thompson (real customer)
         "trigger_type": "stock_dispatch",
         "content": """
-        Order #ORD-2024-7890 for Sarah Thompson has been paid in full. 
-        Please allocate stock for 2x 1oz American Gold Eagles and arrange 
-        dispatch via Royal Mail Special Delivery. Customer has requested 
-        delivery to their registered address. Confirm allocation and 
-        provide dispatch tracking details.
+        Order TXN-20241215-00847-1734220800 for Emma Thompson has been paid in full and delivered. 
+        This was a gold purchase for $2,113.50 that was successfully completed via bank transfer. 
+        Please confirm final delivery details and update customer records.
         """.strip(),
         "context": {
-            "order_id": "ORD-2024-7890",
+            "order_id": "TXN-20241215-00847-1734220800",
+            "external_order_id": "WEB-ORD-20241215-0847",
             "products": [
-                {"name": "American Gold Eagle 1oz", "quantity": 2, "sku": "AGE-1OZ"}
+                {"name": "Gold Product", "quantity": 1, "total_value": 2113.50}
             ],
-            "delivery_method": "royal_mail_special",
+            "delivery_method": "home_delivery",
             "delivery_address": "registered_address",
-            "payment_status": "completed"
+            "payment_status": "cleared",
+            "sale_status": "delivered"
         }
     }
     
@@ -401,13 +385,8 @@ Please process this customer service request using the appropriate specialists a
         print("=" * 60)
         print(f"✅ Agent processing completed successfully")
         
-        # Show any files created by the agent
-        if result.get('files'):
-            created_files = result['files']
-            if created_files:
-                print(f"📁 Agent created {len(created_files)} files:")
-                for filename, content in created_files.items():
-                    print(f"   📄 {filename}: {len(content)} characters")
+        # The result is just the completion of the stream - no files to check
+        result = {"completed": True}
         
         return True, result
         

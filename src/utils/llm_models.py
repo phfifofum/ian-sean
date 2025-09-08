@@ -83,6 +83,14 @@ def get_customer_service_llm() -> ChatAnthropic:
         max_tokens=1500,  # Appropriate length for customer emails
     )
 
+def get_validation_llm() -> ChatAnthropic:
+    """Get LLM optimized for SOP compliance validation with deterministic output"""
+    return ChatAnthropic(
+        model=CLAUDE_4_OPUS_41,  # Use Opus 4.1 for larger context and detailed analysis
+        temperature=0.0,  # Deterministic for consistent validation results
+        max_tokens=30000,  # Near-max tokens (32K limit) for comprehensive validation
+    )
+
 # Model Information
 MODEL_INFO = {
     CLAUDE_4_SONNET: {
