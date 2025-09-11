@@ -902,11 +902,11 @@ async def run_operations_agent(request: OperationsRequest):
     try:
         logger.info(f"🔧 Running Operations agent with trigger_type: {request.trigger_type}, query: {request.query[:100] if request.query else 'None'}...")
         
-        # Import Trader Agent system
-        from agents.trader.trader_agent import TraderAgent
+        # Import Simple Trader Agent system
+        from agents.trader.trader_new import SimpleTraderAgent
         
-        # Create trader agent instance
-        trader_agent = TraderAgent()
+        # Create simple trader agent instance
+        trader_agent = SimpleTraderAgent()
         
         # Build inquiry for trader agent
         inquiry = {
@@ -938,10 +938,12 @@ Please process this customer service request.
         
         # Invoke the LangGraph agent with proper message format
         logger.info("🚀 DEBUG: About to invoke TraderAgent with DeepAgents...")
+        logger.info("🤖 ENTERING: MASTER_AGENT (TraderAgent)")
         logger.info(f"🚀 DEBUG: Messages for agent: {messages}")
         
         graph_result = trader_agent.invoke({"messages": messages})
         
+        logger.info("🤖 EXITING: MASTER_AGENT (TraderAgent)")
         logger.info("✅ DEBUG: TraderAgent invoke completed")
         logger.info(f"✅ DEBUG: Returned graph_result type: {type(graph_result)}")
         

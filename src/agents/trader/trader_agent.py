@@ -452,19 +452,26 @@ Please compose a helpful, professional response that addresses their inquiry whi
         - Track completion of todos
         - Ensure workflow quality and completeness
         
-        DO NOT:
-        - Query databases directly (delegate to database_specialist)
-        - Send emails directly (delegate to email_specialist) 
-        - Get market data directly (delegate to market_specialist)
-        - Perform KYC checks directly (delegate to kyc_specialist)
+        CRITICAL: You are a COORDINATION AGENT. You have NO specialized tools.
+        You MUST use the 'task' tool to delegate ALL specialized work to subagents.
         
-        SUBAGENT SPAWNING STRATEGY:
-        - Need customer data? → database_specialist
-        - Need to send emails? → email_specialist
-        - Need market pricing? → market_specialist
-        - Need KYC verification? → kyc_specialist
-        - Need inventory allocation? → fulfillment_specialist
-        - Need management notification? → escalation_specialist
+        YOU CANNOT:
+        - Query databases (no database tools - use database_specialist)
+        - Send emails (no email tools - use email_specialist) 
+        - Get market data (no market tools - use market_specialist)
+        - Perform KYC checks (no KYC tools - use kyc_specialist)
+        - Manage inventory (no inventory tools - use fulfillment_specialist)
+        - Send escalations (no escalation tools - use escalation_specialist)
+        
+        SUBAGENT SPAWNING STRATEGY - Use the 'task' tool to delegate:
+        - Need customer data? → task(description="Query customer database", subagent_type="database_specialist")
+        - Need to send emails? → task(description="Send customer email", subagent_type="email_specialist") 
+        - Need market pricing? → task(description="Get market data", subagent_type="market_specialist")
+        - Need KYC verification? → task(description="Verify KYC status", subagent_type="kyc_specialist")
+        - Need inventory allocation? → task(description="Allocate inventory", subagent_type="fulfillment_specialist")
+        - Need management notification? → task(description="Send escalation", subagent_type="escalation_specialist")
+        
+        CRITICAL: Always use the 'task' tool to delegate work to subagents. Never handle specialized tasks yourself.
         
         QUALITY ASSURANCE:
         - Track all subagent results in session files
@@ -487,7 +494,7 @@ Please compose a helpful, professional response that addresses their inquiry whi
             
             "email_specialist": {
                 "name": "email-specialist", 
-                "description": "Professional email composition and communication",
+                "description": "REQUIRED for ALL customer email operations. Must be used whenever sending emails to customers to ensure proper file tracking and compliance.",
                 "prompt": """Compose professional, compliant emails following SOP templates. 
                           Maintain consistent brand voice. Handle escalation detection and customer communication.
                           
@@ -557,17 +564,32 @@ Please compose a helpful, professional response that addresses their inquiry whi
     
     async def create_agent(self):
         """Create the DeepAgent with proper configuration for bullion trading workflows."""
+        logger.info("🤖 CREATING MASTER AGENT (TraderAgent)")
+        
         # Import DeepAgents (will need to install: pip install deepagents)
         try:
             from deepagents import create_deep_agent
             
-            return create_deep_agent(
-                tools=list(self.all_tools.values()),  # All tools available to subagents
+            # Master agent gets ONLY coordination tools - forces delegation to ALL subagents
+            master_tools = [
+                self.retrieve_sop_documents,    # SOP retrieval for coordination
+                self.validate_sop_compliance    # SOP validation for oversight
+                # NOTE: NO specialized tools (database, email, market, kyc, inventory, escalation)
+                # Master agent MUST use 'task' tool to delegate ALL specialized work
+            ]
+            
+            agent = create_deep_agent(
+                tools=master_tools,  # Limited tools - forces delegation for email operations
                 instructions=self.master_instructions,
                 subagents=list(self.subagent_templates.values()),
                 model="claude-sonnet-4-20250514",
                 builtin_tools=["write_todos", "write_file", "read_file", "ls", "edit_file"]
             ).with_config({"recursion_limit": 1000})
+            
+            logger.info("🤖 MASTER AGENT CREATED SUCCESSFULLY")
+            logger.info(f"🔧 Master agent tools: {[tool.__name__ for tool in master_tools]}")
+            logger.info(f"🔧 Subagent templates: {list(self.subagent_templates.keys())}")
+            return agent
             
         except ImportError:
             raise NotImplementedError("DeepAgents not installed. Run: pip install deepagents")
@@ -864,6 +886,46 @@ Please compose a helpful, professional response that addresses their inquiry whi
     
     async def send_email(self, recipient: str, subject: str, content: str, template: str = None) -> Dict[str, Any]:
         """Send professional email to customer using real email service."""
+        
+        # EXECUTION TRACKING: Log which agent/context is calling this email tool
+        import traceback
+        import inspect
+        
+        # Get call stack to see who called this method
+        call_stack = traceback.format_stack()
+        caller_info = "Unknown caller"
+        
+        # Look for DeepAgent/subagent context in the stack
+        for frame in call_stack[-10:]:  # Check last 10 frames
+            if 'deepagents' in frame.lower():
+                caller_info = f"DeepAgents context: {frame[:100]}..."
+                break
+            elif 'agent' in frame.lower():
+                caller_info = f"Agent context: {frame[:100]}..."
+                break
+        
+        # Check if this is being called by a subagent by looking at the call stack
+        agent_type = "UNKNOWN_AGENT"
+        for frame in call_stack:
+            if 'email_specialist' in frame.lower() or 'email-specialist' in frame.lower():
+                agent_type = "EMAIL_SPECIALIST_SUBAGENT"
+                break
+            elif 'database_specialist' in frame.lower():
+                agent_type = "DATABASE_SPECIALIST_SUBAGENT"  
+                break
+            elif 'market_specialist' in frame.lower():
+                agent_type = "MARKET_SPECIALIST_SUBAGENT"
+                break
+            elif 'subagent' in frame.lower():
+                agent_type = "UNKNOWN_SUBAGENT"
+                break
+        
+        if agent_type == "UNKNOWN_AGENT":
+            agent_type = "MASTER_AGENT"  # Default to master if no subagent detected
+            
+        logger.info(f"🤖 AGENT EXECUTING EMAIL TOOL: {agent_type}")
+        logger.info(f"📧 Email to: {recipient} | Subject: {subject[:50]}...")
+        
         logger.info(f"Sending email to {recipient}: {subject}")
         
         # Ensure services are initialized
@@ -880,13 +942,20 @@ Please compose a helpful, professional response that addresses their inquiry whi
             )
             
             if success:
-                return {
+                result = {
                     "status": "sent",
                     "recipient": recipient,
                     "subject": subject,
                     "timestamp": datetime.now().isoformat(),
                     "service": "gmail"
                 }
+                
+                logger.info(f"🎯 EMAIL SENT SUCCESSFULLY:")
+                logger.info(f"🎯   → Result: {result}")
+                logger.info(f"🎯   → NOTE: Agent should now use write_file to save communications_sent.json")
+                logger.info(f"🎯   → NOTE: Agent should now use write_file to save correspondence_log.json")
+                
+                return result
             else:
                 return {
                     "status": "failed",
@@ -1168,9 +1237,31 @@ def TraderAgent():
     
     def sync_send_email(recipient: str, subject: str, content: str, template: str = None):
         """Send email - sync wrapper"""
-        logger.info(f"📧 SYNC EMAIL WRAPPER: To {recipient}, Subject: {subject[:50]}...")
+        import traceback
+        
+        # EXECUTION TRACKING: Which agent is calling the sync wrapper
+        call_stack = traceback.format_stack()
+        caller_info = "Unknown sync caller"
+        
+        # Look for agent context
+        for frame in call_stack[-8:]:  # Check recent frames
+            if 'deepagents' in frame.lower() or 'agent' in frame.lower():
+                caller_info = f"Sync caller: {frame[:100]}..."
+                break
+        
+        logger.info(f"📧 SYNC EMAIL WRAPPER EXECUTION TRACKER:")
+        logger.info(f"📧   → Recipient: {recipient}")
+        logger.info(f"📧   → Subject: {subject[:50]}...")
+        logger.info(f"📧   → Caller: {caller_info}")
+        logger.info(f"📧   → This is the SYNC WRAPPER - about to call async send_email")
+        
         import asyncio
-        return asyncio.run(services.send_email(recipient, subject, content, template))
+        result = asyncio.run(services.send_email(recipient, subject, content, template))
+        
+        logger.info(f"📧 SYNC WRAPPER RESULT: {result}")
+        logger.info(f"📧   → IMPORTANT: Calling agent should now save this result to files using write_file")
+        
+        return result
     
     def sync_market_data(query: str, metals: list = None):
         """Get market data - sync wrapper"""
