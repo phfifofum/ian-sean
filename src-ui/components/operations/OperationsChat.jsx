@@ -58,6 +58,8 @@ const OperationsChat = () => {
   ];
 
   const handleSubmit = async (query) => {
+    console.log('🚀 OperationsChat: Starting handleSubmit with query:', query);
+    
     const userMessage = {
       id: Date.now(),
       type: 'user',
@@ -65,39 +67,77 @@ const OperationsChat = () => {
       timestamp: new Date()
     };
 
+    console.log('💬 OperationsChat: Adding user message to state:', userMessage);
     setMessages(prev => [...prev, userMessage]);
     setIsLoading(true);
 
     try {
+      console.log('🌐 OperationsChat: Making API request to /api/agents/operations');
+      const requestBody = {
+        query: query,
+        context: {
+          trigger_type: "operational_inquiry",
+          priority: "standard"
+        }
+      };
+      console.log('📤 OperationsChat: Request body:', JSON.stringify(requestBody, null, 2));
+      
       const response = await fetch('/api/agents/operations', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          query: query,
-          context: {
-            trigger_type: "operational_inquiry",
-            priority: "standard"
-          }
-        })
+        body: JSON.stringify(requestBody)
       });
 
+      console.log('📡 OperationsChat: Response status:', response.status, response.statusText);
+      
       const data = await response.json();
+      console.log('📥 OperationsChat: Raw response data:');
+      console.log('📥 OperationsChat: Data keys:', Object.keys(data));
+      console.log('📥 OperationsChat: Full response:', JSON.stringify(data, null, 2));
+      
+      // Log specific email-related data
+      if (data.communications_sent) {
+        console.log('📧 OperationsChat: Found communications_sent:', data.communications_sent);
+      } else {
+        console.log('❌ OperationsChat: No communications_sent in response');
+      }
+      
+      if (data.correspondence_log) {
+        console.log('📝 OperationsChat: Found correspondence_log:', data.correspondence_log);
+      } else {
+        console.log('❌ OperationsChat: No correspondence_log in response');
+      }
+      
+      // Check graph_state for email data
+      if (data.graph_state) {
+        console.log('🔍 OperationsChat: Graph state keys:', Object.keys(data.graph_state));
+        if (data.graph_state.communications_sent) {
+          console.log('📧 OperationsChat: Found emails in graph_state.communications_sent:', data.graph_state.communications_sent);
+        }
+      }
 
       if (data.success && data.result) {
+        console.log('✅ OperationsChat: Processing successful response');
+        console.log('🔧 OperationsChat: Result data:', JSON.stringify(data.result, null, 2));
+        
         const assistantMessage = {
           id: Date.now() + 1,
           type: 'assistant',
-          content: formatOperationsResponse(data.result),
+          content: formatOperationsResponse(data),  // Pass entire response, not just result
           timestamp: new Date()
         };
+        console.log('💬 OperationsChat: Adding assistant message to state');
         setMessages(prev => [...prev, assistantMessage]);
       } else {
+        console.error('❌ OperationsChat: API returned error:', data.error || 'Unknown error');
         throw new Error(data.error || 'Failed to process request');
       }
     } catch (error) {
-      console.error('Operations agent error:', error);
+      console.error('💥 OperationsChat: Error in handleSubmit:', error);
+      console.error('💥 OperationsChat: Error stack:', error.stack);
+      
       const errorMessage = {
         id: Date.now() + 1,
         type: 'assistant',
@@ -108,66 +148,71 @@ Please try again with a different query or check if the service is available.`,
       };
       setMessages(prev => [...prev, errorMessage]);
     } finally {
+      console.log('🏁 OperationsChat: Request completed, setting loading to false');
       setIsLoading(false);
     }
   };
 
-  const formatOperationsResponse = (result) => {
-    console.log('Formatting operations response:', result);
+  const formatOperationsResponse = (data) => {
+    console.log('🎨 OperationsChat: formatOperationsResponse called with:', typeof data);
+    console.log('🎨 OperationsChat: Data keys:', Object.keys(data));
+    console.log('🎨 OperationsChat: Full data structure:', JSON.stringify(data, null, 2));
     
-    // Handle different response structures
-    const response = result.response || result.content || result;
-    
-    if (!response) {
-      console.warn('No response content found, result structure:', result);
-      return `❌ **Error: No response content available**\n\nReceived data structure: ${JSON.stringify(result, null, 2)}`;
-    }
-
     let formatted = `🔧 **Operations Response**\n\n`;
     
-    // If it's a string response, return it formatted
-    if (typeof response === 'string') {
-      return `${formatted}${response}`;
+    // Main response content
+    const result = data.result || {};
+    if (result.response) {
+      formatted += `**Main Response:**\n${result.response}\n\n`;
     }
     
-    // If it's an object with structured data
-    if (typeof response === 'object') {
-      if (response.summary) {
-        formatted += `**Summary:** ${response.summary}\n\n`;
-      }
+    // Display ALL key-value pairs from the response (similar to KYC agent)
+    formatted += `<details>\n<summary><strong>📊 Click to view complete data →</strong></summary>\n\n`;
+    
+    // Process each top-level key
+    Object.keys(data).forEach(key => {
+      if (['success', 'query'].includes(key)) return; // Skip basic fields
       
-      if (response.actions_taken) {
-        formatted += `**Actions Taken:**\n`;
-        if (Array.isArray(response.actions_taken)) {
-          response.actions_taken.forEach(action => {
-            formatted += `• ${action}\n`;
-          });
+      const value = data[key];
+      formatted += `**${key}:**\n`;
+      
+      if (typeof value === 'string') {
+        formatted += `${value}\n\n`;
+      } else if (Array.isArray(value)) {
+        if (value.length === 0) {
+          formatted += `(empty array)\n\n`;
         } else {
-          formatted += `• ${response.actions_taken}\n`;
-        }
-        formatted += `\n`;
-      }
-      
-      if (response.next_steps) {
-        formatted += `**Next Steps:**\n`;
-        if (Array.isArray(response.next_steps)) {
-          response.next_steps.forEach(step => {
-            formatted += `• ${step}\n`;
+          value.forEach((item, index) => {
+            formatted += `  ${index + 1}. ${typeof item === 'object' ? JSON.stringify(item, null, 2) : item}\n`;
           });
-        } else {
-          formatted += `• ${response.next_steps}\n`;
+          formatted += `\n`;
         }
-        formatted += `\n`;
+      } else if (typeof value === 'object' && value !== null) {
+        formatted += `\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n\n`;
+      } else {
+        formatted += `${value}\n\n`;
       }
-      
-      if (response.email_sent) {
-        formatted += `**Email Status:** ✅ Email sent successfully\n\n`;
-      }
-      
-      if (response.sop_compliance) {
-        formatted += `**SOP Compliance:** ${response.sop_compliance.overall_compliance ? '✅ COMPLIANT' : '❌ NON-COMPLIANT'}\n\n`;
-      }
+    });
+    
+    // Special handling for DeepAgents files
+    if (data.deepagents_files && Object.keys(data.deepagents_files).length > 0) {
+      formatted += `📁 **DeepAgents Files:**\n`;
+      Object.keys(data.deepagents_files).forEach(filename => {
+        const content = data.deepagents_files[filename];
+        formatted += `**${filename}:**\n`;
+        formatted += `\`\`\`\n${content}\n\`\`\`\n\n`;
+      });
     }
+    
+    formatted += `\n</details>\n\n`;
+    
+    // Show workflow status
+    if (result.workflow_status) {
+      formatted += `**Workflow Status:** ${result.workflow_status.toUpperCase()}\n\n`;
+    }
+    
+    console.log('🎨 OperationsChat: Final formatted response length:', formatted.length);
+    console.log('🎨 OperationsChat: Final formatted response preview:', formatted.substring(0, 300) + '...');
     
     return formatted;
   };

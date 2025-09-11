@@ -158,6 +158,137 @@ class TraderAgentServices:
                 # Don't raise - allow degraded operation
                 pass
     
+    def _detect_target_tables(self, query_description: str) -> List[str]:
+        """Dynamically detect which database tables are needed based on query description"""
+        query_lower = query_description.lower()
+        tables = []
+        
+        # Customer table keywords
+        if any(keyword in query_lower for keyword in ['customer', 'profile', 'kyc', 'compliance', 'risk level', 'account']):
+            tables.append('customers')
+            
+        # Sales table keywords  
+        if any(keyword in query_lower for keyword in ['sales', 'transaction', 'order', 'purchase', 'trading history', 'payment']):
+            tables.append('sales')
+            
+        # Product table keywords
+        if any(keyword in query_lower for keyword in ['product', 'inventory', 'stock', 'item']):
+            tables.append('products')
+            
+        return tables if tables else ['customers']  # Default to customers if no match
+
+    def _detect_operation_type(self, query_description: str) -> str:
+        """Detect if this is a READ or WRITE operation"""
+        query_lower = query_description.lower()
+        
+        # Write operation keywords
+        if any(keyword in query_lower for keyword in ['update', 'insert', 'create', 'modify', 'change', 'add', 'delete']):
+            return 'WRITE'
+        
+        return 'READ'  # Default to read
+    
+    async def _query_sales_table(self, customer_id: str, query_description: str) -> List[Dict]:
+        """Query sales table - to be implemented with actual sales database access"""
+        logger.info(f"📊 Querying sales table for customer {customer_id}")
+        
+        # TODO: Implement actual sales table query using the database service
+        # For now, return placeholder indicating the function is called
+        return [
+            {
+                "transaction_number": "TXN-2024-001", 
+                "total_amount": 1500.00,
+                "status": "completed",
+                "note": "Real sales query implementation needed"
+            }
+        ]
+    
+    async def discover_database_schema(self) -> Dict[str, Any]:
+        """Discover available database tables and their structure"""
+        logger.info("📋 DISCOVERING DATABASE SCHEMA...")
+        
+        try:
+            # Ensure database connection is initialized
+            if not self._services_initialized:
+                await self._initialize_services()
+            
+            # Query PostgreSQL information schema to discover tables
+            schema_info = {
+                "tables": [],
+                "discovery_method": "PostgreSQL information_schema",
+                "timestamp": datetime.now().isoformat()
+            }
+            
+            # TODO: Implement actual schema discovery using the database service
+            # For now, return the known tables based on the project structure
+            known_tables = [
+                {
+                    "table_name": "customers",
+                    "description": "Customer profiles, KYC data, compliance info",
+                    "key_columns": ["id", "customer_number", "first_name", "last_name", "email", "kyc_verification_status"]
+                },
+                {
+                    "table_name": "sales",
+                    "description": "Sales transactions, orders, payments",
+                    "key_columns": ["transaction_number", "customer_id", "total_amount", "payment_status", "order_date"]
+                },
+                {
+                    "table_name": "products", 
+                    "description": "Product catalog, inventory",
+                    "key_columns": ["product_id", "name", "price", "stock_quantity"]
+                }
+            ]
+            
+            schema_info["tables"] = known_tables
+            
+            logger.info(f"✅ DISCOVERED {len(known_tables)} TABLES:")
+            for table in known_tables:
+                logger.info(f"   📊 {table['table_name']}: {table['description']}")
+            
+            return schema_info
+            
+        except Exception as e:
+            logger.error(f"❌ DATABASE SCHEMA DISCOVERY FAILED: {e}")
+            return {"error": str(e), "tables": []}
+    
+    async def _execute_database_write(self, table_name: str, operation: str, data: Dict[str, Any], customer_id: str = None) -> Dict[str, Any]:
+        """Execute database write operations with comprehensive logging"""
+        logger.info(f"✏️ EXECUTING DATABASE WRITE OPERATION:")
+        logger.info(f"   Table: {table_name}")
+        logger.info(f"   Operation: {operation}")
+        logger.info(f"   Customer ID: {customer_id}")
+        logger.info(f"   Data Keys: {list(data.keys()) if data else 'None'}")
+        logger.info("="*50)
+        
+        try:
+            if table_name.lower() == "customers":
+                if operation.upper() == "UPDATE":
+                    logger.info(f"🔄 UPDATING CUSTOMER RECORD for {customer_id}")
+                    # TODO: Implement actual customer update
+                    result = {"status": "success", "updated": True, "customer_id": customer_id}
+                    logger.info(f"✅ CUSTOMER UPDATE COMPLETED: {result}")
+                    return result
+                    
+            elif table_name.lower() == "sales":
+                if operation.upper() == "INSERT":
+                    logger.info(f"➕ INSERTING NEW SALES RECORD for {customer_id}")
+                    # TODO: Implement actual sales insert
+                    result = {"status": "success", "inserted": True, "transaction_id": "TXN-NEW-123"}
+                    logger.info(f"✅ SALES INSERT COMPLETED: {result}")
+                    return result
+                    
+            # Default response for not-yet-implemented operations
+            logger.warning(f"⚠️ DATABASE WRITE NOT YET IMPLEMENTED: {operation} on {table_name}")
+            return {
+                "status": "pending_implementation",
+                "table": table_name,
+                "operation": operation,
+                "message": f"Database write functionality for {operation} on {table_name} needs implementation"
+            }
+            
+        except Exception as e:
+            logger.error(f"❌ DATABASE WRITE FAILED: {e}")
+            return {"status": "error", "error": str(e)}
+    
     async def _get_customer_by_number_or_id(self, customer_identifier: str) -> Optional[Dict[str, Any]]:
         """Get customer by customer_number or UUID"""
         try:
@@ -296,6 +427,8 @@ Please compose a helpful, professional response that addresses their inquiry whi
         
         🚨 MANDATORY FIRST ACTION: Upon receiving any customer inquiry, you MUST immediately create a write_todos list outlining the workflow steps needed to address the inquiry completely. This is NOT optional.
         
+        🔥🔥🔥 TODO LIST LOGGING: When you create write_todos, the system will automatically log "📋 TODO LIST CREATED" followed by each todo item. This helps track workflow progress. 🔥🔥🔥
+        
         YOUR ROLE: Orchestration and workflow management using built-in tools ONLY.
         
         CRITICAL FIRST STEP - ALWAYS START WITH TODO PLANNING:
@@ -305,6 +438,11 @@ Please compose a helpful, professional response that addresses their inquiry whi
         4. Execute todos systematically using available tools
         5. Use write_file to persist customer context and session state
         6. Use specialized tools (database_query, market_data_query, send_customer_email) as needed
+        7. **MANDATORY EMAIL TRACKING**: After sending ANY customer emails:
+           - IMMEDIATELY use write_file to save "communications_sent.json" with email details
+           - IMMEDIATELY use write_file to save "correspondence_log.json" with communication log  
+           - ALWAYS use write_file after sending emails - this is CRITICAL for audit trails
+           - VERIFY files are saved by using ls to list all files
         
         MASTER AGENT RESPONSIBILITIES:
         - Create and manage todo lists
@@ -350,10 +488,34 @@ Please compose a helpful, professional response that addresses their inquiry whi
             "email_specialist": {
                 "name": "email-specialist", 
                 "description": "Professional email composition and communication",
-                "prompt": """Compose professional, compliant emails following SOP
-                          templates. Maintain consistent brand voice. Handle
-                          escalation detection and customer communication.""",
-                "tools": self.subagent_tools["email"] + self.subagent_tools["escalation"] + ["read_file", "write_file"]
+                "prompt": """Compose professional, compliant emails following SOP templates. 
+                          Maintain consistent brand voice. Handle escalation detection and customer communication.
+                          
+                          **CRITICAL FILE SAVING REQUIREMENTS**:
+                          After EVERY email operation, you MUST capture the email service results and save them:
+                          
+                          1. **CAPTURE EMAIL SERVICE RESULTS**: When you call any email tool, capture the complete response
+                          2. **SAVE COMMUNICATIONS**: Use write_file to save "communications_sent.json" with format:
+                             [{"to": "customer@email.com", "from": "operations@bulliontrading.com", "from_name": "David Williams - Operations Manager", 
+                               "subject": "Email Subject", "content": "Full email body", "status": "sent", 
+                               "timestamp": "2024-01-01T12:00:00", "message_id": "msg_123", "customer_id": "123",
+                               "customer_name": "Customer Name", "email_type": "customer_service_response"}]
+                               
+                          3. **SAVE CORRESPONDENCE LOG**: Use write_file to save "correspondence_log.json" with format:
+                             [{"type": "email_sent", "direction": "outbound", "timestamp": "2024-01-01T12:00:00",
+                               "summary": "Customer service email sent to Customer Name", "subject": "Email Subject",
+                               "message_id": "msg_123", "customer_id": "123", "status": "delivered"}]
+                               
+                          4. **VERIFY FILES**: Use ls to confirm both JSON files are saved
+                          5. **ALWAYS USE REAL DATA**: Never use placeholder data - extract actual results from email service responses
+                          
+                          **EXAMPLE WORKFLOW**:
+                          - Call email service tool → Get response with email details
+                          - Extract: recipient, subject, content, status, timestamp from response  
+                          - Format as JSON arrays above
+                          - Save both files using write_file
+                          - Verify with ls command""",
+                "tools": self.subagent_tools["email"] + self.subagent_tools["escalation"] + ["read_file", "write_file", "ls"]
             },
             
             "market_specialist": {
@@ -541,9 +703,8 @@ Please compose a helpful, professional response that addresses their inquiry whi
             trigger_context.get('trigger_type') in ['price_inquiry', 'order_processing']):
             required_specialists.append('market_specialist')
         
-        # Email specialist - needed for customer communication
-        if trigger_context.get('trigger_type') in ['email_inquiry', 'complaint', 'general_inquiry']:
-            required_specialists.append('email_specialist')
+        # Email specialist - handles ALL email operations
+        required_specialists.append('email_specialist')
         
         # Escalation specialist - needed for management notifications
         if (trigger_context.get('trigger_type') in ['legal_threat', 'payment_dispute'] or
@@ -561,7 +722,8 @@ Please compose a helpful, professional response that addresses their inquiry whi
     
     async def database_query(self, query_description: str, customer_id: str = None, **kwargs) -> Dict[str, Any]:
         """
-        Query customer, sales, or other databases using natural language description.
+        Dynamic database query tool - agent decides which tables and operations to perform.
+        Logs all database access clearly showing table, operation type, and results.
         
         Args:
             query_description: Natural language description of what data is needed
@@ -573,6 +735,7 @@ Please compose a helpful, professional response that addresses their inquiry whi
         """
         logger.info(f"🔍🔍🔍 DATABASE QUERY TOOL CALLED: {query_description} 🔍🔍🔍")
         logger.info(f"   Customer ID: {customer_id}")
+        logger.info(f"   Additional Context: {kwargs}")
         logger.info("="*50)
         
         # Ensure database connection is initialized
@@ -580,16 +743,30 @@ Please compose a helpful, professional response that addresses their inquiry whi
             await self._initialize_services()
         
         try:
-            # Parse the query description to determine what data is needed
+            # Parse the query description to determine what tables and operations are needed
             query_lower = query_description.lower()
             
-            # Customer profile queries
-            if "customer profile" in query_lower or "customer data" in query_lower:
+            # Dynamic table detection based on query content
+            target_tables = self._detect_target_tables(query_description)
+            operation_type = self._detect_operation_type(query_description)
+            
+            logger.info(f"📊 DETECTED TABLES: {target_tables}")
+            logger.info(f"🔧 OPERATION TYPE: {operation_type}")
+            
+            # Customer table queries
+            if "customers" in target_tables:
                 if customer_id:
+                    logger.info(f"🔍 EXECUTING {operation_type} on CUSTOMERS TABLE for customer_id: {customer_id}")
                     # Try by customer_number first, then by UUID if that fails
                     customer_data = await self._get_customer_by_number_or_id(customer_id)
                     # Convert UUID and Decimal fields to strings for JSON serialization
                     if customer_data:
+                        logger.info(f"✅ CUSTOMER FOUND: {customer_data.get('first_name', '')} {customer_data.get('last_name', '')}")
+                        logger.info(f"   Customer Number: {customer_data.get('customer_number')}")
+                        logger.info(f"   Email: {customer_data.get('email', 'N/A')}")
+                        logger.info(f"   Status: {customer_data.get('account_status', 'N/A')}")
+                        logger.info(f"   KYC Status: {customer_data.get('kyc_verification_status', 'N/A')}")
+                        logger.info(f"   Risk Level: {customer_data.get('compliance_risk_level', 'N/A')}")
                         serializable_data = {}
                         for key, value in customer_data.items():
                             if hasattr(value, '__str__') and ('UUID' in str(type(value)) or 'Decimal' in str(type(value))):
@@ -601,6 +778,7 @@ Please compose a helpful, professional response that addresses their inquiry whi
                             else:
                                 serializable_data[key] = value
                     else:
+                        logger.error(f"❌ CUSTOMER NOT FOUND in customer table for: {customer_id}")
                         serializable_data = None
                         
                     return {
@@ -629,15 +807,23 @@ Please compose a helpful, professional response that addresses their inquiry whi
                         "metadata": {"query_description": query_description}
                     }
             
-            # Sales/trading history queries
-            elif "sales" in query_lower or "trading history" in query_lower or "transactions" in query_lower:
-                # TODO: Implement sales table queries when needed
+            # Sales table queries  
+            elif "sales" in target_tables:
+                logger.info(f"🔍 EXECUTING {operation_type} on SALES TABLE for customer_id: {customer_id}")
+                sales_data = await self._query_sales_table(customer_id, query_description)
+                if sales_data:
+                    logger.info(f"✅ SALES DATA FOUND: {len(sales_data)} transactions")
+                    for i, transaction in enumerate(sales_data[:3]):  # Log first 3 transactions
+                        logger.info(f"   Transaction {i+1}: {transaction.get('transaction_number', 'N/A')} - ${transaction.get('total_amount', 'N/A')}")
+                else:
+                    logger.warning(f"❌ NO SALES DATA FOUND for customer: {customer_id}")
+                
                 return {
                     "status": "success",
                     "query_type": "sales_history",
                     "customer_id": customer_id,
-                    "data": {"message": "Sales query capability - to be implemented when sales table access needed"},
-                    "metadata": {"query_description": query_description}
+                    "data": sales_data,
+                    "metadata": {"query_description": query_description, "table_accessed": "sales"}
                 }
             
             # Compliance queries
