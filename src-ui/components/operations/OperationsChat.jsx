@@ -166,49 +166,16 @@ Please try again with a different query or check if the service is available.`,
       formatted += `**Main Response:**\n${result.response}\n\n`;
     }
     
-    // Display ALL key-value pairs from the response (similar to KYC agent)
-    formatted += `<details>\n<summary><strong>📊 Click to view complete data →</strong></summary>\n\n`;
-    
-    // Process each top-level key
-    Object.keys(data).forEach(key => {
-      if (['success', 'query'].includes(key)) return; // Skip basic fields
-      
-      const value = data[key];
-      formatted += `**${key}:**\n`;
-      
-      if (typeof value === 'string') {
-        formatted += `${value}\n\n`;
-      } else if (Array.isArray(value)) {
-        if (value.length === 0) {
-          formatted += `(empty array)\n\n`;
-        } else {
-          value.forEach((item, index) => {
-            formatted += `  ${index + 1}. ${typeof item === 'object' ? JSON.stringify(item, null, 2) : item}\n`;
-          });
-          formatted += `\n`;
-        }
-      } else if (typeof value === 'object' && value !== null) {
-        formatted += `\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n\n`;
-      } else {
-        formatted += `${value}\n\n`;
-      }
-    });
-    
-    // Special handling for DeepAgents files
-    if (data.deepagents_files && Object.keys(data.deepagents_files).length > 0) {
-      formatted += `📁 **DeepAgents Files:**\n`;
-      Object.keys(data.deepagents_files).forEach(filename => {
-        const content = data.deepagents_files[filename];
-        formatted += `**${filename}:**\n`;
-        formatted += `\`\`\`\n${content}\n\`\`\`\n\n`;
-      });
-    }
-    
-    formatted += `\n</details>\n\n`;
-    
     // Show workflow status
     if (result.workflow_status) {
       formatted += `**Workflow Status:** ${result.workflow_status.toUpperCase()}\n\n`;
+    }
+    
+    // Display the full graph result JSON
+    if (data.graph_result) {
+      formatted += `<details>\n<summary><strong>📊 Click to view FULL GRAPH STATE JSON →</strong></summary>\n\n`;
+      formatted += `\`\`\`json\n${JSON.stringify(data.graph_result, null, 2)}\n\`\`\`\n\n`;
+      formatted += `</details>\n\n`;
     }
     
     console.log('🎨 OperationsChat: Final formatted response length:', formatted.length);

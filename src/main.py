@@ -1059,39 +1059,9 @@ Please process this customer service request.
             import traceback
             logger.error(f"🔍 DEBUG: Full traceback: {traceback.format_exc()}")
         
-        # Return EVERYTHING - DeepAgents result + files + metadata
-        response_data = {
-            "success": True,
-            "trigger_type": request.trigger_type,
-            "query": request.query,
-            
-            # Original result structure  
-            "result": {
-                "response": result.get("response", "No response available"),
-                "actions_taken": result.get("actions_taken", []),
-                "next_steps": result.get("next_steps", []),
-                "email_sent": result.get("email_sent", False),
-                "sop_compliance": result.get("sop_compliance", {}),
-                "workflow_status": result.get("workflow_status", "completed")
-            },
-            
-            # Complete DeepAgents data
-            "graph_result": graph_result,  # Raw DeepAgents result
-            "graph_state": result,  # Processed result
-            "deepagents_files": deepagents_files,  # Virtual filesystem
-            
-            # Metadata
-            "customer_id": request.customer_id,
-            "timestamp": datetime.now().isoformat(),
-            "agent_type": "deepagents_trader"
-        }
-        
-        logger.info(f"🔍 DEBUG: Final response_data keys: {list(response_data.keys())}")
-        logger.info(f"🔍 DEBUG: Final communications_sent: {response_data.get('communications_sent', [])}")
-        logger.info(f"🔍 DEBUG: Final correspondence_log: {response_data.get('correspondence_log', [])}")
-        logger.info(f"🔍 DEBUG: About to return response_data")
-        
-        return response_data
+        # Return just the raw graph dictionary
+        logger.info(f"🔍 DEBUG: Returning raw graph_result: {type(graph_result)}")
+        return graph_result
         
     except Exception as e:
         logger.error(f"❌ Operations agent execution failed: {e}")
