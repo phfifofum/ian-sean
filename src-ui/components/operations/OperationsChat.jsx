@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import MessageBubble from '../shared/MessageBubble';
 import InputField from '../shared/InputField';
 import CustomerServiceScenarioModal from './CustomerServiceScenarioModal';
+import OperationsWorkflowDemo from './OperationsWorkflowDemo';
 import davidImage from '../../assets/male_2.png';
 
 const OperationsChat = () => {
@@ -11,6 +12,7 @@ const OperationsChat = () => {
   const [showTriggersDropdown, setShowTriggersDropdown] = useState(false);
   const [showScenarioModal, setShowScenarioModal] = useState(false);
   const [scenarioType, setScenarioType] = useState(null);
+  const [showOperationsDemo, setShowOperationsDemo] = useState(false);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -335,8 +337,8 @@ Please try again with a different query or check if the service is available.`,
           multiline={true}
         />
         
-        {/* Triggers button below input, positioned on the left - matching KYC style */}
-        <div style={{ display: 'flex', justifyContent: 'flex-start', marginTop: '12px', position: 'relative' }}>
+        {/* Triggers and Demo buttons below input, positioned on the left - matching KYC style */}
+        <div style={{ display: 'flex', justifyContent: 'flex-start', marginTop: '12px', position: 'relative', gap: '12px' }}>
           <div style={{ position: 'relative', display: 'inline-block' }}>
             <button 
               className="triggers-dropdown-btn"
@@ -436,6 +438,31 @@ Please try again with a different query or check if the service is available.`,
               </div>
             )}
           </div>
+          
+          {/* Demo Button */}
+          <button 
+            onClick={() => setShowOperationsDemo(true)}
+            disabled={isLoading}
+            style={{
+              backgroundColor: '#059669',
+              color: 'white',
+              border: 'none',
+              padding: '12px 20px',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '0.9rem',
+              fontWeight: '600',
+              transition: 'all 0.3s ease',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              opacity: isLoading ? '0.6' : '1'
+            }}
+            onMouseOver={(e) => !isLoading && (e.target.style.backgroundColor = '#047857')}
+            onMouseOut={(e) => !isLoading && (e.target.style.backgroundColor = '#059669')}
+          >
+            Demo
+          </button>
         </div>
       </div>
 
@@ -447,6 +474,11 @@ Please try again with a different query or check if the service is available.`,
         initialScenarioType={scenarioType}
       />
 
+      {/* Operations Workflow Demo */}
+      <OperationsWorkflowDemo
+        isOpen={showOperationsDemo}
+        onClose={() => setShowOperationsDemo(false)}
+      />
 
     </div>
   );

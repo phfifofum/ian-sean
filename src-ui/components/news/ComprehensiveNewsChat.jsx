@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import MessageBubble from '../shared/MessageBubble';
 import InputField from '../shared/InputField';
+import NewsWorkflowDemo from './NewsWorkflowDemo';
 
 const ComprehensiveNewsChat = () => {
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [daysBack, setDaysBack] = useState(2);
+  const [showNewsDemo, setShowNewsDemo] = useState(false);
 
   useEffect(() => {
     // Welcome message
@@ -187,6 +189,42 @@ Please try again with a different query or check if the service is available.`,
           ))}
         </div>
         
+        <div style={{ 
+          display: 'flex', 
+          justifyContent: 'center', 
+          marginBottom: '16px',
+          marginTop: '16px' 
+        }}>
+          <button 
+            onClick={() => setShowNewsDemo(true)}
+            disabled={isLoading}
+            style={{
+              backgroundColor: '#059669',
+              color: 'white',
+              border: 'none',
+              padding: '12px 24px',
+              borderRadius: '8px',
+              fontSize: '16px',
+              fontWeight: '600',
+              cursor: isLoading ? 'not-allowed' : 'pointer',
+              opacity: isLoading ? '0.6' : '1',
+              transition: 'all 0.3s ease'
+            }}
+            onMouseOver={(e) => {
+              if (!isLoading) {
+                e.target.style.backgroundColor = '#047857';
+                e.target.style.transform = 'translateY(-1px)';
+              }
+            }}
+            onMouseOut={(e) => {
+              e.target.style.backgroundColor = '#059669';
+              e.target.style.transform = 'translateY(0)';
+            }}
+          >
+            📊 View Content Generation Demo
+          </button>
+        </div>
+        
         <InputField 
           placeholder="Ask for market analysis (e.g., 'gold market trends this week')"
           onSubmit={handleSubmit}
@@ -194,6 +232,11 @@ Please try again with a different query or check if the service is available.`,
           suggestions={quickSuggestions}
         />
       </div>
+      
+      <NewsWorkflowDemo 
+        isOpen={showNewsDemo} 
+        onClose={() => setShowNewsDemo(false)} 
+      />
     </div>
   );
 };

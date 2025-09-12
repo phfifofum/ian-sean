@@ -3,6 +3,7 @@ import MessageBubble from '../shared/MessageBubble';
 import InputField from '../shared/InputField';
 import CustomerRegistrationModal from '../CustomerRegistrationModal';
 import SaleRegistrationModal from './SaleRegistrationModal';
+import KYCWorkflowDemo from './KYCWorkflowDemo';
 import { formatKYCResponse } from '../../utils/agentApi';
 import monicaImage from '../../assets/female_1.png';
 
@@ -21,6 +22,7 @@ const ComplianceQueryChat = () => {
   const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [showSaleModal, setShowSaleModal] = useState(false);
   const [showTriggersDropdown, setShowTriggersDropdown] = useState(false);
+  const [showKYCDemo, setShowKYCDemo] = useState(false);
 
   useEffect(() => {
     // Welcome message
@@ -623,28 +625,30 @@ ${riskScoringResults.recommendation === 'enhanced_monitoring' || customerHistory
           multiline={true}
         />
         
-        {/* Triggers button below input, positioned on the left */}
-        <div style={{ display: 'flex', justifyContent: 'flex-start', marginTop: '12px', position: 'relative' }}>
+        {/* Triggers and Demo buttons below input, positioned on the left */}
+        <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center', gap: '12px', marginTop: '12px', position: 'relative' }}>
           <div style={{ position: 'relative', display: 'inline-block' }}>
             <button 
               className="triggers-dropdown-btn"
               onClick={() => setShowTriggersDropdown(!showTriggersDropdown)}
+              disabled={isLoading}
               style={{
                 backgroundColor: '#990F3D',
                 color: 'white',
                 border: 'none',
                 padding: '12px 20px',
                 borderRadius: '8px',
-                cursor: 'pointer',
+                cursor: isLoading ? 'not-allowed' : 'pointer',
                 fontSize: '0.9rem',
                 fontWeight: '600',
                 transition: 'all 0.3s ease',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '8px'
+                gap: '8px',
+                opacity: isLoading ? '0.6' : '1'
               }}
-              onMouseOver={(e) => e.target.style.backgroundColor = '#7a0c31'}
-              onMouseOut={(e) => e.target.style.backgroundColor = '#990F3D'}
+              onMouseOver={(e) => !isLoading && (e.target.style.backgroundColor = '#7a0c31')}
+              onMouseOut={(e) => !isLoading && (e.target.style.backgroundColor = '#990F3D')}
             >
               Triggers ▲
             </button>
@@ -722,6 +726,31 @@ ${riskScoringResults.recommendation === 'enhanced_monitoring' || customerHistory
               </div>
             )}
           </div>
+          
+          {/* Demo Button */}
+          <button 
+            onClick={() => setShowKYCDemo(true)}
+            disabled={isLoading}
+            style={{
+              backgroundColor: '#059669',
+              color: 'white',
+              border: 'none',
+              padding: '12px 20px',
+              borderRadius: '8px',
+              cursor: isLoading ? 'not-allowed' : 'pointer',
+              fontSize: '0.9rem',
+              fontWeight: '600',
+              transition: 'all 0.3s ease',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              opacity: isLoading ? '0.6' : '1'
+            }}
+            onMouseOver={(e) => !isLoading && (e.target.style.backgroundColor = '#047857')}
+            onMouseOut={(e) => !isLoading && (e.target.style.backgroundColor = '#059669')}
+          >
+            🎬 Demo
+          </button>
         </div>
       </div>
       
@@ -737,6 +766,12 @@ ${riskScoringResults.recommendation === 'enhanced_monitoring' || customerHistory
         isOpen={showSaleModal}
         onClose={() => setShowSaleModal(false)}
         onSaleCreated={handleSaleCreated}
+      />
+      
+      {/* KYC Workflow Demo Modal */}
+      <KYCWorkflowDemo
+        isOpen={showKYCDemo}
+        onClose={() => setShowKYCDemo(false)}
       />
     </div>
   );

@@ -3,10 +3,12 @@ import MessageBubble from '../shared/MessageBubble';
 import InputField from '../shared/InputField';
 import { formatNewsResponse } from '../../utils/agentApi';
 import rachelImage from '../../assets/female_3.png';
+import NewsWorkflowDemo from './NewsWorkflowDemo';
 
 const NewsAgentChat = () => {
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [showNewsDemo, setShowNewsDemo] = useState(false);
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => {
@@ -189,8 +191,36 @@ Please try again once the service is available.`,
           loading={isLoading}
           multiline={true}
         />
+        
+        <div style={{ 
+          display: 'flex', 
+          justifyContent: 'flex-start', 
+          marginTop: '12px' 
+        }}>
+          <button 
+            onClick={() => setShowNewsDemo(true)}
+            disabled={isLoading}
+            style={{
+              backgroundColor: '#059669',
+              color: 'white',
+              border: 'none',
+              padding: '8px 16px',
+              borderRadius: '6px',
+              fontSize: '14px',
+              fontWeight: '600',
+              cursor: isLoading ? 'not-allowed' : 'pointer',
+              opacity: isLoading ? '0.6' : '1'
+            }}
+          >
+            Demo
+          </button>
+        </div>
       </div>
 
+      <NewsWorkflowDemo 
+        isOpen={showNewsDemo} 
+        onClose={() => setShowNewsDemo(false)} 
+      />
     </div>
   );
 };
