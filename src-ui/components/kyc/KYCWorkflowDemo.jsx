@@ -18,6 +18,7 @@ const KYCWorkflowDemo = ({ isOpen, onClose }) => {
   const [isRunning, setIsRunning] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const [selectedScenario, setSelectedScenario] = useState(null);
+  const [activeTab, setActiveTab] = useState('input');
 
   const scenarios = {
     standard: {
@@ -236,6 +237,7 @@ const KYCWorkflowDemo = ({ isOpen, onClose }) => {
     const runStep = (stepIndex) => {
       if (stepIndex > workflowSteps.length) {
         setIsRunning(false);
+        setActiveTab('results'); // Auto-navigate to results tab when complete
         return;
       }
       
@@ -255,6 +257,17 @@ const KYCWorkflowDemo = ({ isOpen, onClose }) => {
     setCurrentStep(0);
   };
 
+  const handleTabChange = (tab) => {
+    setActiveTab(tab);
+    if (tab === 'input') {
+      resetDemo();
+      setSelectedScenario(null);
+    } else if (tab === 'flow' && !selectedScenario) {
+      // If no scenario selected, pick the first one for flow view
+      setSelectedScenario({...Object.values(scenarios)[0], key: Object.keys(scenarios)[0]});
+    }
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -266,18 +279,18 @@ const KYCWorkflowDemo = ({ isOpen, onClose }) => {
       bottom: '0',
       backgroundColor: 'rgba(0, 0, 0, 0.5)',
       display: 'flex',
-      alignItems: 'flex-start',
+      alignItems: 'center',
       justifyContent: 'center',
       zIndex: 10000,
-      padding: '120px 20px 80px 20px'
+      padding: '20px'
     }}>
       <div style={{
         backgroundColor: 'white',
         borderRadius: '12px',
-        width: '100%',
-        maxWidth: '900px',
-        maxHeight: '80vh',
-        overflow: 'auto',
+        width: '80%',
+        height: '80%',
+        display: 'flex',
+        flexDirection: 'column',
         padding: '24px',
         boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)'
       }}>
@@ -286,7 +299,7 @@ const KYCWorkflowDemo = ({ isOpen, onClose }) => {
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          marginBottom: '24px',
+          marginBottom: '0px',
           paddingBottom: '16px',
           borderBottom: '1px solid #e2e8f0'
         }}>
@@ -313,9 +326,50 @@ const KYCWorkflowDemo = ({ isOpen, onClose }) => {
           </button>
         </div>
 
-        {!selectedScenario ? (
-          // Scenario Selection
-          <div>
+        {/* Tab Navigation */}
+        <div style={{
+          display: 'flex',
+          borderBottom: '2px solid #f1f5f9',
+          marginBottom: '24px'
+        }}>
+          {['input', 'flow', 'results'].map(tab => (
+            <button
+              key={tab}
+              onClick={() => handleTabChange(tab)}
+              style={{
+                flex: '1',
+                padding: '12px 16px',
+                border: 'none',
+                backgroundColor: 'transparent',
+                fontSize: '16px',
+                fontWeight: '600',
+                color: activeTab === tab ? '#3b82f6' : '#64748b',
+                borderBottom: activeTab === tab ? '2px solid #3b82f6' : '2px solid transparent',
+                cursor: 'pointer',
+                transition: 'all 0.3s ease',
+                textTransform: 'capitalize'
+              }}
+              onMouseOver={(e) => {
+                if (activeTab !== tab) {
+                  e.target.style.color = '#1e293b';
+                }
+              }}
+              onMouseOut={(e) => {
+                if (activeTab !== tab) {
+                  e.target.style.color = '#64748b';
+                }
+              }}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+
+        {/* Tab Content */}
+        <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+          {activeTab === 'input' && (
+            // Input Tab - Scenario Selection
+            <div style={{ flex: 1, overflow: 'auto', padding: '0 4px' }}>
             <h3 style={{
               fontSize: '18px',
               fontWeight: '600',
@@ -334,7 +388,10 @@ const KYCWorkflowDemo = ({ isOpen, onClose }) => {
               {Object.entries(scenarios).map(([key, scenario]) => (
                 <div
                   key={key}
-                  onClick={() => setSelectedScenario({...scenario, key})}
+                  onClick={() => {
+                    setSelectedScenario({...scenario, key});
+                    setActiveTab('flow');
+                  }}
                   style={{
                     border: '2px solid #e2e8f0',
                     borderRadius: '8px',
@@ -392,10 +449,40 @@ const KYCWorkflowDemo = ({ isOpen, onClose }) => {
                 </div>
               ))}
             </div>
-          </div>
-        ) : (
-          // Workflow Demo
-          <div>
+            <div style={{
+              display: 'flex',
+              justifyContent: 'center',
+              gap: '12px',
+              marginTop: '24px'
+            }}>
+              <button
+                onClick={() => {
+                  if (!selectedScenario) {
+                    setSelectedScenario({...Object.values(scenarios)[0], key: Object.keys(scenarios)[0]});
+                  }
+                  setActiveTab('flow');
+                }}
+                style={{
+                  backgroundColor: '#3b82f6',
+                  color: 'white',
+                  border: 'none',
+                  padding: '12px 24px',
+                  borderRadius: '8px',
+                  fontSize: '16px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  transition: 'background-color 0.3s ease'
+                }}
+              >
+                {selectedScenario ? 'View Current Workflow' : 'Start Demo with Sample Scenario'}
+              </button>
+            </div>
+            </div>
+          )}
+
+          {activeTab === 'flow' && (
+            // Flow Tab - Workflow Demo
+            <div style={{ flex: 1, overflow: 'auto', padding: '0 4px' }}>
             {/* Scenario Info */}
             <div style={{
               backgroundColor: selectedScenario.color + '10',
@@ -492,7 +579,10 @@ const KYCWorkflowDemo = ({ isOpen, onClose }) => {
                       <div style={{
                         fontSize: '12px',
                         color: '#64748b',
-                        lineHeight: '1.3'
+                        lineHeight: '1.3',
+                        wordWrap: 'break-word',
+                        overflowWrap: 'break-word',
+                        hyphens: 'auto'
                       }}>
                         {step.description}
                       </div>
@@ -501,38 +591,6 @@ const KYCWorkflowDemo = ({ isOpen, onClose }) => {
                 );
               })}
             </div>
-
-            {/* Expected Outcome */}
-            {currentStep >= workflowSteps.length && (
-              <div style={{
-                backgroundColor: '#f0fdf4',
-                border: '2px solid #22c55e',
-                borderRadius: '8px',
-                padding: '16px',
-                marginBottom: '24px'
-              }}>
-                <h4 style={{
-                  margin: '0 0 12px 0',
-                  fontSize: '16px',
-                  fontWeight: '600',
-                  color: '#15803d'
-                }}>
-                  Expected Outcome
-                </h4>
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                  gap: '12px',
-                  fontSize: '14px'
-                }}>
-                  <div><strong>Action:</strong> {selectedScenario.outcome.action}</div>
-                  <div><strong>Status:</strong> {selectedScenario.outcome.status}</div>
-                  <div><strong>Risk Level:</strong> {selectedScenario.outcome.risk_level}</div>
-                  <div><strong>Confidence:</strong> {selectedScenario.outcome.confidence}</div>
-                  <div style={{ gridColumn: 'span 2' }}><strong>Files Created:</strong> {selectedScenario.outcome.files_created}</div>
-                </div>
-              </div>
-            )}
 
             {/* Controls */}
             <div style={{
@@ -577,9 +635,336 @@ const KYCWorkflowDemo = ({ isOpen, onClose }) => {
                   Reset
                 </button>
               )}
+              
             </div>
-          </div>
-        )}
+            </div>
+          )}
+
+          {activeTab === 'results' && selectedScenario && (
+            // Results Tab - Scenario-Specific Results
+            <div style={{ flex: 1, overflow: 'auto', padding: '0 4px' }}>
+              {currentStep >= workflowSteps.length ? (
+                <div>
+                  {/* Success Header */}
+                  <div style={{
+                    backgroundColor: '#f0fdf4',
+                    border: '2px solid #22c55e',
+                    borderRadius: '8px',
+                    padding: '24px',
+                    marginBottom: '24px',
+                    textAlign: 'center'
+                  }}>
+                    <h4 style={{
+                      margin: '0 0 16px 0',
+                      fontSize: '28px',
+                      fontWeight: '600',
+                      color: '#15803d'
+                    }}>
+                      🛡️ {selectedScenario.name} Analysis Complete
+                    </h4>
+                    <p style={{
+                      margin: '0',
+                      fontSize: '16px',
+                      color: '#059669'
+                    }}>
+                      KYC review completed in {(workflowSteps.reduce((acc, step) => acc + step.duration, 0) / 1000).toFixed(1)} seconds
+                    </p>
+                  </div>
+
+                  {/* Scenario-Specific Analysis Results */}
+                  <div style={{
+                    backgroundColor: 'white',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '8px',
+                    padding: '20px',
+                    marginBottom: '24px'
+                  }}>
+                    <h5 style={{
+                      margin: '0 0 16px 0',
+                      fontSize: '18px',
+                      fontWeight: '600',
+                      color: '#1e293b'
+                    }}>
+                      📋 KYC Analysis Report
+                    </h5>
+                    <div style={{
+                      backgroundColor: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '6px',
+                      padding: '16px',
+                      fontSize: '14px',
+                      lineHeight: '1.6',
+                      height: '280px',
+                      overflow: 'auto'
+                    }}>
+                      {selectedScenario.key === 'standard' && (
+                        <div>
+                          <strong>TRANSACTION ANALYSIS REPORT - Standard Transaction</strong><br/><br/>
+                          <strong>Customer Profile:</strong><br/>
+                          Name: {selectedScenario.customer.name}<br/>
+                          Email: {selectedScenario.customer.email}<br/>
+                          Customer ID: {selectedScenario.customer.customer_id}<br/><br/>
+                          
+                          <strong>Transaction Details:</strong><br/>
+                          • Amount: {selectedScenario.customer.amount}<br/>
+                          • Product: {selectedScenario.customer.product}<br/>
+                          • Pattern: Consistent with customer history<br/>
+                          • Payment Method: Verified bank transfer<br/><br/>
+                          
+                          <strong>Risk Assessment:</strong><br/>
+                          ✅ Customer verification: PASSED<br/>
+                          ✅ Transaction patterns: NORMAL<br/>
+                          ✅ AML screening: CLEAR<br/>
+                          ✅ Sanctions check: CLEAR<br/><br/>
+                          
+                          <strong>Recommendation:</strong> APPROVE - Standard processing
+                        </div>
+                      )}
+                      
+                      {selectedScenario.key === 'high_value' && (
+                        <div>
+                          <strong>ENHANCED DUE DILIGENCE REPORT - High Value Transaction</strong><br/><br/>
+                          <strong>Customer Profile:</strong><br/>
+                          Name: {selectedScenario.customer.name}<br/>
+                          Email: {selectedScenario.customer.email}<br/>
+                          Customer ID: {selectedScenario.customer.customer_id}<br/><br/>
+                          
+                          <strong>Transaction Details:</strong><br/>
+                          • Amount: {selectedScenario.customer.amount} (HIGH VALUE)<br/>
+                          • Product: {selectedScenario.customer.product}<br/>
+                          • Source of funds: Investment portfolio liquidation<br/>
+                          • Beneficial ownership: Verified<br/><br/>
+                          
+                          <strong>Enhanced Checks Required:</strong><br/>
+                          ⚠️ Large transaction threshold exceeded<br/>
+                          ✅ Source of wealth documentation: PROVIDED<br/>
+                          ✅ Enhanced customer verification: COMPLETED<br/>
+                          ✅ Senior management approval: PENDING<br/><br/>
+                          
+                          <strong>Recommendation:</strong> ENHANCED REVIEW - Senior approval required
+                        </div>
+                      )}
+                      
+                      {selectedScenario.key === 'suspicious' && (
+                        <div>
+                          <strong>🚨 SUSPICIOUS ACTIVITY REPORT - AML ALERT</strong><br/><br/>
+                          <strong>Customer Profile:</strong><br/>
+                          Name: {selectedScenario.customer.name}<br/>
+                          Email: {selectedScenario.customer.email}<br/>
+                          Customer ID: {selectedScenario.customer.customer_id}<br/><br/>
+                          
+                          <strong>Suspicious Indicators:</strong><br/>
+                          ❌ Unusual transaction patterns detected<br/>
+                          ❌ Multiple rapid transactions from different accounts<br/>
+                          ❌ Customer reluctant to provide documentation<br/>
+                          ❌ Payment methods inconsistent with profile<br/><br/>
+                          
+                          <strong>Risk Factors:</strong><br/>
+                          • Structuring behavior: DETECTED<br/>
+                          • Geographic risk: HIGH<br/>
+                          • Beneficial ownership: UNCLEAR<br/>
+                          • PEP connections: POSSIBLE<br/><br/>
+                          
+                          <strong>Action:</strong> TRANSACTION BLOCKED - SAR filing initiated
+                        </div>
+                      )}
+                      
+                      {selectedScenario.key === 'new_customer' && (
+                        <div>
+                          <strong>NEW CUSTOMER ONBOARDING REPORT</strong><br/><br/>
+                          <strong>Customer Profile:</strong><br/>
+                          Name: {selectedScenario.customer.name}<br/>
+                          Email: {selectedScenario.customer.email}<br/>
+                          Customer ID: {selectedScenario.customer.customer_id}<br/><br/>
+                          
+                          <strong>Onboarding Checklist:</strong><br/>
+                          ✅ Identity verification: COMPLETED<br/>
+                          ⏳ Address verification: IN PROGRESS<br/>
+                          ⏳ Source of funds documentation: PENDING<br/>
+                          ✅ Risk appetite questionnaire: COMPLETED<br/><br/>
+                          
+                          <strong>Initial Assessment:</strong><br/>
+                          • Customer category: Retail investor<br/>
+                          • Expected transaction volume: Medium<br/>
+                          • Geographic risk: Low<br/>
+                          • Initial risk rating: MEDIUM<br/><br/>
+                          
+                          <strong>Next Steps:</strong> Complete documentation review before transaction approval
+                        </div>
+                      )}
+                      
+                      {selectedScenario.key === 'pep_customer' && (
+                        <div>
+                          <strong>🏛️ POLITICALLY EXPOSED PERSON (PEP) ANALYSIS</strong><br/><br/>
+                          <strong>Customer Profile:</strong><br/>
+                          Name: {selectedScenario.customer.name}<br/>
+                          Email: {selectedScenario.customer.email}<br/>
+                          Customer ID: {selectedScenario.customer.customer_id}<br/><br/>
+                          
+                          <strong>PEP Classification:</strong><br/>
+                          • Status: CONFIRMED PEP<br/>
+                          • Position: Former Diplomatic Official<br/>
+                          • Jurisdiction: International<br/>
+                          • Family connections: Under review<br/><br/>
+                          
+                          <strong>Enhanced Monitoring:</strong><br/>
+                          ⚠️ Ongoing transaction monitoring required<br/>
+                          ⚠️ Senior management oversight mandatory<br/>
+                          ⚠️ Enhanced record keeping requirements<br/>
+                          ⚠️ Regular PEP status reviews scheduled<br/><br/>
+                          
+                          <strong>Recommendation:</strong> ESCALATE - Compliance committee review required
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Performance Metrics */}
+                  <div style={{
+                    backgroundColor: 'white',
+                    border: `2px solid ${selectedScenario.color}`,
+                    borderRadius: '8px',
+                    padding: '20px',
+                    marginBottom: '24px'
+                  }}>
+                    <h5 style={{
+                      margin: '0 0 16px 0',
+                      fontSize: '18px',
+                      fontWeight: '600',
+                      color: selectedScenario.color
+                    }}>
+                      📊 Analysis Results
+                    </h5>
+                    <div style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                      gap: '16px',
+                      marginBottom: '16px'
+                    }}>
+                      <div style={{
+                        padding: '16px',
+                        backgroundColor: selectedScenario.color + '10',
+                        borderRadius: '8px',
+                        textAlign: 'center',
+                        border: `1px solid ${selectedScenario.color}30`
+                      }}>
+                        <div style={{ fontSize: '24px', fontWeight: 'bold', color: selectedScenario.color, marginBottom: '4px' }}>
+                          {selectedScenario.outcome.status}
+                        </div>
+                        <div style={{ fontSize: '12px', color: selectedScenario.color, fontWeight: '600' }}>Status</div>
+                      </div>
+                      <div style={{
+                        padding: '16px',
+                        backgroundColor: '#eff6ff',
+                        borderRadius: '8px',
+                        textAlign: 'center',
+                        border: '1px solid #dbeafe'
+                      }}>
+                        <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#1d4ed8', marginBottom: '4px' }}>
+                          {selectedScenario.outcome.risk_level}
+                        </div>
+                        <div style={{ fontSize: '12px', color: '#2563eb', fontWeight: '600' }}>Risk Level</div>
+                      </div>
+                      <div style={{
+                        padding: '16px',
+                        backgroundColor: '#f0fdf4',
+                        borderRadius: '8px',
+                        textAlign: 'center',
+                        border: '1px solid #dcfce7'
+                      }}>
+                        <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#15803d', marginBottom: '4px' }}>
+                          {selectedScenario.outcome.confidence}
+                        </div>
+                        <div style={{ fontSize: '12px', color: '#059669', fontWeight: '600' }}>Confidence</div>
+                      </div>
+                    </div>
+                    
+                    <div style={{ 
+                      padding: '16px',
+                      backgroundColor: '#f8fafc',
+                      borderRadius: '6px',
+                      border: '1px solid #e2e8f0'
+                    }}>
+                      <strong>Action:</strong> {selectedScenario.outcome.action}<br/>
+                      <strong>Files Generated:</strong><br/>
+                      <span style={{ color: '#64748b', fontSize: '14px' }}>{selectedScenario.outcome.files_created}</span>
+                    </div>
+                  </div>
+
+                  {/* Actions */}
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'center',
+                    gap: '12px'
+                  }}>
+                    <button
+                      onClick={() => {
+                        setActiveTab('input');
+                        setSelectedScenario(null);
+                        resetDemo();
+                      }}
+                      style={{
+                        backgroundColor: '#3b82f6',
+                        color: 'white',
+                        border: 'none',
+                        padding: '12px 24px',
+                        borderRadius: '8px',
+                        fontSize: '16px',
+                        fontWeight: '600',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Try Another Scenario
+                    </button>
+                    <button
+                      onClick={() => {
+                        setActiveTab('flow');
+                        resetDemo();
+                      }}
+                      style={{
+                        backgroundColor: 'white',
+                        color: selectedScenario.color,
+                        border: `2px solid ${selectedScenario.color}`,
+                        padding: '10px 24px',
+                        borderRadius: '8px',
+                        fontSize: '16px',
+                        fontWeight: '600',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Run Again
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div style={{
+                  textAlign: 'center',
+                  color: '#64748b',
+                  fontSize: '18px',
+                  marginTop: '100px'
+                }}>
+                  <div style={{ marginBottom: '24px', fontSize: '48px' }}>🛡️</div>
+                  <p>Complete the KYC workflow to see detailed analysis results</p>
+                  <button
+                    onClick={() => setActiveTab('flow')}
+                    style={{
+                      backgroundColor: '#3b82f6',
+                      color: 'white',
+                      border: 'none',
+                      padding: '12px 24px',
+                      borderRadius: '8px',
+                      fontSize: '16px',
+                      fontWeight: '600',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Go to Flow Tab
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

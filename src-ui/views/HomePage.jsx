@@ -330,34 +330,36 @@ const HomePage = ({ onNavigate }) => {
                     borderColor: platform.color 
                   }}
                 >
-                  <div className="platform-header">
-                    <div className="agent-profile">
-                      <img 
-                        src={agentProfiles[platform.id].image} 
-                        alt={agentProfiles[platform.id].name}
-                        className="agent-avatar"
-                      />
-                      <div className="agent-info">
-                        <h4 className="agent-name">{agentProfiles[platform.id].name}</h4>
-                        <p className="agent-role">{agentProfiles[platform.id].role}</p>
+                  <div className="platform-content">
+                    <div className="platform-header">
+                      <div className="agent-profile">
+                        <img 
+                          src={agentProfiles[platform.id].image} 
+                          alt={agentProfiles[platform.id].name}
+                          className="agent-avatar"
+                        />
+                        <div className="agent-info">
+                          <h4 className="agent-name">{agentProfiles[platform.id].name}</h4>
+                          <p className="agent-role">{agentProfiles[platform.id].role}</p>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className="platform-features">
-                    <div className="feature-item">
-                      <div className="feature-dot" style={{ backgroundColor: platform.color }} />
-                      {platform.title}
-                    </div>
-                    <div className="feature-item">
-                      <div className="feature-dot" style={{ backgroundColor: platform.color }} />
-                      {platform.desc}
-                    </div>
-                    {platform.features.map((feature, idx) => (
-                      <div key={idx} className="feature-item">
+                    <div className="platform-features">
+                      <div className="feature-item">
                         <div className="feature-dot" style={{ backgroundColor: platform.color }} />
-                        {feature}
+                        {platform.title}
                       </div>
-                    ))}
+                      <div className="feature-item">
+                        <div className="feature-dot" style={{ backgroundColor: platform.color }} />
+                        {platform.desc}
+                      </div>
+                      {platform.features.map((feature, idx) => (
+                        <div key={idx} className="feature-item">
+                          <div className="feature-dot" style={{ backgroundColor: platform.color }} />
+                          {feature}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                   <button 
                     className="platform-launch"
@@ -1206,9 +1208,13 @@ const HomePage = ({ onNavigate }) => {
         /* Platform Showcase */
         .platform-ui {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+          grid-template-columns: repeat(2, 1fr);
+          grid-template-rows: repeat(2, 1fr);
           gap: 40px;
           margin-bottom: 50px;
+          max-width: 800px;
+          margin-left: auto;
+          margin-right: auto;
         }
 
         .platform-element {
@@ -1218,10 +1224,19 @@ const HomePage = ({ onNavigate }) => {
           border-radius: 20px;
           padding: 30px;
           transition: all 0.6s ease;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
         }
 
         .platform-element:hover {
           transform: translateY(-5px) scale(1.02);
+        }
+
+        .platform-content {
+          flex: 1;
+          display: flex;
+          flex-direction: column;
         }
 
         .agent-profile {
