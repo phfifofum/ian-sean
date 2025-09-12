@@ -72,8 +72,7 @@ class ElasticsearchSearch:
                     "fields": [
                         "title^3.0",
                         "summary^2.0", 
-                        "all_searchable_text^1.0",
-                        "key_entities^1.5",
+                        "content^1.0",
                         "topics^1.5"
                     ],
                     "type": "best_fields",
