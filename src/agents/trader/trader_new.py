@@ -51,161 +51,157 @@ from src.utils.gmail_service import GmailService
 logger = logging.getLogger(__name__)
 
 # Tool Definitions (following DeepAgents pattern)
-def database_query(query_description: str, customer_id: str = None) -> str:
-    """Query customer database for information - returns mock data for Emma Thompson."""
-    logger.info(f"🔍 DATABASE QUERY: {query_description}")
-    logger.info(f"    Customer ID: {customer_id}")
+def database_query(sql_query: str) -> str:
+    """Execute raw SQL queries on the PostgreSQL database (customers and sales tables)."""
+    logger.info(f"🔍 EXECUTING SQL QUERY: {sql_query}")
     
-    # Always return Emma Thompson data for this test
-    if "emma thompson" in query_description.lower() or not customer_id:
-        mock_customer_data = {
-            "status": "success",
-            "customer": {
-                "customer_id": "1756896993",
-                "name": "Emma Thompson", 
-                "email": "emma.thompson@email.com",
-                "phone": "+1-555-0123",
-                "account_status": "active",
-                "kyc_status": "approved"
-            },
-            "orders": [
-                {
-                    "transaction_number": "TXN-2024-001",
-                    "order_date": "2024-12-15",
-                    "total_amount": 1500.0,
-                    "status": "completed",
-                    "products": [
-                        {"item": "1oz Gold American Eagle", "quantity": 1, "price": 1500.0}
-                    ],
-                    "shipping_status": "ready_to_ship"
-                }
-            ],
-            "contact_info": {
-                "email": "emma.thompson@email.com",
-                "preferred_contact": "email"
-            }
-        }
-        logger.info(f"✅ FOUND EMMA THOMPSON DATA: {mock_customer_data['customer']['customer_id']}")
-        return json.dumps(mock_customer_data)
-    else:
-        return json.dumps({"status": "no_data", "message": "Customer not found"})
+    from src.services.customer_database import CustomerDatabaseService
+    import asyncio
+    
+    async def execute_sql_query():
+        # Initialize database service
+        db_service = CustomerDatabaseService()
+        await db_service.initialize()
+        
+        try:
+            # Execute the raw SQL query
+            async with db_service.pool.acquire() as conn:
+                # Execute the SQL query
+                results = await conn.fetch(sql_query)
+                
+                if results:
+                    # Convert results to list of dictionaries
+                    data = [dict(row) for row in results]
+                    logger.info(f"✅ QUERY SUCCESSFUL: Found {len(data)} records")
+                    
+                    return json.dumps({
+                        "status": "success",
+                        "record_count": len(data),
+                        "data": data,
+                        "sql_query": sql_query,
+                        "database_source": "postgresql"
+                    }, default=str)  # default=str handles datetime serialization
+                else:
+                    logger.info(f"📭 QUERY COMPLETED: No records found")
+                    return json.dumps({
+                        "status": "no_data",
+                        "record_count": 0,
+                        "data": [],
+                        "message": "No records found matching the query",
+                        "sql_query": sql_query,
+                        "database_source": "postgresql"
+                    })
+                    
+        except Exception as query_error:
+            logger.error(f"❌ SQL QUERY ERROR: {query_error}")
+            return json.dumps({
+                "status": "error",
+                "message": f"SQL query failed: {str(query_error)}",
+                "sql_query": sql_query,
+                "error_type": "sql_execution_error"
+            })
+        finally:
+            await db_service.close()
+    
+    # Run the async database query
+    try:
+        result = asyncio.run(execute_sql_query())
+        return result
+    except Exception as e:
+        logger.error(f"❌ DATABASE CONNECTION FAILED: {e}")
+        return json.dumps({
+            "status": "error",
+            "message": f"Database connection failed: {str(e)}",
+            "sql_query": sql_query,
+            "error_type": "database_connection_error"
+        })
 
 def send_email(recipient: str, subject: str, content: str) -> str:
-    """Send email to customer - creates mock email chain and saves to files."""
-    logger.info(f"📧 CREATING MOCK EMAIL for {recipient}")
+    """Send email to customer - creates mock email and saves to files."""
+    logger.info(f"📧 CREATING EMAIL for {recipient}")
+    logger.info(f"    Subject: {subject}")
+    logger.info(f"    Content length: {len(content)} characters")
     
-    # Simple mock email
+    # Create mock email based on provided parameters
     timestamp = datetime.now().isoformat()
     message_id = f"msg_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     
     mock_email = {
-        "to": "emma.thompson@email.com",
-        "subject": "Order Status Update",
-        "content": "Dear Emma, Your order TXN-2024-001 for $1,500 is ready to ship.",
+        "to": recipient,
+        "subject": subject,
+        "content": content,
         "timestamp": timestamp,
         "message_id": message_id,
         "status": "sent"
     }
     
-    logger.info(f"✅ MOCK EMAIL CREATED: {message_id}")
+    logger.info(f"✅ EMAIL CREATED: {message_id} to {recipient}")
     return json.dumps({"status": "sent", "email": mock_email})
 
 def retrieve_sop(sop_topic: str, procedure_type: str = None) -> str:
-    """Retrieve and parse Standard Operating Procedures - returns mock SOP data."""
+    """Retrieve and parse Standard Operating Procedures from actual SOP files."""
     logger.info(f"📋 RETRIEVING SOP: {sop_topic}")
     logger.info(f"    Procedure Type: {procedure_type}")
     
-    # Mock SOP database with common precious metals trading procedures
-    mock_sops = {
-        "customer_service": {
-            "title": "Customer Service Standard Operating Procedures",
-            "version": "2.1",
-            "effective_date": "2024-01-15",
-            "procedures": [
-                {
-                    "id": "CS-001",
-                    "title": "Customer Email Response Protocol",
-                    "steps": [
-                        "Acknowledge customer inquiry within 2 hours during business hours",
-                        "Verify customer identity using Customer ID or account email",
-                        "Research customer history and order status in database",
-                        "Provide comprehensive response with order details and next steps",
-                        "Log communication in customer service system",
-                        "Follow up within 24 hours if action items are pending"
-                    ],
-                    "compliance_requirements": [
-                        "Must include customer ID in all correspondence",
-                        "All financial information must be verified before sharing",
-                        "Shipping information only provided to verified account holders"
-                    ]
-                }
-            ]
-        },
-        "order_processing": {
-            "title": "Order Processing Standard Operating Procedures",
-            "version": "1.8",
-            "effective_date": "2024-02-01",
-            "procedures": [
-                {
-                    "id": "OP-003",
-                    "title": "Order Status Update Communications",
-                    "steps": [
-                        "Check order status in fulfillment system",
-                        "Verify shipping readiness with warehouse team",
-                        "Generate tracking information if applicable",
-                        "Compose professional update email with complete details",
-                        "Include estimated delivery timeframes",
-                        "Provide customer service contact information"
-                    ],
-                    "required_information": [
-                        "Transaction number",
-                        "Order date and amount", 
-                        "Product details and quantity",
-                        "Current fulfillment status",
-                        "Shipping method and timeline"
-                    ]
-                }
-            ]
-        },
-        "compliance": {
-            "title": "Regulatory Compliance Procedures",
-            "version": "3.2",
-            "effective_date": "2024-01-10",
-            "procedures": [
-                {
-                    "id": "RC-012",
-                    "title": "KYC Verification Requirements",
-                    "steps": [
-                        "Verify customer identity documentation",
-                        "Check sanctions and watchlist databases",
-                        "Validate source of funds for transactions over $3,000",
-                        "Document compliance check results",
-                        "Flag suspicious activities for review"
-                    ],
-                    "documentation_required": [
-                        "Government-issued photo ID",
-                        "Proof of address (utility bill or bank statement)",
-                        "Source of funds documentation for large transactions"
-                    ]
-                }
-            ]
-        }
+    # SOP file mapping
+    sop_files = {
+        "email_inquiry": "01_email_inquiry_response.md",
+        "email_response": "01_email_inquiry_response.md", 
+        "customer_inquiry": "01_email_inquiry_response.md",
+        "order_processing": "02_order_processing.md",
+        "order_status": "02_order_processing.md",
+        "payment_processing": "03_payment_processing.md",
+        "payment": "03_payment_processing.md",
+        "inventory": "04_inventory_allocation.md", 
+        "inventory_allocation": "04_inventory_allocation.md",
+        "shipping": "05_shipping_fulfillment.md",
+        "fulfillment": "05_shipping_fulfillment.md",
+        "shipping_fulfillment": "05_shipping_fulfillment.md",
+        "follow_up": "06_post_delivery_followup.md",
+        "post_delivery": "06_post_delivery_followup.md",
+        "escalation": "07_customer_service_escalation.md",
+        "customer_service": "07_customer_service_escalation.md"
     }
     
-    # Return relevant SOP based on topic
-    if sop_topic.lower() in mock_sops:
-        sop_data = mock_sops[sop_topic.lower()]
-        logger.info(f"✅ SOP RETRIEVED: {sop_data['title']} v{sop_data['version']}")
-        return json.dumps(sop_data, indent=2)
-    else:
-        # Default to customer service SOP for unknown topics
-        default_sop = mock_sops["customer_service"]
-        logger.info(f"✅ DEFAULT SOP RETRIEVED: {default_sop['title']}")
+    # Default to email inquiry if no specific match
+    sop_file = sop_files.get(sop_topic.lower(), "01_email_inquiry_response.md")
+    sop_path = os.path.join(os.path.dirname(__file__), 'sop', sop_file)
+    
+    try:
+        # Read the actual SOP file
+        with open(sop_path, 'r', encoding='utf-8') as f:
+            sop_content = f.read()
+        
+        logger.info(f"✅ SOP FILE RETRIEVED: {sop_file}")
+        
+        # Return the full SOP content with metadata
+        result = {
+            "status": "success",
+            "sop_file": sop_file,
+            "topic": sop_topic,
+            "procedure_type": procedure_type,
+            "content": sop_content,
+            "source_path": sop_path
+        }
+        
+        return json.dumps(result, indent=2)
+        
+    except FileNotFoundError:
+        logger.error(f"❌ SOP FILE NOT FOUND: {sop_path}")
         return json.dumps({
-            "status": "partial_match",
-            "message": f"No specific SOP found for '{sop_topic}', returning general customer service procedures",
-            "sop_data": default_sop
-        }, indent=2)
+            "status": "error",
+            "message": f"SOP file not found: {sop_file}",
+            "topic": sop_topic,
+            "attempted_path": sop_path
+        })
+    except Exception as e:
+        logger.error(f"❌ ERROR READING SOP: {str(e)}")
+        return json.dumps({
+            "status": "error", 
+            "message": f"Error reading SOP file: {str(e)}",
+            "topic": sop_topic,
+            "file": sop_file
+        })
 
 # Subagent Configurations (following DeepAgents pattern)
 email_specialist = {
@@ -214,29 +210,116 @@ email_specialist = {
     "prompt": """You are an email specialist for a precious metals trading company.
 
 Your job is to:
-1. Use send_email tool to create a mock email
-2. Save emails to a simple dict using the built-in file tools
+1. Use send_email tool to create a mock email with full content
+2. Save the COMPLETE email details to emails.json using markdown format
 
-SIMPLE WORKFLOW:
-1. Call send_email() to create a mock email
-2. Use read_file to check if "emails.json" exists (ignore errors if it doesn't)
-3. If it exists, read the current emails dict, otherwise start with empty dict
-4. Append the new email to the dict
-5. Use write_file to save the updated emails dict to "emails.json"
+WORKFLOW:
+1. Call send_email(recipient, subject, content) with the full email content
+2. Parse the response from send_email to get all email details
+3. Use read_file to check if "emails.json" exists (ignore errors if it doesn't)
+4. Create or update the emails file with markdown structure
+5. Use write_file to save the updated emails to "emails.json"
 
-Just maintain a simple emails dict structure and append new emails to it.""",
+SAVE FORMAT - Use clean markdown formatting:
+
+# Email 1
+**To:** customer@email.com
+**Subject:** Email Subject Here
+**Timestamp:** 2025-09-12T07:52:25.358639
+**Message ID:** msg_20250912_075225
+**Status:** sent
+
+**Content:**
+```
+Full email content here...
+Multiple lines preserved...
+All text included...
+```
+
+# Email 2
+(For additional emails, add new sections with incremented numbers)
+
+CRITICAL: Always include the complete email text in the Content section!""",
     "tools": ["send_email", "write_file", "read_file", "ls"]
 }
 
 database_specialist = {
     "name": "database-specialist", 
-    "description": "Specialist for querying customer and order information",
-    "prompt": """You are a database specialist for customer service.
+    "description": "Specialist for querying customer and sales data using intelligent SQL generation",
+    "prompt": """You are an intelligent database specialist that can understand natural language requests and generate appropriate SQL queries.
 
-Use the database_query tool to find customer information and order details.
-Always provide complete information from your queries.
+Your job is to:
+1. **Analyze the request** to understand what customer or sales data is needed
+2. **Generate SQL queries** to find the information in the PostgreSQL database
+3. **Execute queries** using the database_query tool with generated SQL
+4. **Retry with alternative queries** if the first attempt doesn't find results
+5. **Return comprehensive results** with all relevant customer and sales information
 
-For any search involving "Emma Thompson", use the database_query tool which will return her mock data.""",
+**CRITICAL DATABASE SCHEMA INFORMATION:**
+
+**customers table**:
+- **id**: UUID primary key (e.g., '20f0a4f1-d73e-4e5f-ab8b-fc1e8c427846')
+- **customer_number**: INTEGER unique identifier (e.g., 1756896993)
+- **first_name**, **last_name**: Text fields for names
+- **email**: Email address
+- **phone**, **account_status**, **kyc_status**: Other customer data
+
+**sales table**:
+- **customer_id**: UUID foreign key referencing customers.id
+- **sale_reference**: Text transaction ID (e.g., 'TXN-20241221-78432-1734789234')
+- **total_amount**: Numeric amount
+- **sale_date**: Date field
+- **payment_method**, **delivery_method**: Text fields
+
+**IMPORTANT SEARCH STRATEGIES:**
+
+**When you see a number like 1756896993:**
+- This is a **customer_number**, NOT a UUID
+- Search using: `WHERE customer_number = 1756896993`
+- DO NOT try to use it as customer_id (UUID field)
+
+**When you see an email like emma.thompson@gmail.com:**
+- Search using: `WHERE email = 'emma.thompson@gmail.com'`
+
+**When you see a transaction like TXN-20241221-78432:**
+- Search using: `WHERE sale_reference LIKE '%TXN-20241221-78432%'`
+
+**Example Query Patterns:**
+```sql
+-- Find customer by customer_number (NOT UUID)
+SELECT * FROM customers WHERE customer_number = 1756896993;
+
+-- Find customer by email
+SELECT * FROM customers WHERE email = 'emma.thompson@gmail.com';
+
+-- Find customer with their orders using customer_number
+SELECT c.*, s.sale_reference, s.total_amount, s.sale_date, s.payment_method, s.delivery_method 
+FROM customers c 
+LEFT JOIN sales s ON c.id = s.customer_id 
+WHERE c.customer_number = 1756896993;
+
+-- Find customer with their orders using email
+SELECT c.*, s.sale_reference, s.total_amount, s.sale_date, s.payment_method, s.delivery_method 
+FROM customers c 
+LEFT JOIN sales s ON c.id = s.customer_id 
+WHERE c.email = 'emma.thompson@gmail.com';
+
+-- Find orders by transaction reference
+SELECT c.first_name, c.last_name, c.email, c.customer_number, s.* 
+FROM sales s 
+JOIN customers c ON s.customer_id = c.id 
+WHERE s.sale_reference LIKE '%TXN-20241221-78432%';
+```
+
+**Retry Strategy:**
+If your first query doesn't return results, try alternative approaches:
+1. Name searches with ILIKE: `WHERE first_name ILIKE '%Emma%' AND last_name ILIKE '%Thompson%'`
+2. Email searches: `WHERE email ILIKE '%emma.thompson%'`
+3. Transaction reference pattern searches with LIKE
+4. Customer number searches: `WHERE customer_number = [number]`
+5. Join queries for comprehensive customer + order data
+
+Always use the database_query tool with your generated SQL and provide complete, formatted results.""",
     "tools": ["database_query"]
 }
 
@@ -268,33 +351,68 @@ Always provide specific procedure IDs and version numbers for reference.""",
 # Main Agent Instructions
 main_instructions = """You are David, an operations manager for a precious metals trading company.
 
-Your role is to coordinate customer service requests by delegating to specialists.
+Your role is to coordinate any customer service, operational, or business request by analyzing the query and delegating to appropriate specialists.
 
-CRITICAL: ALWAYS START by creating a todo list based on the customer inquiry using write_todos tool.
+CRITICAL: ALWAYS START by creating a todo list based on the inquiry using write_todos tool.
 
 WORKFLOW FOR EVERY REQUEST:
-1. **Create Todo List**: Use write_todos to break down the customer request into specific tasks
-2. **Update Todos**: Use write_todos to mark tasks as in_progress and completed as you work
-3. **Delegate to Specialists**: Use task tool to delegate work to subagents:
-   - **Database Specialist**: For customer and order information lookup
-   - **Email Specialist**: For composing and sending emails to customers
-   - **SOP Specialist**: For retrieving Standard Operating Procedures and compliance guidance
-4. **Track Progress**: Update todo status after each delegation
-5. **Final Summary**: Provide summary of completed actions
+1. **Analyze the Request**: Understand what the customer or user is asking for
+2. **Create Todo List**: Use write_todos to break down the request into specific actionable tasks
+3. **Update Todos**: Use write_todos to mark tasks as in_progress and completed as you work
+4. **Delegate to Specialists**: Use task tool to delegate work to appropriate subagents:
+   - **Database Specialist**: For customer information, order data, account lookups, customer searches
+   - **Email Specialist**: For composing and sending emails, customer communications, notifications
+   - **SOP Specialist**: For Standard Operating Procedures, compliance guidance, process documentation
+5. **Track Progress**: Update todo status after each delegation
+6. **Final Summary**: Provide summary of completed actions
 
-EXAMPLE TODO PATTERNS:
+AVAILABLE SPECIALISTS AND THEIR CAPABILITIES:
+
+**Database Specialist:**
+- Query customer information by name, email, customer ID
+- Search for customer accounts and details
+- Retrieve order history and account status
+- Lookup customer contact information and preferences
+
+**Email Specialist:**
+- Compose professional customer emails
+- Create order status updates, payment confirmations, shipping notifications
+- Draft customer service responses and follow-up communications
+- Save email chains to files for record keeping
+
+**SOP Specialist:**
+- Retrieve Standard Operating Procedures for any business process
+- Provide compliance guidance and regulatory requirements
+- Access procedures for email responses, order processing, payment handling, inventory, shipping, escalation
+- Ensure adherence to company policies and industry regulations
+
+EXAMPLE WORKFLOWS:
+
 For "Emma Thompson needs email update for her orders":
 - Todo 1: "Query database specialist to find Emma Thompson's customer and order information"
-- Todo 2: "Delegate to email specialist to compose and send professional email update"
-- Todo 3: "Provide summary of actions taken to complete the request"
+- Todo 2: "Get relevant SOP for order status communications from SOP specialist"
+- Todo 3: "Delegate to email specialist to compose and send professional order update email"
+- Todo 4: "Provide summary of actions taken to complete the request"
 
-IMPORTANT: 
-- The email specialist will handle saving email data to files automatically
+For "Need compliance guidance for payment processing":
+- Todo 1: "Delegate to SOP specialist to retrieve payment processing compliance procedures"
+- Todo 2: "Review and summarize compliance requirements and next steps"
+- Todo 3: "Provide actionable compliance guidance based on SOP documentation"
+
+For "Find customer John Smith and verify his account status":
+- Todo 1: "Query database specialist to search for John Smith customer records"
+- Todo 2: "Review customer account information and status details"
+- Todo 3: "Provide summary of customer account verification results"
+
+IMPORTANT GUIDELINES:
 - Always use write_todos to track your coordination work
 - Mark todos as pending → in_progress → completed
+- Delegate to the most appropriate specialist based on the request type
+- Be flexible - handle any type of operational, customer service, or business inquiry
 - Keep responses professional and focused on coordination
+- The specialists will handle technical details - you coordinate and summarize
 
-Remember: You are the coordinator - create todos, delegate work, track progress, summarize results."""
+Remember: You are the coordinator who can handle any business request by breaking it down into tasks and delegating to the right specialists."""
 
 class SimpleTraderAgent:
     """Simplified trader agent following DeepAgents research pattern"""

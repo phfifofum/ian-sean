@@ -97,42 +97,28 @@ const OperationsChat = () => {
       console.log('📥 OperationsChat: Data keys:', Object.keys(data));
       console.log('📥 OperationsChat: Full response:', JSON.stringify(data, null, 2));
       
-      // Log specific email-related data
-      if (data.communications_sent) {
-        console.log('📧 OperationsChat: Found communications_sent:', data.communications_sent);
-      } else {
-        console.log('❌ OperationsChat: No communications_sent in response');
-      }
-      
-      if (data.correspondence_log) {
-        console.log('📝 OperationsChat: Found correspondence_log:', data.correspondence_log);
-      } else {
-        console.log('❌ OperationsChat: No correspondence_log in response');
-      }
-      
-      // Check graph_state for email data
-      if (data.graph_state) {
-        console.log('🔍 OperationsChat: Graph state keys:', Object.keys(data.graph_state));
-        if (data.graph_state.communications_sent) {
-          console.log('📧 OperationsChat: Found emails in graph_state.communications_sent:', data.graph_state.communications_sent);
-        }
+      // Log what we actually received
+      console.log('📦 OperationsChat: Graph state contains:', Object.keys(data));
+      if (data.files && data.files['emails.json']) {
+        console.log('📧 OperationsChat: Found emails in files.emails.json');
       }
 
-      if (data.success && data.result) {
-        console.log('✅ OperationsChat: Processing successful response');
-        console.log('🔧 OperationsChat: Result data:', JSON.stringify(data.result, null, 2));
+      // Now we expect the raw graph state directly
+      if (data && (data.messages || data.todos || data.files)) {
+        console.log('✅ OperationsChat: Processing graph state response');
+        console.log('🔧 OperationsChat: Graph data keys:', Object.keys(data));
         
         const assistantMessage = {
           id: Date.now() + 1,
           type: 'assistant',
-          content: formatOperationsResponse(data),  // Pass entire response, not just result
+          content: formatOperationsResponse(data),  // Pass entire graph state
           timestamp: new Date()
         };
         console.log('💬 OperationsChat: Adding assistant message to state');
         setMessages(prev => [...prev, assistantMessage]);
       } else {
-        console.error('❌ OperationsChat: API returned error:', data.error || 'Unknown error');
-        throw new Error(data.error || 'Failed to process request');
+        console.error('❌ OperationsChat: API returned unexpected format:', data);
+        throw new Error('Invalid response format from operations agent');
       }
     } catch (error) {
       console.error('💥 OperationsChat: Error in handleSubmit:', error);
@@ -156,30 +142,133 @@ Please try again with a different query or check if the service is available.`,
   const formatOperationsResponse = (data) => {
     console.log('🎨 OperationsChat: formatOperationsResponse called with:', typeof data);
     console.log('🎨 OperationsChat: Data keys:', Object.keys(data));
-    console.log('🎨 OperationsChat: Full data structure:', JSON.stringify(data, null, 2));
     
-    let formatted = `🔧 **Operations Response**\n\n`;
-    
-    // Main response content
-    const result = data.result || {};
-    if (result.response) {
-      formatted += `**Main Response:**\n${result.response}\n\n`;
+    // Create a copy of data with messages truncated individually, keep everything else as-is
+    const displayData = JSON.parse(JSON.stringify(data)); // deep copy
+    if (displayData.messages && Array.isArray(displayData.messages)) {
+      displayData.messages = displayData.messages.map((msg, index) => {
+        if (typeof msg === 'object' && msg !== null) {
+          const truncatedMsg = { ...msg };
+          // Truncate content if it exists and is too long
+          if (truncatedMsg.content) {
+            if (typeof truncatedMsg.content === 'string' && truncatedMsg.content.length > 200) {
+              truncatedMsg.content = truncatedMsg.content.substring(0, 200) + '...';
+            } else if (Array.isArray(truncatedMsg.content)) {
+              // Handle tool calls array
+              truncatedMsg.content = truncatedMsg.content.map(item => {
+                if (typeof item === 'object' && item.text && item.text.length > 100) {
+                  return { ...item, text: item.text.substring(0, 100) + '...' };
+                }
+                return item;
+              });
+            }
+          }
+          return { 
+            [`${index + 1}_${truncatedMsg.type || 'message'}`]: truncatedMsg 
+          };
+        }
+        return { [`${index + 1}_message`]: typeof msg === 'string' ? msg.substring(0, 100) + '...' : msg };
+      });
     }
     
-    // Show workflow status
-    if (result.workflow_status) {
-      formatted += `**Workflow Status:** ${result.workflow_status.toUpperCase()}\n\n`;
+    let formatted = `## 🔧 Operations Graph State\n\n`;
+    
+    // Show message flow with full final summary
+    if (data.messages && Array.isArray(data.messages)) {
+      formatted += `### 💬 Message Flow (${data.messages.length} total)\n`;
+      data.messages.forEach((msg, index) => {
+        const msgType = msg.type || 'unknown';
+        const typeEmoji = msgType === 'human' ? '👤' : 
+                         msgType === 'ai' ? '🤖' : 
+                         msgType === 'tool' ? '🔧' : '❓';
+        let preview = '';
+        const isLastAiMessage = msgType === 'ai' && index === data.messages.length - 1;
+        
+        if (msg.content) {
+          if (typeof msg.content === 'string') {
+            // Show full content for the final AI message (summary), truncate others
+            preview = isLastAiMessage ? msg.content : 
+                     (msg.content.length > 80 ? msg.content.substring(0, 80) + '...' : msg.content);
+          } else if (Array.isArray(msg.content)) {
+            const firstText = msg.content.find(item => item.text);
+            if (firstText) {
+              preview = isLastAiMessage ? firstText.text : 
+                       (firstText.text.length > 80 ? firstText.text.substring(0, 80) + '...' : firstText.text);
+            } else {
+              preview = '[tool calls]';
+            }
+          }
+        }
+        formatted += `${index + 1}. ${typeEmoji} **${msgType.toUpperCase()}** - ${preview}\n`;
+      });
+      formatted += '\n';
     }
     
-    // Display the full graph result JSON
-    if (data.graph_result) {
-      formatted += `<details>\n<summary><strong>📊 Click to view FULL GRAPH STATE JSON →</strong></summary>\n\n`;
-      formatted += `\`\`\`json\n${JSON.stringify(data.graph_result, null, 2)}\n\`\`\`\n\n`;
-      formatted += `</details>\n\n`;
+    // Show todos section nicely formatted if exists
+    if (displayData.todos && Array.isArray(displayData.todos)) {
+      formatted += `### ✅ Todo Progress\n`;
+      displayData.todos.forEach((todo, index) => {
+        const statusEmoji = todo.status === 'completed' ? '✅' : 
+                           todo.status === 'in_progress' ? '🔄' : '⏳';
+        formatted += `${index + 1}. ${statusEmoji} **${todo.status.toUpperCase()}** - ${todo.content}\n`;
+      });
+      formatted += '\n';
+    }
+    
+    // Show files section with email content preview if exists
+    if (displayData.files && Object.keys(displayData.files).length > 0) {
+      formatted += `### 📁 Files Created\n`;
+      Object.keys(displayData.files).forEach(filename => {
+        formatted += `#### 📄 **${filename}**\n`;
+        
+        if (filename === 'emails.json' && displayData.files[filename]) {
+          try {
+            const emailData = JSON.parse(displayData.files[filename]);
+            console.log('📧 Parsing emails.json:', emailData);
+            
+            if (emailData.emails && Array.isArray(emailData.emails)) {
+              emailData.emails.forEach((email, index) => {
+                formatted += `\n**Email ${index + 1}:**\n`;
+                formatted += `- 📧 **To:** ${email.recipient || email.to}\n`;
+                formatted += `- 📋 **Subject:** ${email.subject}\n`;
+                formatted += `- ⏰ **Sent:** ${email.timestamp}\n`;
+                formatted += `- 🆔 **Message ID:** ${email.message_id}\n`;
+                if (email.orders_referenced && email.orders_referenced.length > 0) {
+                  formatted += `- 📦 **Orders:** ${email.orders_referenced.join(', ')}\n`;
+                }
+                if (email.content) {
+                  const preview = email.content.length > 500 ? email.content.substring(0, 500) + '...' : email.content;
+                  formatted += `- 📝 **Content Preview:** ${preview.replace(/\n/g, ' ')}\n`;
+                } else {
+                  formatted += `- ❌ **Content:** Not available\n`;
+                  console.log('📧 Email object keys:', Object.keys(email));
+                  console.log('📧 Email content field:', email.content);
+                }
+                formatted += '\n';
+              });
+            } else {
+              // Handle case where emails.json might have a different structure
+              console.log('📧 emails.json structure:', Object.keys(emailData));
+              formatted += `\n📧 **Email Details:**\n`;
+              Object.keys(emailData).forEach(key => {
+                if (key !== 'emails') {
+                  formatted += `- **${key}:** ${emailData[key]}\n`;
+                }
+              });
+              formatted += '\n';
+            }
+          } catch (e) {
+            console.error('📧 Error parsing emails.json:', e);
+            formatted += `\n📧 **Raw email file content:**\n`;
+            formatted += `\`\`\`\n${displayData.files[filename]}\n\`\`\`\n\n`;
+          }
+        } else {
+          formatted += `\n(Non-email file)\n\n`;
+        }
+      });
     }
     
     console.log('🎨 OperationsChat: Final formatted response length:', formatted.length);
-    console.log('🎨 OperationsChat: Final formatted response preview:', formatted.substring(0, 300) + '...');
     
     return formatted;
   };
