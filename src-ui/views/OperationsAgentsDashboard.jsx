@@ -44,12 +44,17 @@ const OperationsAgentsDashboard = ({ onNavigate }) => {
       
       <div className="agents-grid">
         {operationsAgents.map((agent) => (
-          <div key={agent.id} className="agent-card">
+          <div key={agent.id} className={`agent-card ${agent.demoOnly ? 'demo-card' : ''}`}>
             <div className="agent-header">
               <h3>{agent.title}</h3>
               <p className="agent-description">{agent.description}</p>
+              {agent.demoOnly && (
+                <div className="demo-badge">
+                  <span>🎯 Demo Showcase</span>
+                </div>
+              )}
             </div>
-            
+
             <div className="agent-features">
               <h4>Key Features:</h4>
               <ul>
@@ -58,12 +63,30 @@ const OperationsAgentsDashboard = ({ onNavigate }) => {
                 ))}
               </ul>
             </div>
-            
-            <button 
-              className="launch-agent-btn"
+
+            {agent.integrationOptions && (
+              <div className="integration-options">
+                <h4>🔌 Integration Options:</h4>
+                <div className="integration-tags">
+                  {agent.integrationOptions.map((option, index) => (
+                    <span key={index} className="integration-tag">{option}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {agent.architecture && (
+              <div className="architecture-info">
+                <h4>🏗️ Architecture:</h4>
+                <p className="architecture-text">{agent.architecture}</p>
+              </div>
+            )}
+
+            <button
+              className={`launch-agent-btn ${agent.demoOnly ? 'demo-btn' : ''}`}
               onClick={() => setActiveAgent(agent.id)}
             >
-              Launch Operations Agent
+              {agent.demoOnly ? 'View Demo Scenario' : 'Launch Operations Agent'}
             </button>
           </div>
         ))}

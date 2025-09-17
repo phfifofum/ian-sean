@@ -184,10 +184,10 @@ const HomePage = ({ onNavigate }) => {
         <div className="hero-content">
           <div className="company-logo">
             <h1>Bullion Agents</h1>
-            <div className="tagline">Specialist Services | AI Platform | Ecosystem</div>
+            <div className="tagline">Bullion specialists | AI Platform | Ecosystem</div>
           </div>
           <div className="hero-description">
-            <p>Your digital partner in a physical industry</p>
+            <p>Your AI and data partner in a physical industry</p>
           </div>
           <div className="scroll-indicator" onClick={scrollToNextSection}>
             <div className="scroll-arrow">
@@ -230,8 +230,8 @@ const HomePage = ({ onNavigate }) => {
             {[
               { IconComponent: CpuChipIcon, title: 'AI and Machine Learning', desc: 'AI agents, workflow automation and data solutions', iconColor: '#990F3D' },
               { IconComponent: ChartBarIcon, title: 'Analytics & Dashboard Design', desc: 'Business intelligence with Power BI and data warehousing solutions', iconColor: '#889CE7' },
+              { IconComponent: CogIcon, title: 'Business MGMT Software', desc: 'Operational systems for dealers, mints, refineries, logistics and finance', iconColor: '#990F3D' },
               { IconComponent: ShoppingCartIcon, title: 'E-commerce Systems', desc: 'Bullion specific e-commerce solutions', iconColor: '#54463B' },
-              { IconComponent: CogIcon, title: 'Business MGMT Software', desc: 'Operational systems for dealers, mints and refineries', iconColor: '#990F3D' },
               { IconComponent: ArrowPathIcon, title: 'Digital Transformation', desc: 'Deep expertise in bullion operations and software for complicated technical transformation work', iconColor: '#889CE7' },
               { IconComponent: DocumentTextIcon, title: 'Management & Change Consultancy', desc: 'Strategic guidance & implementation', iconColor: '#54463B' }
             ].map((service, index) => (

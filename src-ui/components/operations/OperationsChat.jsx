@@ -3,6 +3,7 @@ import MessageBubble from '../shared/MessageBubble';
 import InputField from '../shared/InputField';
 import CustomerServiceScenarioModal from './CustomerServiceScenarioModal';
 import OperationsWorkflowDemo from './OperationsWorkflowDemo';
+import AIPrioritizationDemo from './AIPrioritizationDemo';
 import davidImage from '../../assets/male_2.png';
 
 const OperationsChat = () => {
@@ -13,6 +14,7 @@ const OperationsChat = () => {
   const [showScenarioModal, setShowScenarioModal] = useState(false);
   const [scenarioType, setScenarioType] = useState(null);
   const [showOperationsDemo, setShowOperationsDemo] = useState(false);
+  const [showLogisticsDemo, setShowLogisticsDemo] = useState(false);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -440,7 +442,7 @@ Please try again with a different query or check if the service is available.`,
           </div>
           
           {/* Demo Button */}
-          <button 
+          <button
             onClick={() => setShowOperationsDemo(true)}
             disabled={isLoading}
             style={{
@@ -463,6 +465,31 @@ Please try again with a different query or check if the service is available.`,
           >
             Demo
           </button>
+
+          {/* Logistics Demo Button */}
+          <button
+            onClick={() => setShowLogisticsDemo(true)}
+            disabled={isLoading}
+            style={{
+              backgroundColor: '#FF6B35',
+              color: 'white',
+              border: 'none',
+              padding: '12px 20px',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '0.9rem',
+              fontWeight: '600',
+              transition: 'all 0.3s ease',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              opacity: isLoading ? '0.6' : '1'
+            }}
+            onMouseOver={(e) => !isLoading && (e.target.style.backgroundColor = '#E55A2B')}
+            onMouseOut={(e) => !isLoading && (e.target.style.backgroundColor = '#FF6B35')}
+          >
+            Logistics Demo
+          </button>
         </div>
       </div>
 
@@ -478,6 +505,12 @@ Please try again with a different query or check if the service is available.`,
       <OperationsWorkflowDemo
         isOpen={showOperationsDemo}
         onClose={() => setShowOperationsDemo(false)}
+      />
+
+      {/* AI Prioritization Logistics Demo */}
+      <AIPrioritizationDemo
+        isOpen={showLogisticsDemo}
+        onClose={() => setShowLogisticsDemo(false)}
       />
 
     </div>
