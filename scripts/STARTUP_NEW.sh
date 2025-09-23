@@ -140,12 +140,33 @@ else
     print_success "Environment configuration already exists"
 fi
 
-# Step 6: Stop any existing containers
+# Step 6: Kill any processes using ports 3000 and 8000
+print_status "🧹 Cleaning up ports 3000 and 8000..."
+
+# Kill processes on port 3000 (frontend)
+if lsof -ti:3000 > /dev/null 2>&1; then
+    print_status "Killing process on port 3000..."
+    lsof -ti:3000 | xargs kill -9 || true
+    print_success "Port 3000 cleaned"
+else
+    print_status "Port 3000 is free"
+fi
+
+# Kill processes on port 8000 (backend)
+if lsof -ti:8000 > /dev/null 2>&1; then
+    print_status "Killing process on port 8000..."
+    lsof -ti:8000 | xargs kill -9 || true
+    print_success "Port 8000 cleaned"
+else
+    print_status "Port 8000 is free"
+fi
+
+# Step 7: Stop any existing containers
 print_status "🛑 Stopping any existing containers..."
 docker-compose -f docker-compose.dev.yml down -v || true
 print_success "Existing containers stopped"
 
-# Step 7: Start all database services
+# Step 8: Start all database services
 print_status "🐳 Starting Docker services (PostgreSQL, Neo4j, Elasticsearch, Redis)..."
 docker-compose -f docker-compose.dev.yml up -d
 
@@ -158,7 +179,7 @@ print_status "  - Kibana:        localhost:5601"
 print_status "  - Redis:         localhost:6379"
 print_status "  - PgAdmin:       localhost:5050"
 
-# Step 8: Wait for services to be ready
+# Step 9: Wait for services to be ready
 print_status "⏳ Waiting for services to be ready..."
 
 # Wait for PostgreSQL
@@ -178,7 +199,7 @@ wait_for_service "Redis" "docker exec \$(docker ps -q -f name=redis) redis-cli p
 
 print_success "All services are ready!"
 
-# Step 9: Initialize PostgreSQL database schema
+# Step 10: Initialize PostgreSQL database schema
 print_status "🗃️  Initializing PostgreSQL database schema..."
 
 if [ -f "migrations/99-run-all-tables.sql" ]; then
@@ -197,7 +218,7 @@ else
     exit 1
 fi
 
-# Step 10: Verify database setup
+# Step 11: Verify database setup
 print_status "✅ Verifying database setup..."
 PGPASSWORD=devpassword psql -h localhost -p 5432 -U saas_user -d saas_agents -c "\dt" > /dev/null 2>&1
 if [ $? -eq 0 ]; then
@@ -207,11 +228,11 @@ else
     exit 1
 fi
 
-# Step 11: Install Playwright browsers (if needed)
+# Step 12: Install Playwright browsers (if needed)
 print_status "🌐 Installing Playwright browsers..."
 playwright install || print_warning "Playwright browser installation failed (may not be critical)"
 
-# Step 12: Final setup verification
+# Step 13: Final setup verification
 print_status "🔍 Running final setup verification..."
 
 # Check Python imports
@@ -222,7 +243,7 @@ python3 -c "import src; print('✓ Python modules can be imported')" || {
 
 print_success "Setup verification completed!"
 
-# Step 13: Display startup information
+# Step 14: Display startup information
 echo ""
 print_success "🎉 Bullion Agents KYC System is ready!"
 echo ""
