@@ -106,8 +106,14 @@ print_success "Virtual environment activated"
 
 # Step 4: Install Python dependencies
 print_status "📦 Installing Python dependencies..."
-pip install --upgrade pip
-pip install -e .
+if command_exists uv; then
+    uv sync
+    print_success "Dependencies installed with uv"
+else
+    print_warning "uv not found, falling back to pip..."
+    pip install --upgrade pip
+    pip install -e .
+fi
 print_success "Python dependencies installed"
 
 # Step 4b: Install Node.js dependencies for frontend
