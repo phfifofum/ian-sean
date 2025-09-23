@@ -171,7 +171,10 @@ wait_for_service "Elasticsearch" "curl -s http://localhost:9200/_cluster/health"
 wait_for_service "Neo4j" "curl -s http://localhost:7474/"
 
 # Wait for Redis (skip if fails - not critical)
-wait_for_service "Redis" "redis-cli -h localhost -p 6379 ping" || print_warning "Redis health check failed, but continuing..."
+wait_for_service "Redis" "docker exec \$(docker ps -q -f name=redis) redis-cli ping 2>/dev/null" || {
+    print_warning "Redis CLI check failed, testing with netcat..."
+    wait_for_service "Redis" "nc -z localhost 6379" || print_warning "Redis health check failed, but continuing..."
+}
 
 print_success "All services are ready!"
 
