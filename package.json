@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "concurrently \"npm run frontend\" \"npm run backend\"",
     "frontend": "vite",
-    "backend": "python src/main.py",
+    "backend": "source .venv/bin/activate && python src/main.py",
     "build": "vite build",
     "preview": "vite preview",
     "install-deps": "npm install && pip install -r requirements.txt"
