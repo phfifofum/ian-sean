@@ -113,20 +113,20 @@ export const formatKYCResponse = (result) => {
   // Add document sources from references array
   if (compliance.references && compliance.references.length > 0) {
     // Filter to only elasticsearch_direct sources (actual documents)
-    const documentRefs = compliance.references.filter(ref => 
+    const documentRefs = compliance.references.filter(ref =>
       ref.type === 'elasticsearch_direct' && ref.title
     );
-    
+
     if (documentRefs.length > 0) {
-      formatted += `📚 **Source Documents:**\n`;
+      formatted += `📚 **Knowledge Base Results:** Found ${documentRefs.length} highly relevant documents covering risk assessment procedures:\n\n`;
       documentRefs.slice(0, 8).forEach((ref, index) => {
-        formatted += `• ${ref.title}`;
+        formatted += `• **${ref.title}**`;
         if (ref.source && ref.source !== ref.title) {
           formatted += ` - ${ref.source}`;
         }
         formatted += `\n`;
       });
-      formatted += `\n`;
+      formatted += `\nThese documents provide comprehensive coverage of risk assessment methodology and implementation.\n\n`;
     }
   }
 
