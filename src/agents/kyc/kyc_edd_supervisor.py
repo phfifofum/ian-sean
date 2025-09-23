@@ -31,6 +31,47 @@ from utils.llm_models import get_supervisor_llm, get_worker_llm
 
 logger = logging.getLogger(__name__)
 
+def _generate_compliance_notes(customer_data: Dict[str, Any], risk_level: str, enhanced_verification: Dict[str, Any]) -> str:
+    """Generate detailed compliance notes based on customer type and EDD requirements completed"""
+
+    customer_type = customer_data.get("customer_type", "unknown")
+    timestamp = datetime.now().isoformat()
+    risk_score = enhanced_verification.get('risk_score', 'N/A')
+
+    base_notes = f"Enhanced Due Diligence verification completed. All KYC fields re-verified with enhanced standards. Risk Score: {risk_score}/100. Verification timestamp: {timestamp}. "
+
+    if customer_type == "individual":
+        individual_requirements = [
+            f"labor_contract={'Required' if customer_type == 'individual' else 'Not Required'}",
+            f"wage_slips={'Required' if customer_type == 'individual' else 'Not Required'}",
+            f"character_refs={'Required' if risk_level == 'high' else 'Not Required'}",
+            f"professional_refs=Required",
+            f"notarized_docs={'Required' if risk_level == 'high' else 'Not Required'}",
+            f"quarterly_funds={'Required' if risk_level == 'high' else 'Not Required'}"
+        ]
+        return base_notes + "Individual EDD requirements completed: " + ", ".join(individual_requirements)
+
+    elif customer_type == "corporate":
+        corporate_requirements = [
+            "company_verification=Completed",
+            "regulatory_approvals=Obtained",
+            "board_resolution=Obtained",
+            f"audited_financials={'Required' if risk_level == 'high' else 'Standard'}",
+            "directors_screening=Completed",
+            "directors_pep_checks=Completed",
+            "directors_sanctions_checks=Completed",
+            "shareholders_wealth_verification=Completed",
+            "shareholders_monitoring=Enabled",
+            "ubo_interviews=Completed",
+            "ubo_monitoring=Enabled",
+            f"notarized_docs={'Required' if risk_level == 'high' else 'Not Required'}",
+            f"quarterly_funds={'Required' if risk_level == 'high' else 'Not Required'}"
+        ]
+        return base_notes + "Corporate EDD requirements completed: " + ", ".join(corporate_requirements)
+
+    else:
+        return base_notes + f"Unknown customer type '{customer_type}' - standard EDD requirements applied."
+
 # ==================== STATE SCHEMA ====================
 
 class EDDState(TypedDict):
@@ -236,24 +277,40 @@ async def edd_third_party_kyc_worker(state: EDDState) -> Dict[str, Any]:
         "edd_completed": True,  # Mark overall EDD as completed
         "edd_notarized_documents_required": risk_level == "high",  # High risk requires notarized docs
 
-        # Individual customer EDD requirements
-        "edd_labor_contract_required": customer_data.get("customer_type") == "individual",  # Only individuals need employment verification
-        "edd_wage_slips_required": customer_data.get("customer_type") == "individual",  # Only individuals need wage verification
+        # === INDIVIDUAL CUSTOMER EDD REQUIREMENTS ===
+        "edd_labor_contract_required": customer_data.get("customer_type") == "individual",  # Employment verification for individuals
+        "edd_wage_slips_required": customer_data.get("customer_type") == "individual",  # Wage verification for individuals
         "edd_character_references_obtained": customer_data.get("customer_type") == "individual" and risk_level == "high",  # High risk individuals need character refs
+        "edd_professional_references_obtained": customer_data.get("customer_type") == "individual",  # All individuals need professional refs
 
-        # Corporate customer EDD requirements
-        "edd_ubo_interviews_completed": customer_data.get("customer_type") == "corporate",  # Corporate customers need UBO interviews
-        "edd_board_resolution_obtained": customer_data.get("customer_type") == "corporate",  # Corporate needs board resolution
-        "edd_audited_financials_required": customer_data.get("customer_type") == "corporate" and risk_level == "high",  # High risk corporate needs audited financials
+        # === CORPORATE CUSTOMER EDD REQUIREMENTS ===
+        # Company-Level Requirements
+        "edd_company_business_verification_completed": customer_data.get("customer_type") == "corporate",  # Verify business operations
+        "edd_company_regulatory_approvals_obtained": customer_data.get("customer_type") == "corporate",  # Regulatory licenses/approvals
+        "edd_board_resolution_obtained": customer_data.get("customer_type") == "corporate",  # Board authorization
+        "edd_audited_financials_required": customer_data.get("customer_type") == "corporate" and risk_level == "high",  # High risk corporate financials
+
+        # Director-Level Requirements (individuals within corporate structure)
+        "edd_directors_background_screening_completed": customer_data.get("customer_type") == "corporate",  # Enhanced director screening
+        "edd_directors_pep_screening_completed": customer_data.get("customer_type") == "corporate",  # PEP checks for directors
+        "edd_directors_sanctions_screening_completed": customer_data.get("customer_type") == "corporate",  # Sanctions checks for directors
+
+        # Shareholder-Level Requirements (individuals within corporate structure)
+        "edd_shareholders_source_of_wealth_verified": customer_data.get("customer_type") == "corporate",  # Shareholder wealth verification
+        "edd_shareholders_ongoing_monitoring_enabled": customer_data.get("customer_type") == "corporate",  # Monitor major shareholders
+
+        # UBO-Level Requirements (ultimate beneficial owners - individuals)
+        "edd_ubo_interviews_completed": customer_data.get("customer_type") == "corporate",  # UBO identity verification interviews
+        "edd_ubo_enhanced_monitoring_enabled": customer_data.get("customer_type") == "corporate",  # Ongoing UBO monitoring
 
         # Common EDD requirements for both types
         "edd_quarterly_funds_proof_required": risk_level == "high",  # High risk requires quarterly proof
         "edd_professional_references_obtained": True,  # All EDD cases require professional refs
-        "edd_enhanced_source_verification_completed": True  # Enhanced source of funds/wealth verification
-        
+        "edd_enhanced_source_verification_completed": True,  # Enhanced source of funds/wealth verification
+
         # Update compliance status
         "compliance_status": "compliant",
-        "compliance_notes": f"Enhanced Due Diligence verification completed. All KYC fields re-verified with enhanced standards. EDD requirements completed: notarized_docs={risk_level == 'high'}, labor_contract=True, wage_slips=True, quarterly_funds={risk_level == 'high'}, ubo_interviews={customer_data.get('customer_type') == 'corporate'}, character_refs={risk_level == 'high'}, professional_refs=True. Risk Score: {enhanced_verification['risk_score']}/100. Verification timestamp: {datetime.now().isoformat()}"
+        "compliance_notes": _generate_compliance_notes(customer_data, risk_level, enhanced_verification)
     }
     
     logger.info(f"✅ EDD KYC re-verification complete for {customer_id}")

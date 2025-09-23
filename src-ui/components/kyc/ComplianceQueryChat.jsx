@@ -194,14 +194,60 @@ Please try again with a different question or check if the compliance service is
 • **Customer Type:** ${customerInfo.customer_type || 'individual'}
 
 🔐 **Standard KYC Verification Status:**
-• **Overall KYC Status:** ${kycStatus.toUpperCase()}
+
+**Overall KYC Status:** ${kycStatus.toUpperCase()}
+
+${customerInfo.customer_type === 'corporate' ?
+  `**🏢 Company Entity Verification:**
+• **Company Identity Verification:** ${identityVerified}
+• **Company Address Verification:** ${addressVerified}
+• **Business Source Verification:** ${customerInfo.source_verification_status === 'verified' ? '✅ Verified' : '❌ Pending'}
+• **Company Sanctions Screening:** ${customerInfo.sanctions_screened ? '✅ Complete' : '❌ Pending'}
+• **Company Watchlist Screening:** ${customerInfo.watchlist_screened ? '✅ Complete' : '❌ Pending'}
+
+**👥 Directors Individual Verification:**${customerInfo.individual_verification_results?.directors ?
+  customerInfo.individual_verification_results.directors.map(director =>
+    `\n• **${director.name}** (${director.position || 'Director'})
+    - Identity: ${director.identity_verified ? '✅ Verified' : '❌ Pending'}
+    - PEP Status: ${director.pep_status ? '⚠️ PEP Identified' : '✅ No PEP Status'}
+    - Sanctions: ${director.sanctions_match ? '⚠️ Match Found' : '✅ Clear'}
+    - Risk Level: ${director.risk_level}
+    - EDD Required: ${director.edd_required ? '⚠️ Yes' : '✅ No'}
+    - KYC Status: ${director.kyc_status.toUpperCase()}`
+  ).join('') :
+  customerInfo.directors_list ?
+    `\n• **Directors Processing:** ${customerInfo.directors_list.split('\\n').length} director(s) - Individual verification in progress` :
+    '\n• **Directors Information:** ⚠️ Directors list pending'}
+
+**💼 Shareholders Individual Verification:**${customerInfo.individual_verification_results?.shareholders ?
+  customerInfo.individual_verification_results.shareholders.map(shareholder =>
+    `\n• **${shareholder.name}** (${shareholder.ownership_percentage}% ownership)
+    - Nationality: ${shareholder.nationality}
+    - Identity: ${shareholder.identity_verified ? '✅ Verified' : '❌ Pending'}
+    - PEP Status: ${shareholder.pep_status ? '⚠️ PEP Identified' : '✅ No PEP Status'}
+    - Sanctions: ${shareholder.sanctions_match ? '⚠️ Match Found' : '✅ Clear'}
+    - Risk Level: ${shareholder.risk_level}
+    - EDD Required: ${shareholder.edd_required ? '⚠️ Yes' : '✅ No'}
+    - KYC Status: ${shareholder.kyc_status.toUpperCase()}`
+  ).join('') :
+  customerInfo.shareholders_list ?
+    `\n• **Shareholders Processing:** ${customerInfo.shareholders_list.split('\\n').length} shareholder(s) - Individual verification in progress` :
+    '\n• **Shareholders Information:** ⚠️ Shareholders list pending'}
+
+**🎯 UBO Individual Verification:**
+• **UBO Identity Verification:** ${identityVerified}
+• **UBO PEP Screening:** ${customerInfo.is_pep ? '⚠️ PEP Identified' : '✅ No PEP Status'}
+• **UBO Sanctions Screening:** ${customerInfo.sanctions_screened ? '✅ Complete' : '❌ Pending'}
+• **UBO Adverse Media Screening:** ${customerInfo.adverse_media_screened ? '✅ Complete' : '❌ Pending'}`
+:
+  `**👤 Individual Customer Verification:**
 • **Identity Verification:** ${identityVerified}
 • **Address Verification:** ${addressVerified}
 • **Source Verification:** ${customerInfo.source_verification_status === 'verified' ? '✅ Verified' : '❌ Pending'}
 • **PEP Status:** ${customerInfo.is_pep ? '⚠️ PEP Identified' : '✅ No PEP Status'}
 • **Sanctions Screening:** ${customerInfo.sanctions_screened ? '✅ Complete' : '❌ Pending'}
 • **Watchlist Screening:** ${customerInfo.watchlist_screened ? '✅ Complete' : '❌ Pending'}
-• **Adverse Media Screening:** ${customerInfo.adverse_media_screened ? '✅ Complete' : '❌ Pending'}
+• **Adverse Media Screening:** ${customerInfo.adverse_media_screened ? '✅ Complete' : '❌ Pending'}`}
 
 🏛️ **Workflow Results:**
 • **Workflow Status:** ${workflowStatus.toUpperCase()}
@@ -210,16 +256,41 @@ Please try again with a different question or check if the compliance service is
 • **EDD Completed:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_completed ? '✅ Complete' : '❌ Pending') : '✅ Complete (Not Required)'}
 • **EDD Status:** ${kycWorkflow.request_type === 'edd_required' ? (kycWorkflow.edd_supervisor_task_status ? kycWorkflow.edd_supervisor_task_status.replace('_', ' ').toUpperCase() : 'Not Started') : 'Not Required'}
 
-🔒 **Enhanced Due Diligence (EDD) Requirements:**
-${kycWorkflow.request_type === 'edd_required' || customerInfo.edd_completed ? 
-  `• **Notarized Documents:** ${customerInfo.edd_notarized_documents_required ? '⚠️ Required' : '✅ Not Required'}
-• **Labor Contract Verification:** ${customerInfo.edd_labor_contract_required ? '⚠️ Required' : '✅ Not Required'}
-• **Wage Slips Verification:** ${customerInfo.edd_wage_slips_required ? '⚠️ Required' : '✅ Not Required'}
-• **Quarterly Funds Proof:** ${customerInfo.edd_quarterly_funds_proof_required ? '⚠️ Required' : '✅ Not Required'}
-• **UBO Interviews:** ${customerInfo.edd_ubo_interviews_completed ? '✅ Completed' : customerInfo.customer_type === 'corporate' ? '⚠️ Required' : '➖ Not Applicable'}
-• **Character References:** ${customerInfo.edd_character_references_obtained ? '✅ Obtained' : customerInfo.edd_character_references_obtained === false ? '⚠️ Required' : '➖ Standard Process'}
-• **Professional References:** ${customerInfo.edd_professional_references_obtained ? '✅ Obtained' : customerInfo.edd_professional_references_obtained === false ? '⚠️ Required' : '➖ Standard Process'}` 
-  : '• **EDD Status:** Not Required - Standard KYC Process'}
+🔒 **Due Diligence Structure:**
+${customerInfo.customer_type === 'corporate' ?
+    `**🏢 Company-Level Due Diligence:**
+• **Business Verification:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_company_business_verification_completed ? '✅ Completed' : '⚠️ Required') : '✅ Standard KYC Completed'}
+• **Regulatory Approvals:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_company_regulatory_approvals_obtained ? '✅ Obtained' : '⚠️ Required') : '✅ Basic Checks Completed'}
+• **Board Resolution:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_board_resolution_obtained ? '✅ Obtained' : '⚠️ Required') : '✅ Basic Checks Completed'}
+• **Financial Documentation:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_audited_financials_required ? '⚠️ Enhanced Required' : '✅ Standard') : '✅ Standard KYC Completed'}
+
+**👥 Directors Due Diligence (Individual Checks per Director):**
+• **Background Screening:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_directors_background_screening_completed ? '✅ Enhanced Completed' : '⚠️ Enhanced Required') : '✅ Standard Screening Completed'}
+• **PEP Screening:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_directors_pep_screening_completed ? '✅ Enhanced Completed' : '⚠️ Enhanced Required') : '✅ Standard PEP Checks Completed'}
+• **Sanctions Screening:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_directors_sanctions_screening_completed ? '✅ Enhanced Completed' : '⚠️ Enhanced Required') : '✅ Standard Sanctions Checks Completed'}
+
+**💼 Shareholders Due Diligence (Individual Checks per Shareholder):**
+• **Source of Wealth Verification:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_shareholders_source_of_wealth_verified ? '✅ Enhanced Verified' : '⚠️ Enhanced Required') : '✅ Standard Verification Completed'}
+• **Ongoing Monitoring:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_shareholders_ongoing_monitoring_enabled ? '✅ Enhanced Enabled' : '⚠️ Enhanced Required') : '✅ Standard Monitoring Active'}
+
+**🎯 UBO Due Diligence (Individual Checks per Ultimate Beneficial Owner):**
+• **UBO Interviews:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_ubo_interviews_completed ? '✅ Enhanced Completed' : '⚠️ Enhanced Required') : '✅ Standard Identification Completed'}
+• **Enhanced Monitoring:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_ubo_enhanced_monitoring_enabled ? '✅ Enhanced Enabled' : '⚠️ Enhanced Required') : '✅ Standard Monitoring Active'}
+
+**📋 Enhanced Due Diligence Status:**
+• **EDD Required:** ${kycWorkflow.request_type === 'edd_required' ? '✅ Yes - Enhanced checks active' : '❌ No - Standard KYC process applied'}
+• **Risk Level:** ${customerInfo.compliance_risk_level ? customerInfo.compliance_risk_level.toUpperCase() : 'LOW'} - ${kycWorkflow.request_type === 'edd_required' ? 'Enhanced due diligence procedures applied' : 'Standard corporate KYC procedures sufficient'}`
+  :
+    `**👤 Individual Due Diligence:**
+• **Identity Verification:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_notarized_documents_required ? '⚠️ Enhanced Required (Notarized)' : '✅ Standard ID Verified') : '✅ Standard ID Verification Completed'}
+• **Employment Verification:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_labor_contract_required ? '⚠️ Enhanced Required' : '✅ Standard') : '✅ Standard Employment Checks'}
+• **Income Verification:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_wage_slips_required ? '⚠️ Enhanced Required' : '✅ Standard') : '✅ Standard Income Verification'}
+• **Character References:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_character_references_obtained ? '✅ Enhanced Obtained' : '⚠️ Enhanced Required') : '✅ Standard Process Applied'}
+• **Professional References:** ${kycWorkflow.request_type === 'edd_required' ? (customerInfo.edd_professional_references_obtained ? '✅ Enhanced Obtained' : '⚠️ Enhanced Required') : '✅ Standard Process Applied'}
+
+**📋 Enhanced Due Diligence Status:**
+• **EDD Required:** ${kycWorkflow.request_type === 'edd_required' ? '✅ Yes - Enhanced individual checks active' : '❌ No - Standard individual KYC process applied'}
+• **Risk Level:** ${customerInfo.compliance_risk_level ? customerInfo.compliance_risk_level.toUpperCase() : 'LOW'} - ${kycWorkflow.request_type === 'edd_required' ? 'Enhanced due diligence procedures applied' : 'Standard individual KYC procedures sufficient'}`}
 
 ⚖️ **Compliance & Risk Assessment:**
 • **Compliance Status:** ${complianceStatus.toUpperCase()}

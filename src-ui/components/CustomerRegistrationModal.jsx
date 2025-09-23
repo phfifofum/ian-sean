@@ -21,6 +21,18 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
     incorporation_date: '',
     jurisdiction_of_incorporation: '',
     company_registration_number: '',
+    nature_of_business: '',
+    entity_type: '',
+    other_countries_business_transacted: '',
+
+    // Corporate structure
+    primary_contact_name: '',
+    primary_contact_position: '',
+    primary_contact_nationality: '',
+    directors_list: '',
+    shareholders_list: '',
+    has_kyc_procedures: false,
+    has_aml_procedures: false,
     
     // Contact information (required)
     email: '',
@@ -131,7 +143,12 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
     // Add corporate fields if needed
     if (customerType === 'corporate') {
       visibleFields = visibleFields.filter(f => !['first_name', 'last_name', 'date_of_birth', 'gender', 'place_of_birth'].includes(f));
-      visibleFields.push('company_name', 'incorporation_date', 'jurisdiction_of_incorporation', 'company_registration_number');
+      visibleFields.push(
+        'company_name', 'incorporation_date', 'jurisdiction_of_incorporation', 'company_registration_number',
+        'nature_of_business', 'entity_type', 'other_countries_business_transacted',
+        'primary_contact_name', 'primary_contact_position', 'primary_contact_nationality',
+        'directors_list', 'shareholders_list', 'has_kyc_procedures', 'has_aml_procedures'
+      );
     }
 
     return visibleFields;
@@ -820,6 +837,39 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                       placeholder="Describe the company's main business activities"
                       rows="3"
                     />
+                  </div>
+
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="entity_type">Entity Type</label>
+                      <select
+                        id="entity_type"
+                        name="entity_type"
+                        value={formData.entity_type}
+                        onChange={handleInputChange}
+                      >
+                        <option value="">Select entity type</option>
+                        <option value="Limited Company">Limited Company</option>
+                        <option value="Publicly Listed Company">Publicly Listed Company</option>
+                        <option value="Sole Proprietorship">Sole Proprietorship</option>
+                        <option value="Partnership">Partnership</option>
+                        <option value="Trust">Trust</option>
+                        <option value="Protected Cell Company">Protected Cell Company</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="other_countries_business_transacted">Other Countries (Business)</label>
+                      <input
+                        type="text"
+                        id="other_countries_business_transacted"
+                        name="other_countries_business_transacted"
+                        value={formData.other_countries_business_transacted}
+                        onChange={handleInputChange}
+                        placeholder="Countries where business is conducted (or N/A)"
+                      />
+                    </div>
                   </div>
 
                   {/* Corporate Structure Section */}

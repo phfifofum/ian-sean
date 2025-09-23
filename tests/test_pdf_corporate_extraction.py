@@ -134,6 +134,25 @@ async def test_corporate_field_mapping():
     assert "company_name" in mapped_fields, "Company name should be mapped"
     assert mapped_fields["company_name"] == "Bullion Agents", f"Expected 'Bullion Agents', got '{mapped_fields.get('company_name')}'"
 
+    # Verify new corporate structure fields are mapped
+    assert "nature_of_business" in mapped_fields, "Nature of business should be mapped"
+    assert mapped_fields["nature_of_business"] == "Software and Consultancy", f"Expected 'Software and Consultancy', got '{mapped_fields.get('nature_of_business')}'"
+
+    assert "entity_type" in mapped_fields, "Entity type should be mapped"
+    assert mapped_fields["entity_type"] == "Limited Company", f"Expected 'Limited Company', got '{mapped_fields.get('entity_type')}'"
+
+    assert "primary_contact_name" in mapped_fields, "Primary contact name should be mapped"
+    assert mapped_fields["primary_contact_name"] == "Ian", f"Expected 'Ian', got '{mapped_fields.get('primary_contact_name')}'"
+
+    assert "primary_contact_position" in mapped_fields, "Primary contact position should be mapped"
+    assert mapped_fields["primary_contact_position"] == "CEO", f"Expected 'CEO', got '{mapped_fields.get('primary_contact_position')}'"
+
+    assert "directors_list" in mapped_fields, "Directors list should be mapped"
+    assert "shareholders_list" in mapped_fields, "Shareholders list should be mapped"
+
+    assert "has_aml_procedures" in mapped_fields, "AML procedures flag should be mapped"
+    assert mapped_fields["has_aml_procedures"] == True, f"Expected True for AML procedures, got '{mapped_fields.get('has_aml_procedures')}'"
+
     # Verify address fields are mapped (shared fields used for business address)
     assert "address_line1" in mapped_fields, "Business address should be mapped"
     assert mapped_fields["address_line1"] == "Fleet House, New Road", f"Expected 'Fleet House, New Road', got '{mapped_fields.get('address_line1')}'"

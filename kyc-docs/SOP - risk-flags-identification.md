@@ -5,13 +5,24 @@ This guide helps identify specific warning signs that indicate potential money l
 
 ## Customer Behavior Red Flags
 
-### Information Reluctance
-- **Refuses to provide standard identification documents**
-- **Provides conflicting or inconsistent information**
-- **Evasive when asked about business activities or income sources**
-- **Claims documents are unavailable due to "special circumstances"**
-- **Provides photocopies when originals are requested**
-- **Reluctant to meet in person or via video call**
+### Information Reluctance (Active Red Flags)
+
+**IMPORTANT: Missing optional fields in application forms is NOT a red flag. Only active refusal or evasive behavior indicates risk.**
+
+- **Refuses to provide standard identification documents when specifically requested**
+- **Provides conflicting or inconsistent information when questioned directly**
+- **Evasive when asked specific questions about business activities or income sources**
+- **Claims documents are unavailable due to "special circumstances" when asked**
+- **Provides photocopies when originals are specifically requested**
+- **Reluctant to meet in person or via video call when required for verification**
+
+### NOT Red Flags - Normal Application Behavior:
+- **Empty optional form fields** (middle name, secondary phone, employer details, etc.)
+- **Incomplete employment information** for individuals not currently employed
+- **Missing secondary contact details** when primary contact is sufficient
+- **Blank optional address fields** (address line 2, mailing address)
+- **Missing financial details** that are not mandatory for the customer type
+- **Incomplete business information** for individual customers
 
 ### Urgency and Pressure Tactics
 - **Insists on unusually rapid processing of applications**

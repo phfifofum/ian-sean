@@ -30,16 +30,24 @@ We assess customer risk based on:
 - **Medium:** £50,000 - £500,000 annually
 - **High:** Over £500,000 annually
 
-## Enhanced Due Diligence Triggers
+## Enhanced Due Diligence Triggers for Individuals
 
-Extra checks required for:
+**CRITICAL: Missing optional information in forms does NOT trigger EDD. Only confirmed risk indicators require enhanced checks.**
 
-### Always Required:
-- **Politicians and their families** (PEPs)
-- **High-risk countries** (FATF non-compliant)
+### Always Triggers EDD (High Risk):
+- **Confirmed Politicians and their families** (verified PEPs)
+- **Residence in high-risk countries** (FATF non-compliant jurisdictions)
 - **Cash transactions over £8,000**
-- **Unusual transaction patterns**
-- **Negative media coverage**
+- **Sanctions screening matches**
+- **Confirmed negative media coverage** related to financial crimes
+- **Active refusal to provide required documents** when specifically requested
+
+### Never Triggers EDD (Normal Application Behavior):
+- **Missing employer details** for unemployed, retired, or self-employed individuals
+- **Empty optional form fields** (middle name, secondary phone, secondary address)
+- **Incomplete employment history** for students or recent graduates
+- **Missing financial details** that are not mandatory
+- **Blank trading experience fields** for new investors
 
 ### What Enhanced Due Diligence Means:
 - Additional identity verification

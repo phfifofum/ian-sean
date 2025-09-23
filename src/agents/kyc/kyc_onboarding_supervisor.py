@@ -23,6 +23,7 @@ from langchain_core.messages import BaseMessage, SystemMessage, HumanMessage, To
 from langchain_core.tools import tool
 from .kyc_search_tools import search_compliance_policies, search_compliance_policies_expanded
 # Use centralized search tools from kyc_search_tools.py
+from services.kyc.corporate_individual_processor import CorporateIndividualProcessor
 from pydantic import BaseModel, Field
 from enum import Enum
 from utils.llm_models import get_supervisor_llm, get_worker_llm
@@ -656,11 +657,66 @@ async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
     logger.info(f"   compliance_status: {customer_data.get('compliance_status')} → {final_compliance_status}")
     logger.info(f"   compliance_risk_level: {customer_data.get('compliance_risk_level')} → {'high' if edd_required else 'low'}")
     logger.info(f"   edd_completed: {customer_data.get('edd_completed')} → {edd_required}")
-    
+
+    # CORPORATE INDIVIDUAL PROCESSING
+    individual_verification_results = {}
+    if customer_data.get("customer_type") == "corporate":
+        logger.info("🏢 Processing individual verification for corporate structure...")
+
+        try:
+            # Initialize corporate individual processor
+            corporate_processor = CorporateIndividualProcessor()
+
+            # Process all individuals (directors, shareholders, UBOs)
+            individual_results = await corporate_processor.process_corporate_individuals(customer_data)
+
+            # Convert to serializable format for database storage
+            individual_verification_results = {}
+            for category, individuals in individual_results.items():
+                individual_verification_results[category] = []
+                for person in individuals:
+                    person_data = {
+                        'name': person.name,
+                        'role': person.role,
+                        'position': person.position,
+                        'nationality': person.nationality,
+                        'ownership_percentage': person.ownership_percentage,
+                        'identity_verified': person.identity_verified,
+                        'pep_status': person.pep_status,
+                        'sanctions_match': person.sanctions_match,
+                        'adverse_media_found': person.adverse_media_found,
+                        'kyc_status': person.kyc_status,
+                        'edd_required': person.edd_required,
+                        'edd_status': person.edd_status,
+                        'risk_level': person.risk_level,
+                        'individual_risk_factors': person.individual_risk_factors,
+                        'verification_notes': person.verification_notes
+                    }
+                    individual_verification_results[category].append(person_data)
+
+            # Generate summary for logging
+            summary = corporate_processor.generate_individual_verification_summary(individual_results)
+
+            logger.info(f"✅ Corporate individual processing complete:")
+            logger.info(f"   Total individuals processed: {summary['total_individuals_processed']}")
+            logger.info(f"   Directors: {summary['directors_count']}")
+            logger.info(f"   Shareholders: {summary['shareholders_count']}")
+            logger.info(f"   Approved: {summary['approved_count']}")
+            logger.info(f"   Requires EDD: {summary['requires_review_count']}")
+            logger.info(f"   PEPs identified: {summary['pep_identified_count']}")
+
+            # Add individual verification results to customer data
+            updated_customer_data["individual_verification_results"] = individual_verification_results
+
+        except Exception as e:
+            logger.error(f"❌ Corporate individual processing failed: {e}")
+            logger.error("Continuing with standard corporate KYC...")
+            individual_verification_results = {}
+
     return {
         "sumsub_verification": sumsub_response.model_dump(),
         "customer_data": updated_customer_data,
-        "messages": [HumanMessage(content=f"Sumsub KYC verification completed: {sumsub_response.verification_status} (confidence: {sumsub_response.confidence_score:.2f})")]
+        "messages": [HumanMessage(content=f"Sumsub KYC verification completed: {sumsub_response.verification_status} (confidence: {sumsub_response.confidence_score:.2f}){f' | Individual processing: {len(individual_verification_results)} categories processed' if individual_verification_results else ''}")]
     }
 
 # ==================== TWO-WORKER RISK EVALUATION ====================
@@ -816,17 +872,23 @@ Based ONLY on the compliance policies provided above and the customer profile, d
 
 Risk Level Guidelines based on compliance policies:
 
-IMPORTANT: Missing or incomplete information alone should NOT trigger HIGH risk unless there are specific red flags.
+CRITICAL: Missing, empty, or incomplete information should NEVER trigger HIGH or MEDIUM risk by itself.
 
-- HIGH: Customer has ACTIVE risk indicators from policies (PEP status, high-risk countries, suspicious patterns, etc.)
-- MEDIUM: Customer has some elevated factors OR significant information gaps that need clarification
-- LOW: Standard customer profile with minimal risk indicators (missing optional info is acceptable)
+- HIGH: Customer has ACTIVE risk indicators from policies (confirmed PEP status, sanctions matches, high-risk countries with adverse activity, suspicious transaction patterns, etc.)
+- MEDIUM: Customer has verified elevated risk factors from policies (not missing data)
+- LOW: Standard customer profile including customers with missing optional information
 
 Assessment Priorities:
-1. Focus on ACTIVE risk indicators mentioned in policies (PEPs, sanctions, suspicious behavior)
-2. Geographic risk only applies if customer is from high-risk jurisdictions
-3. Missing employment/income information is NORMAL for many customers - don't penalize
-4. Only flag HIGH if there are genuine compliance concerns from the policies
+1. Focus ONLY on CONFIRMED risk indicators from policies (verified PEPs, actual sanctions matches, confirmed suspicious behavior)
+2. Missing data fields (employment, income, secondary phone, etc.) = NORMAL and should result in LOW risk
+3. Empty optional fields (middle name, secondary address, employer details) = ACCEPTABLE and LOW risk
+4. Geographic risk applies ONLY if policies specifically flag the customer's actual location as high-risk
+5. NEVER penalize customers for incomplete applications or missing optional information
+
+Data Quality vs Risk Assessment:
+- Missing optional data = Data quality issue, NOT a risk issue
+- Empty employment fields = Common for many customer types, NOT suspicious
+- Incomplete addresses = Administrative issue, NOT compliance risk
 
 Respond in this exact format:
 

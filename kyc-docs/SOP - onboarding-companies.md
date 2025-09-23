@@ -63,23 +63,51 @@
 - Tobacco/alcohol trading
 - Cash-intensive businesses without clear audit trails
 
-## Enhanced Due Diligence Triggers
+## Corporate Enhanced Due Diligence Framework
 
-### Always Required For:
-- Companies incorporated in high-risk countries
-- Shell companies without clear business purpose
-- Companies with PEP directors or beneficial owners
-- Complex ownership structures that can't be verified
-- Companies in high-risk business sectors
-- Companies with sanctions screening matches
+**CRITICAL: Missing optional company information in forms does NOT trigger EDD. Only confirmed risk indicators require enhanced checks.**
 
-### What Enhanced Due Diligence Includes:
-- Site visits or virtual verification of business premises
-- Enhanced verification of business activities
-- Independent verification of directors and beneficial owners
-- Additional financial documentation
-- Senior management approval
-- Enhanced ongoing monitoring
+### Corporate Due Diligence Levels
+
+#### Level 1: Standard Corporate Due Diligence (Low Risk)
+**Applied to:** Simple UK companies, clear ownership, standard industries
+**Requirements:**
+- Company incorporation verification
+- Director identity verification
+- Basic beneficial ownership identification
+- Standard business activity verification
+
+#### Level 2: Enhanced Corporate Due Diligence (Medium Risk)
+**Applied to:** Complex structures, medium-risk industries, some foreign elements
+**Additional Requirements:**
+- Enhanced director background checks
+- Detailed beneficial ownership mapping
+- Business premises verification
+- Enhanced financial documentation
+- Source of funds verification for major shareholders
+
+#### Level 3: Intensive Corporate Due Diligence (High Risk)
+**Applied to:** High-risk industries, complex international structures, PEP involvement
+**Additional Requirements:**
+- **Company Level:** Independent business verification, regulatory approvals, site visits
+- **Director Level:** Enhanced background screening, PEP checks, sanctions screening
+- **Shareholder Level:** Source of wealth verification, ongoing monitoring
+- **UBO Level:** Full identity verification, enhanced ongoing monitoring
+
+### EDD Triggers for Companies (High Risk Only)
+- **Companies incorporated in high-risk countries** (FATF non-compliant)
+- **Shell companies without verifiable business purpose**
+- **Companies with confirmed PEP directors or beneficial owners**
+- **Complex ownership structures spanning multiple high-risk jurisdictions**
+- **Companies in very high-risk business sectors** (unlicensed financial services, etc.)
+- **Companies with sanctions screening matches**
+
+### NOT EDD Triggers (Normal Company Applications)
+- **Missing optional company details** (registration number, some director details)
+- **Incomplete business descriptions** that can be clarified during onboarding
+- **Empty optional fields** in corporate structure sections
+- **Missing non-mandatory financial information**
+- **Blank secondary contact details** when primary contacts are available
 
 ## Beneficial Ownership Requirements
 
