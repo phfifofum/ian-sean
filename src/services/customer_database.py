@@ -219,10 +219,16 @@ class CustomerDatabaseService:
                 
                 logger.info(f"Generated customer_number: {customer_number}")
                 
+                # Helper function to convert empty strings to None
+                def clean_string_field(value):
+                    if value is None or (isinstance(value, str) and value.strip() == ''):
+                        return None
+                    return value
+
                 # Convert date fields if provided as strings
                 def parse_date_field(date_value):
-                    if not date_value or not isinstance(date_value, str):
-                        return date_value
+                    if not date_value or not isinstance(date_value, str) or date_value.strip() == '':
+                        return None
                     try:
                         # Handle ISO format dates (from frontend)
                         if 'T' in date_value:
@@ -251,7 +257,7 @@ class CustomerDatabaseService:
                     'middle_name': customer_data.get('middle_name'),
                     'last_name': customer_data.get('last_name'),
                     'date_of_birth': date_of_birth,
-                    'gender': customer_data.get('gender'),
+                    'gender': clean_string_field(customer_data.get('gender')),
                     'nationality': customer_data.get('nationality'),
                     'place_of_birth': customer_data.get('place_of_birth'),
                     
@@ -283,15 +289,15 @@ class CustomerDatabaseService:
                     'occupation': customer_data.get('occupation'),
                     'employer_name': customer_data.get('employer_name'),
                     'employer_address': customer_data.get('employer_address'),
-                    'employment_status': customer_data.get('employment_status'),
+                    'employment_status': clean_string_field(customer_data.get('employment_status')),
                     'annual_income': customer_data.get('annual_income'),
                     'source_of_wealth': customer_data.get('source_of_wealth'),
                     'source_of_funds': customer_data.get('source_of_funds'),
                     
                     # Trading Profile
-                    'trading_experience': customer_data.get('trading_experience'),
+                    'trading_experience': clean_string_field(customer_data.get('trading_experience')),
                     'investment_objectives': customer_data.get('investment_objectives'),
-                    'storage_preferences': customer_data.get('storage_preferences'),
+                    'storage_preferences': clean_string_field(customer_data.get('storage_preferences')),
                     'expected_trading_frequency': customer_data.get('expected_trading_frequency'),
                     'expected_monthly_volume': customer_data.get('expected_monthly_volume'),
                     'annual_trading_limit': customer_data.get('annual_trading_limit'),
@@ -323,7 +329,19 @@ class CustomerDatabaseService:
                     'compliance_risk_level': customer_data.get('compliance_risk_level', 'medium'),
                     'compliance_status': customer_data.get('compliance_status', 'pending'),
                     'compliance_notes': customer_data.get('compliance_notes'),
-                    
+
+                    # New Corporate Structure Fields
+                    'nature_of_business': customer_data.get('nature_of_business'),
+                    'primary_contact_name': customer_data.get('primary_contact_name'),
+                    'primary_contact_position': customer_data.get('primary_contact_position'),
+                    'primary_contact_nationality': customer_data.get('primary_contact_nationality'),
+                    'directors_list': customer_data.get('directors_list'),
+                    'shareholders_list': customer_data.get('shareholders_list'),
+                    'has_kyc_procedures': customer_data.get('has_kyc_procedures'),
+                    'has_aml_procedures': customer_data.get('has_aml_procedures'),
+                    'entity_type': customer_data.get('entity_type'),
+                    'other_countries_business_transacted': customer_data.get('other_countries_business_transacted'),
+
                     # Audit Fields
                     'created_by': customer_data.get('created_by', 'system'),
                     'updated_by': customer_data.get('updated_by'),

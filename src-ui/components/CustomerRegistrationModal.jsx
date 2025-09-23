@@ -308,49 +308,41 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
 
   const validateStep = (stepNumber) => {
     const newErrors = {};
-    
+
     switch (stepNumber) {
       case 1: // Setup
         if (!formData.customer_type) newErrors.customer_type = 'Customer type is required';
         if (!formData.compliance_risk_level) newErrors.compliance_risk_level = 'Risk level is required';
         break;
-        
+
       case 2: // Personal/Company
-        if (formData.customer_type === 'individual') {
-          if (!formData.first_name?.trim()) newErrors.first_name = 'First name is required';
-          if (!formData.last_name?.trim()) newErrors.last_name = 'Last name is required';
-        } else {
-          if (!formData.company_name?.trim()) newErrors.company_name = 'Company name is required';
-        }
+        // No required fields for demo - all optional
         break;
-        
+
       case 3: // Contact
         if (!formData.email?.trim()) newErrors.email = 'Email is required';
         if (formData.email && !/\S+@\S+\.\S+/.test(formData.email)) {
           newErrors.email = 'Please enter a valid email address';
         }
         break;
-        
+
       case 4: // Address
-        if (!formData.address_line1?.trim()) newErrors.address_line1 = 'Address is required';
-        if (!formData.city?.trim()) newErrors.city = 'City is required';
-        if (!formData.postal_code?.trim()) newErrors.postal_code = 'Postal code is required';
-        if (!formData.country?.trim()) newErrors.country = 'Country is required';
+        // All address fields are optional for demo
         break;
-        
+
       case 5: // Trading
-        if (!formData.trading_experience) newErrors.trading_experience = 'Trading experience is required';
+        // All trading fields are optional for demo
         break;
-        
+
       case 6: // Employment
-        // Optional validation for employment fields
+        // All employment fields are optional for demo
         break;
-        
+
       case 7: // KYC Status
         // Read-only step, no validation needed
         break;
     }
-    
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -643,7 +635,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                   {isFieldVisible('first_name') && (
                     <div className="form-row">
                       <div className="form-group">
-                        <label htmlFor="first_name">First Name *</label>
+                        <label htmlFor="first_name">First Name</label>
                         <input
                           type="text"
                           id="first_name"
@@ -658,7 +650,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                       
                       {isFieldVisible('last_name') && (
                         <div className="form-group">
-                          <label htmlFor="last_name">Last Name *</label>
+                          <label htmlFor="last_name">Last Name</label>
                           <input
                             type="text"
                             id="last_name"
@@ -763,7 +755,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
               {formData.customer_type === 'corporate' && (
                 <>
                   <div className="form-group">
-                    <label htmlFor="company_name">Company Name *</label>
+                    <label htmlFor="company_name">Company Name</label>
                     <input
                       type="text"
                       id="company_name"
@@ -816,6 +808,115 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                       onChange={handleInputChange}
                       placeholder="Enter company registration number"
                     />
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="nature_of_business">Nature of Business</label>
+                    <textarea
+                      id="nature_of_business"
+                      name="nature_of_business"
+                      value={formData.nature_of_business}
+                      onChange={handleInputChange}
+                      placeholder="Describe the company's main business activities"
+                      rows="3"
+                    />
+                  </div>
+
+                  {/* Corporate Structure Section */}
+                  <div className="form-section">
+                    <h4>Corporate Structure</h4>
+
+                    {/* Primary Contact Person */}
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label htmlFor="primary_contact_name">Primary Contact Name</label>
+                        <input
+                          type="text"
+                          id="primary_contact_name"
+                          name="primary_contact_name"
+                          value={formData.primary_contact_name}
+                          onChange={handleInputChange}
+                          placeholder="Name of main company contact"
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label htmlFor="primary_contact_position">Position/Title</label>
+                        <input
+                          type="text"
+                          id="primary_contact_position"
+                          name="primary_contact_position"
+                          value={formData.primary_contact_position}
+                          onChange={handleInputChange}
+                          placeholder="CEO, Director, etc."
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="primary_contact_nationality">Primary Contact Nationality</label>
+                      <input
+                        type="text"
+                        id="primary_contact_nationality"
+                        name="primary_contact_nationality"
+                        value={formData.primary_contact_nationality}
+                        onChange={handleInputChange}
+                        placeholder="Nationality of primary contact"
+                      />
+                    </div>
+
+                    {/* Directors Information */}
+                    <div className="form-group">
+                      <label htmlFor="directors_list">Directors</label>
+                      <textarea
+                        id="directors_list"
+                        name="directors_list"
+                        value={formData.directors_list}
+                        onChange={handleInputChange}
+                        placeholder="List of directors (Name, Position, Nationality - one per line)"
+                        rows="4"
+                      />
+                    </div>
+
+                    {/* Shareholders Information */}
+                    <div className="form-group">
+                      <label htmlFor="shareholders_list">Shareholders</label>
+                      <textarea
+                        id="shareholders_list"
+                        name="shareholders_list"
+                        value={formData.shareholders_list}
+                        onChange={handleInputChange}
+                        placeholder="List of shareholders (Name, Ownership %, Nationality - one per line)"
+                        rows="4"
+                      />
+                    </div>
+
+                    {/* Compliance Information */}
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label htmlFor="has_kyc_procedures">
+                          <input
+                            type="checkbox"
+                            id="has_kyc_procedures"
+                            name="has_kyc_procedures"
+                            checked={formData.has_kyc_procedures || false}
+                            onChange={(e) => setFormData({...formData, has_kyc_procedures: e.target.checked})}
+                          />
+                          Company has written KYC procedures
+                        </label>
+                      </div>
+                      <div className="form-group">
+                        <label htmlFor="has_aml_procedures">
+                          <input
+                            type="checkbox"
+                            id="has_aml_procedures"
+                            name="has_aml_procedures"
+                            checked={formData.has_aml_procedures || false}
+                            onChange={(e) => setFormData({...formData, has_aml_procedures: e.target.checked})}
+                          />
+                          Company has written AML procedures
+                        </label>
+                      </div>
+                    </div>
                   </div>
                 </>
               )}
@@ -920,7 +1021,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
               <h3>Address Information</h3>
               
               <div className="form-group">
-                <label htmlFor="address_line1">Address Line 1 *</label>
+                <label htmlFor="address_line1">Address Line 1</label>
                 <input
                   type="text"
                   id="address_line1"
@@ -949,7 +1050,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
 
               <div className="form-row">
                 <div className="form-group">
-                  <label htmlFor="city">City *</label>
+                  <label htmlFor="city">City</label>
                   <input
                     type="text"
                     id="city"
@@ -963,7 +1064,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                 </div>
                 
                 <div className="form-group">
-                  <label htmlFor="postal_code">Postal Code *</label>
+                  <label htmlFor="postal_code">Postal Code</label>
                   <input
                     type="text"
                     id="postal_code"
@@ -978,7 +1079,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
               </div>
 
               <div className="form-group">
-                <label htmlFor="country">Country *</label>
+                <label htmlFor="country">Country</label>
                 <select
                   id="country"
                   name="country"
@@ -1094,7 +1195,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
               
               <div className="form-row">
                 <div className="form-group">
-                  <label htmlFor="trading_experience">Trading Experience *</label>
+                  <label htmlFor="trading_experience">Trading Experience</label>
                   <select
                     id="trading_experience"
                     name="trading_experience"

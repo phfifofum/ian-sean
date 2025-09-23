@@ -29,38 +29,83 @@ logger = logging.getLogger(__name__)
 
 
 class BasicCustomerExtraction(BaseModel):
-    """Unified customer information extraction from PDF forms - handles both individual and corporate customers"""
+    """Unified customer information extraction from PDF forms - extracts only fields present in KYC forms"""
 
-    # Individual customer fields
+    # UI field names - Individual customer fields
     first_name: str = Field(
-        description="Individual's first name from the form, empty string if not found or if this is a corporate form"
+        description="First name from Individual form (e.g. 'Sam'), empty string if not found or if this is a corporate form"
     )
     last_name: str = Field(
-        description="Individual's last name from the form, empty string if not found or if this is a corporate form"
+        description="Last name from Individual form (e.g. 'Taylor'), empty string if not found or if this is a corporate form"
     )
 
-    # Corporate customer fields
+    # UI field names - Common address fields (used by both individual and corporate)
+    address_line1: str = Field(
+        description="Street address line 1 - from Individual residential address (e.g. '1 Toad Road') OR Corporate business address (e.g. 'Fleet House, New Road'), empty string if not found"
+    )
+    city: str = Field(
+        description="City - from Individual residential address (e.g. 'London') OR Corporate business address (e.g. 'Lancaster'), empty string if not found"
+    )
+    postal_code: str = Field(
+        description="Postal code - from Individual residential address (e.g. 'EC1 1HT') OR Corporate business address (e.g. 'LA1 1EZ'), empty string if not found"
+    )
+    country: str = Field(
+        description="Country code - from Individual residential address OR Corporate business address (e.g. 'GBR' for UK addresses), empty string if not found"
+    )
+
+    # UI field names - Corporate customer fields
     company_name: str = Field(
-        description="Company or business name from the form, empty string if not found or if this is an individual form"
+        description="Company name from Corporate form (e.g. 'Bullion Agents'), empty string if not found or if this is an individual form"
     )
-    contact_person: str = Field(
-        description="Primary contact person full name (for corporate) or full name (for individual), empty string if not found"
+    incorporation_date: str = Field(
+        description="Date of incorporation from Corporate form (e.g. '28 Jun 2024'), empty string if not found or if this is an individual form"
     )
-
-    # Common fields for both types
-    email: str = Field(
-        description="Email address from the form, empty string if not found"
+    jurisdiction_of_incorporation: str = Field(
+        description="Country/jurisdiction of incorporation from Corporate form (e.g. 'GBR' for UK, 'USA' for United States), empty string if not found or if this is an individual form"
     )
-    phone: str = Field(
-        description="Phone number (business, personal, or primary), empty string if not found"
+    nature_of_business: str = Field(
+        description="Nature of business from Corporate form (e.g. 'Software and Consultancy'), empty string if not found or if this is an individual form"
     )
-    address: str = Field(
-        description="Full mailing or business address (street, city, state, zip), empty string if not found"
+    other_countries_business_transacted: str = Field(
+        description="Other countries in which business is transacted from Corporate form (e.g. 'N/A'), empty string if not found or if this is an individual form"
     )
 
-    # Additional context
+    # Corporate customer fields - Part II: Key Persons
+    primary_contact_name: str = Field(
+        description="Primary contact person name from Corporate form (e.g. 'Ian'), empty string if not found or if this is an individual form"
+    )
+    primary_contact_position: str = Field(
+        description="Primary contact person position from Corporate form (e.g. 'CEO'), empty string if not found or if this is an individual form"
+    )
+    primary_contact_nationality: str = Field(
+        description="Primary contact person nationality from Corporate form (e.g. 'UK'), empty string if not found or if this is an individual form"
+    )
+
+    # Corporate customer fields - Part IV: Company Structure and Internal Compliance
+    entity_type: str = Field(
+        description="Type of corporate entity from Corporate form checkboxes (e.g. 'Limited Company', 'Publicly Listed Company', 'Sole Proprietorship', 'Trust', 'Protected Cell Company'), empty string if not found or if this is an individual form"
+    )
+    has_kyc_procedures: Optional[bool] = Field(
+        description="Whether company has written KYC procedures from Corporate form checkbox (True for Yes, False for No), None if not found or if this is an individual form"
+    )
+    has_aml_procedures: Optional[bool] = Field(
+        description="Whether company has written AML procedures from Corporate form checkbox (True for Yes, False for No), None if not found or if this is an individual form"
+    )
+
+    # Corporate structure information
+    directors_list: str = Field(
+        description="List of company directors from Corporate form Part II (Name, Position, Nationality - format as structured text), empty string if not found or if this is an individual form"
+    )
+    shareholders_list: str = Field(
+        description="List of shareholders from Corporate form Part II (Name, Ownership %, Nationality - format as structured text), empty string if not found or if this is an individual form"
+    )
+
+    # Detection and context
     customer_type_hint: str = Field(
-        description="Based on the document content, is this likely 'individual', 'corporate', or 'unknown' - make your best guess"
+        description="Based on the document content, is this 'individual' or 'corporate' - make your best guess based on form type"
+    )
+    is_pep_flagged: bool = Field(
+        description="Whether any PEP (Politically Exposed Person) information is mentioned in the form, False if none found"
     )
 
 
@@ -87,59 +132,34 @@ class CustomerFormFieldMapper:
             if customer_type not in ["individual", "corporate"]:
                 customer_type = "corporate"  # Default fallback
 
-        # Map based on customer type
-        if customer_type == "corporate":
-            # Corporate customer mapping
-            if extraction.company_name:
-                mapped_data["company_name"] = extraction.company_name
+        # Direct mapping - field names match database and UI exactly, no transformation needed
+        ui_fields = [
+            # Individual fields
+            'first_name', 'last_name',
 
-            # If no company name but we have individual names, this might be a sole proprietorship
-            elif extraction.first_name and extraction.last_name:
-                mapped_data["company_name"] = f"{extraction.first_name} {extraction.last_name}"
-            elif extraction.contact_person:
-                mapped_data["company_name"] = extraction.contact_person
+            # Corporate fields
+            'company_name', 'incorporation_date', 'jurisdiction_of_incorporation',
+            'nature_of_business', 'other_countries_business_transacted',
+            'entity_type',
 
-        else:
-            # Individual customer mapping
-            if extraction.first_name:
-                mapped_data["first_name"] = extraction.first_name
-            if extraction.last_name:
-                mapped_data["last_name"] = extraction.last_name
+            # Primary contact fields
+            'primary_contact_name', 'primary_contact_position', 'primary_contact_nationality',
 
-            # If no individual names but we have contact_person, try to parse it
-            if not extraction.first_name and not extraction.last_name and extraction.contact_person:
-                name_parts = extraction.contact_person.strip().split()
-                if len(name_parts) >= 2:
-                    mapped_data["first_name"] = name_parts[0]
-                    mapped_data["last_name"] = " ".join(name_parts[1:])
-                elif len(name_parts) == 1:
-                    mapped_data["first_name"] = name_parts[0]
+            # Corporate structure fields
+            'directors_list', 'shareholders_list',
 
-        # Common mappings for both types
-        if extraction.email:
-            mapped_data["email"] = extraction.email
+            # Compliance fields
+            'has_kyc_procedures', 'has_aml_procedures',
 
-        if extraction.phone:
-            mapped_data["phone"] = extraction.phone
+            # Address fields (shared)
+            'address_line1', 'city', 'postal_code', 'country'
+        ]
 
-        # Parse address into components if possible
-        if extraction.address:
-            address_lines = extraction.address.split('\n')
-            if len(address_lines) >= 1:
-                mapped_data["address_line1"] = address_lines[0].strip()
-
-            # Try to extract city, state, zip from last line
-            if len(address_lines) >= 2:
-                last_line = address_lines[-1].strip()
-                # Simple pattern for "City, ST ZIP"
-                parts = last_line.split(',')
-                if len(parts) >= 2:
-                    mapped_data["city"] = parts[0].strip()
-                    state_zip = parts[1].strip().split()
-                    if len(state_zip) >= 1:
-                        mapped_data["country"] = "GBR"  # Default for now
-                        if len(state_zip) >= 2:
-                            mapped_data["postal_code"] = state_zip[-1]
+        for field_name in ui_fields:
+            if hasattr(extraction, field_name):
+                field_value = getattr(extraction, field_name)
+                if field_value:  # Only add non-empty fields
+                    mapped_data[field_name] = field_value
 
         # Store detected customer type for reference
         mapped_data["detected_customer_type"] = customer_type
@@ -260,9 +280,9 @@ Extract the information carefully and return structured data."""
 
             logger.info("✅ Successfully extracted data with Claude structured output")
             logger.info(f"📊 Extracted: type_hint={result.customer_type_hint}, "
-                       f"company={bool(result.company_name)}, individual={bool(result.first_name)}, "
-                       f"contact={bool(result.contact_person)}, email={bool(result.email)}, "
-                       f"phone={bool(result.phone)}, address={bool(result.address)}")
+                       f"company={bool(result.company_name)}, individual={bool(result.first_name or result.last_name)}, "
+                       f"primary_contact={bool(result.primary_contact_name)}, "
+                       f"address={bool(result.address_line1)}, city={bool(result.city)}")
 
             return {
                 "success": True,

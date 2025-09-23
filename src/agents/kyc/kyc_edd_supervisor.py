@@ -232,15 +232,24 @@ async def edd_third_party_kyc_worker(state: EDDState) -> Dict[str, Any]:
         "watchlist_screened": True,
         "adverse_media_screened": True,
         
-        # Enhanced Due Diligence (EDD) Fields - Set specific EDD requirements based on risk level
+        # Enhanced Due Diligence (EDD) Fields - Set specific EDD requirements based on customer type and risk level
         "edd_completed": True,  # Mark overall EDD as completed
         "edd_notarized_documents_required": risk_level == "high",  # High risk requires notarized docs
-        "edd_labor_contract_required": True,  # All EDD cases require employment verification
-        "edd_wage_slips_required": True,  # All EDD cases require wage verification  
-        "edd_quarterly_funds_proof_required": risk_level == "high",  # High risk requires quarterly proof
+
+        # Individual customer EDD requirements
+        "edd_labor_contract_required": customer_data.get("customer_type") == "individual",  # Only individuals need employment verification
+        "edd_wage_slips_required": customer_data.get("customer_type") == "individual",  # Only individuals need wage verification
+        "edd_character_references_obtained": customer_data.get("customer_type") == "individual" and risk_level == "high",  # High risk individuals need character refs
+
+        # Corporate customer EDD requirements
         "edd_ubo_interviews_completed": customer_data.get("customer_type") == "corporate",  # Corporate customers need UBO interviews
-        "edd_character_references_obtained": risk_level == "high",  # High risk requires character refs
+        "edd_board_resolution_obtained": customer_data.get("customer_type") == "corporate",  # Corporate needs board resolution
+        "edd_audited_financials_required": customer_data.get("customer_type") == "corporate" and risk_level == "high",  # High risk corporate needs audited financials
+
+        # Common EDD requirements for both types
+        "edd_quarterly_funds_proof_required": risk_level == "high",  # High risk requires quarterly proof
         "edd_professional_references_obtained": True,  # All EDD cases require professional refs
+        "edd_enhanced_source_verification_completed": True  # Enhanced source of funds/wealth verification
         
         # Update compliance status
         "compliance_status": "compliant",

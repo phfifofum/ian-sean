@@ -255,7 +255,10 @@ SUPERVISOR DECISION REQUIRED:
         logger.info("⚖️ Routing to risk evaluation worker - risk assessment not completed")
     else:
         # All stages complete - determine final outcome
-        risk_level = risk_evaluation.get("overall_risk_level", "UNKNOWN")
+        risk_level = risk_evaluation.get("overall_risk_level", "UNKNOWN") if risk_evaluation else "UNKNOWN"
+        # Ensure risk_level is never None
+        if risk_level is None:
+            risk_level = "UNKNOWN"
         
         if risk_level == "LOW":
             task_status = "task_complete"
@@ -439,14 +442,30 @@ Then provide a structured response with the document collection plan."""
             logger.info(f"🔧 LLM made {len(llm_response.tool_calls)} tool call(s) - returning for ToolNode processing")
             for i, tool_call in enumerate(llm_response.tool_calls):
                 logger.info(f"🔧 Tool Call #{i+1}: {tool_call.get('name', 'unknown')} with args: {tool_call.get('args', {})}")
-            
+
             return {
                 "messages": [llm_response]
             }
-        
-        # No tool calls made - use fallback
-        required_documents = ["Government-issued photo ID (passport/driving licence)", "Proof of address (utility bill/bank statement)"]
-        policy_basis = f"Fallback requirements for {customer_type} customer in {customer_country}"
+
+        # NO FALLBACKS - Force policy search if LLM didn't make tool calls
+        logger.error(f"❌ LLM failed to search compliance policies for document requirements")
+        logger.error(f"❌ System requires policy-based requirements from Elasticsearch - no fallbacks allowed")
+
+        # Force a policy search tool call
+        forced_search_call = {
+            "name": "search_compliance_policies",
+            "args": {
+                "query": f"{customer_type} customer document requirements {customer_country} KYC onboarding"
+            }
+        }
+
+        logger.info(f"🔧 Forcing policy search: {forced_search_call}")
+
+        return {
+            "messages": [HumanMessage(content="Forced policy search for document requirements", additional_kwargs={
+                "tool_calls": [forced_search_call]
+            })]
+        }
     
     logger.info(f"📋 Final required documents: {required_documents}")
     logger.info(f"📧 [PLACEHOLDER] Sending document request email to {customer_email}")
@@ -735,18 +754,18 @@ async def assimilate_kyc_results_worker(state: OnboardingState) -> Dict[str, Any
     customer_summary = f"""
     Customer Profile:
     - ID: {customer_id}
-    - Name: {customer_data.get('first_name', '')} {customer_data.get('last_name', '')}
-    - Country: {customer_data.get('country', 'Unknown')}
-    - Nationality: {customer_data.get('nationality', 'Unknown')}
-    - Customer Type: {customer_data.get('customer_type', 'individual')}
-    - Occupation: {customer_data.get('occupation', 'Not specified')}
-    - Employment Status: {customer_data.get('employment_status', 'Not specified')}
-    - Annual Income: {customer_data.get('annual_income', 'Not specified')}
-    - Expected Monthly Volume: {customer_data.get('expected_monthly_volume', 0):,}
-    - PEP Status: {customer_data.get('is_pep', False)}
+    - Name: {(customer_data.get('first_name') or '')} {(customer_data.get('last_name') or '')}
+    - Country: {customer_data.get('country') or 'Unknown'}
+    - Nationality: {customer_data.get('nationality') or 'Unknown'}
+    - Customer Type: {customer_data.get('customer_type') or 'individual'}
+    - Occupation: {customer_data.get('occupation') or 'Not specified'}
+    - Employment Status: {customer_data.get('employment_status') or 'Not specified'}
+    - Annual Income: {customer_data.get('annual_income') or 'Not specified'}
+    - Expected Monthly Volume: {(customer_data.get('expected_monthly_volume') or 0):,}
+    - PEP Status: {customer_data.get('is_pep') or False}
     - Source of Wealth: {(customer_data.get('source_of_wealth') or 'Not specified')[:200]}...
     - Source of Funds: {(customer_data.get('source_of_funds') or 'Not specified')[:200]}...
-    - Trading Experience: {customer_data.get('trading_experience', 'Not specified')}
+    - Trading Experience: {customer_data.get('trading_experience') or 'Not specified'}
     """
     
     # Extract policy guidance from search results
@@ -777,8 +796,9 @@ async def assimilate_kyc_results_worker(state: OnboardingState) -> Dict[str, Any
             else:
                 logger.warning(f"🔍 DEBUG: Policy {i+1} is None!")
     else:
-        logger.info(f"🔍 DEBUG: Using fallback policy guidance")
-        policy_guidance = "No specific compliance policies found for this customer profile."
+        logger.error(f"❌ No compliance policies found for customer profile - system requires policy-based guidance")
+        logger.error(f"❌ Cannot proceed with risk assessment without Elasticsearch policies")
+        policy_guidance = "ERROR: No compliance policies found - risk assessment cannot proceed without policy guidance from Elasticsearch."
     
     # Create risk assessment prompt based on policies
     risk_assessment_prompt = f"""You are a compliance risk assessment specialist. Analyze this customer profile against the compliance policies provided and determine their risk level.
@@ -795,9 +815,18 @@ Based ONLY on the compliance policies provided above and the customer profile, d
 4. POLICY BASIS: Which specific policies informed your decision
 
 Risk Level Guidelines based on compliance policies:
-- HIGH: Customer triggers any high-risk criteria mentioned in the policies (enhanced due diligence required)
-- MEDIUM: Customer has elevated risk factors but not high-risk triggers (enhanced monitoring)
-- LOW: Standard customer profile with no significant risk factors (standard processing)
+
+IMPORTANT: Missing or incomplete information alone should NOT trigger HIGH risk unless there are specific red flags.
+
+- HIGH: Customer has ACTIVE risk indicators from policies (PEP status, high-risk countries, suspicious patterns, etc.)
+- MEDIUM: Customer has some elevated factors OR significant information gaps that need clarification
+- LOW: Standard customer profile with minimal risk indicators (missing optional info is acceptable)
+
+Assessment Priorities:
+1. Focus on ACTIVE risk indicators mentioned in policies (PEPs, sanctions, suspicious behavior)
+2. Geographic risk only applies if customer is from high-risk jurisdictions
+3. Missing employment/income information is NORMAL for many customers - don't penalize
+4. Only flag HIGH if there are genuine compliance concerns from the policies
 
 Respond in this exact format:
 
@@ -818,11 +847,11 @@ Focus on what the policies actually say about risk factors, thresholds, and requ
     
     logger.info(f"🧠 LLM Risk Assessment Response: {assessment_text[:300]}...")
     
-    # Parse the structured response
-    risk_level = "MEDIUM"  # Default fallback
+    # Parse the structured response - NO FALLBACKS ALLOWED
+    risk_level = None  # Must be extracted from policy-based LLM response
     risk_factors = []
-    recommendation = "APPROVE_WITH_MONITORING"
-    policy_basis = "Fallback assessment"
+    recommendation = None  # Must be extracted from policy-based LLM response
+    policy_basis = None  # Must be extracted from policy-based LLM response
     enhanced_due_diligence = False
     
     for line in assessment_text.split('\n'):
@@ -840,10 +869,11 @@ Focus on what the policies actually say about risk factors, thresholds, and requ
             edd_text = line.split(':', 1)[1].strip().lower()
             enhanced_due_diligence = edd_text == 'true'
     
-    # Validate risk level
+    # Validate risk level - NO FALLBACKS ALLOWED
     if risk_level not in ["LOW", "MEDIUM", "HIGH"]:
-        logger.warning(f"⚠️ Invalid risk level '{risk_level}' - defaulting to MEDIUM")
-        risk_level = "MEDIUM"
+        logger.error(f"❌ Invalid risk level '{risk_level}' from policy-based assessment")
+        logger.error(f"❌ System cannot proceed without valid policy-based risk determination")
+        raise ValueError(f"Policy-based risk assessment failed - invalid risk level: {risk_level}")
         
     # Map recommendations based on risk level
     if risk_level == "HIGH":
