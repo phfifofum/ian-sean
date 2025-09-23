@@ -93,6 +93,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [step, setStep] = useState(1);
+  const [pdfUploading, setPdfUploading] = useState(false);
 
   // Get visible fields based on compliance risk level and customer type
   const getVisibleFields = (riskLevel, customerType) => {
@@ -222,6 +223,87 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
     }
     
     setLoading(false);
+  };
+
+  const handlePDFUpload = async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    try {
+      setPdfUploading(true);
+
+      console.log('📄 CustomerRegistrationModal: Starting PDF upload');
+      console.log('📄 File details:', {
+        name: file.name,
+        size: file.size,
+        type: file.type
+      });
+
+      // Create FormData for file upload
+      const formData_upload = new FormData();
+      formData_upload.append('file', file);
+      formData_upload.append('customer_type', formData.customer_type);
+
+      console.log('📤 CustomerRegistrationModal: Uploading PDF to API');
+
+      const response = await axios.post('/api/customers/extract-pdf', formData_upload, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      });
+
+      console.log('📄 CustomerRegistrationModal: PDF Upload Response');
+      console.log('📊 Raw API Response:', response.data);
+
+      if (response.data.success) {
+        const { mapped_fields, detected_customer_type, field_count } = response.data;
+
+        console.log('📦 PDF Extracted Data:', mapped_fields);
+        console.log('🔍 Detected customer type:', detected_customer_type);
+        console.log('📊 Field count:', field_count);
+
+        // Update form with extracted data, preserving current selections
+        const updatedFormData = {
+          ...formData,
+          ...mapped_fields,
+          customer_type: formData.customer_type, // Keep current selection
+          compliance_risk_level: formData.compliance_risk_level // Keep current selection
+        };
+
+        console.log('🔄 Final Form Data to Set:', updatedFormData);
+
+        setFormData(updatedFormData);
+
+        // Show success message
+        const successMsg = `✅ PDF processed: ${field_count} fields extracted`;
+        console.log(successMsg);
+
+        // Clear any existing errors
+        setErrors({});
+
+      } else {
+        console.error('❌ PDF extraction failed:', response.data);
+        setErrors({ submit: 'Failed to process PDF. Please try again.' });
+      }
+    } catch (error) {
+      console.error('❌ CustomerRegistrationModal: Error uploading PDF');
+      console.error('📋 Error Details:');
+      console.error('   Status:', error.response?.status);
+      console.error('   Status Text:', error.response?.statusText);
+      console.error('   Response Data:', error.response?.data);
+      console.error('   Full Error:', error);
+
+      let errorMessage = 'Failed to process PDF. Please try again.';
+      if (error.response?.data?.detail) {
+        errorMessage = error.response.data.detail;
+      }
+
+      setErrors({ submit: errorMessage });
+    }
+
+    setPdfUploading(false);
+    // Clear the file input
+    event.target.value = '';
   };
 
   const validateStep = (stepNumber) => {
@@ -497,24 +579,55 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
               </div>
 
               <div className="generate-data-section">
-                <button
-                  type="button"
-                  className="btn-generate"
-                  onClick={handleGenerateTestData} 
-                  disabled={loading}
-                  title="Generate realistic test customer data"
-                >
-                  {loading ? (
-                    <>
-                      <span className="loading-spinner"></span>
-                      Generating...
-                    </>
-                  ) : (
-                    <>
-                      🎲 Generate Test Data
-                    </>
-                  )}
-                </button>
+                <div className="data-actions">
+                  <button
+                    type="button"
+                    className="btn-generate"
+                    onClick={handleGenerateTestData}
+                    disabled={loading || pdfUploading}
+                    title="Generate realistic test customer data"
+                  >
+                    {loading ? (
+                      <>
+                        <span className="loading-spinner"></span>
+                        Generating...
+                      </>
+                    ) : (
+                      <>
+                        🎲 Generate Test Data
+                      </>
+                    )}
+                  </button>
+
+                  <div className="pdf-upload-section">
+                    <input
+                      type="file"
+                      accept=".pdf"
+                      onChange={handlePDFUpload}
+                      disabled={loading || pdfUploading}
+                      style={{ display: 'none' }}
+                      id="pdf-upload-input"
+                    />
+                    <button
+                      type="button"
+                      className="btn-pdf-upload"
+                      onClick={() => document.getElementById('pdf-upload-input').click()}
+                      disabled={loading || pdfUploading}
+                      title="Upload PDF form to extract customer data"
+                    >
+                      {pdfUploading ? (
+                        <>
+                          <span className="loading-spinner"></span>
+                          Processing PDF...
+                        </>
+                      ) : (
+                        <>
+                          📄 Upload PDF
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -1828,6 +1941,48 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
         }
 
         .btn-generate:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+          transform: none;
+        }
+
+        .data-actions {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          align-items: center;
+        }
+
+        .pdf-upload-section {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 4px;
+        }
+
+        .btn-pdf-upload {
+          background: #059669;
+          color: white;
+          border: none;
+          border-radius: 6px;
+          padding: 10px 20px;
+          font-size: 0.875rem;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.2s ease;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin: 0 auto;
+        }
+
+        .btn-pdf-upload:hover:not(:disabled) {
+          background: #047857;
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(5, 150, 105, 0.4);
+        }
+
+        .btn-pdf-upload:disabled {
           opacity: 0.6;
           cursor: not-allowed;
           transform: none;

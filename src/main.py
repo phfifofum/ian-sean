@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 import uuid
 import time
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form
 from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -1262,6 +1262,92 @@ async def create_customer(request: CustomerData):
     except Exception as e:
         logger.error(f"❌ Customer creation failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/customers/extract-pdf")
+async def extract_pdf_customer_data(
+    file: UploadFile = File(...),
+    customer_type: str = Form(default="corporate")
+):
+    """Extract customer data from uploaded PDF form"""
+    try:
+        logger.info(f"📄 Processing PDF upload: {file.filename}")
+        logger.info(f"   └─ File size: {file.size if hasattr(file, 'size') else 'Unknown'} bytes")
+        logger.info(f"   └─ Content type: {file.content_type}")
+        logger.info(f"   └─ Target customer type: {customer_type}")
+
+        # Validate file type
+        if not file.content_type or "pdf" not in file.content_type.lower():
+            logger.warning(f"⚠️ Invalid file type: {file.content_type}")
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid file type. Expected PDF, got {file.content_type}"
+            )
+
+        # Check PDF processing support
+        from utils.pdf_form_extractor import check_pdf_support
+        support_status = check_pdf_support()
+
+        if not support_status.get("supported", False):
+            missing_deps = []
+            if not support_status.get("pdf_dependencies_available", False):
+                missing_deps.append("PDF processing libraries (PyMuPDF, PIL)")
+            if not support_status.get("anthropic_key_available", False):
+                missing_deps.append("ANTHROPIC_API_KEY")
+
+            error_msg = f"PDF processing not supported: {', '.join(missing_deps)} missing"
+            logger.error(f"❌ {error_msg}")
+            raise HTTPException(status_code=503, detail=error_msg)
+
+        # Read PDF file content
+        pdf_content = await file.read()
+        logger.info(f"📄 Read {len(pdf_content):,} bytes from uploaded PDF")
+
+        if len(pdf_content) == 0:
+            raise HTTPException(status_code=400, detail="Empty PDF file")
+
+        # Extract customer data using the PDF extractor
+        from utils.pdf_form_extractor import extract_customer_data_from_pdf
+
+        logger.info(f"🤖 Starting PDF extraction with Claude...")
+        extraction_result = await extract_customer_data_from_pdf(
+            pdf_content,
+            customer_type=customer_type,
+            filename=file.filename
+        )
+
+        if extraction_result.get("success", False):
+            logger.info(f"✅ PDF extraction successful")
+            logger.info(f"   └─ Mapped fields: {len(extraction_result.get('mapped_fields', {}))}")
+            logger.info(f"   └─ Detected type: {extraction_result.get('mapped_fields', {}).get('detected_customer_type', 'unknown')}")
+
+            return {
+                "success": True,
+                "message": "PDF processed successfully",
+                "filename": file.filename,
+                "extraction": extraction_result.get("extraction", {}),
+                "mapped_fields": extraction_result.get("mapped_fields", {}),
+                "mapping_success": extraction_result.get("mapping_success", False),
+                "detected_customer_type": extraction_result.get("mapped_fields", {}).get("detected_customer_type"),
+                "field_count": len(extraction_result.get("mapped_fields", {}))
+            }
+        else:
+            error_msg = extraction_result.get("error", "Unknown extraction error")
+            logger.error(f"❌ PDF extraction failed: {error_msg}")
+            raise HTTPException(
+                status_code=422,
+                detail=f"PDF extraction failed: {error_msg}"
+            )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ PDF upload processing failed: {str(e)}")
+        logger.error(f"   └─ File: {file.filename if file else 'None'}")
+        logger.error(f"   └─ Error type: {type(e).__name__}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"PDF processing failed: {str(e)}"
+        )
 
 @app.post("/api/sales/create")
 async def create_sale(request: SaleData):
