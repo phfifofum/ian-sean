@@ -5,7 +5,7 @@
 ### Automated Complete Setup
 ```bash
 # Run the automated setup script (does everything for you!)
-./scripts/STARTUP_NEW
+./scripts/STARTUP_NEW.sh
 ```
 
 This single script will:
@@ -21,6 +21,41 @@ This single script will:
 - ✅ Optionally start the full application (React frontend + FastAPI backend)
 
 **Total setup time: ~2-3 minutes**
+
+### Start Frontend & Backend Services
+After the setup completes, start the application:
+```bash
+# Start both frontend and backend simultaneously
+npm run dev
+```
+
+This will start:
+- **Frontend** on http://localhost:3000 (React/Vite)
+- **Backend** on http://localhost:8000 (FastAPI)
+
+### Manual Service Control
+
+If you need to restart just the application services (without full setup):
+
+**Start both services:**
+```bash
+npm run dev
+# or
+npx concurrently "npm run frontend" "npm run backend"
+```
+
+**Start services separately:**
+```bash
+# Terminal 1 - Backend only
+npm run backend
+
+# Terminal 2 - Frontend only
+npm run frontend
+```
+
+**Stop services:**
+- Press `Ctrl+C` in the terminal running the services
+- Or kill processes using ports: `lsof -ti:3000 | xargs kill` and `lsof -ti:8000 | xargs kill`
 
 ---
 
