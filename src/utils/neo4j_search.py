@@ -20,10 +20,23 @@ class Neo4jGraphSearch:
         uri = neo4j_uri or os.getenv("NEO4J_URI", "bolt://localhost:7687")
         user = neo4j_user or os.getenv("NEO4J_USER", "neo4j")
         password = neo4j_password or os.getenv("NEO4J_PASSWORD", "devpassword")
-        
+
         self.driver = AsyncGraphDatabase.driver(uri, auth=(user, password))
         self.domain_config = domain_config or {}  # Domain-specific configuration passed by caller
-        logger.info(f"Neo4jGraphSearch initialized with domain: {domain_config.get('name', 'generic') if domain_config else 'generic'}")
+
+        # Set default node label based on domain
+        if domain_config:
+            domain_name = domain_config.get('name', 'generic').lower()
+            if domain_name == 'kyc_compliance' or domain_name == 'kyc':
+                self.article_label = 'KYC_Document'
+            elif domain_name == 'news' or domain_name == 'news_articles':
+                self.article_label = 'NEWS_Article'
+            else:
+                self.article_label = domain_config.get('article_label', 'Article')
+        else:
+            self.article_label = 'Article'  # Default fallback
+
+        logger.info(f"Neo4jGraphSearch initialized with domain: {domain_config.get('name', 'generic') if domain_config else 'generic'}, article_label: {self.article_label}")
     
     async def graph_discover_articles(self, query: str, limit: int = 10) -> List[Dict]:
         """
@@ -100,10 +113,10 @@ class Neo4jGraphSearch:
             keywords = [query.lower()]
         
         # Match against ANY nodes in the graph
-        query_cypher = """
-        MATCH (article:Article)-[r]->(node)
+        query_cypher = f"""
+        MATCH (article:{self.article_label})-[r]->(node)
         WHERE ANY(keyword IN $keywords WHERE toLower(node.name) CONTAINS keyword)
-        RETURN DISTINCT article.id as id, 
+        RETURN DISTINCT article.id as id,
                article.title as title,
                article.domain as url,
                article.source as source,
@@ -240,17 +253,20 @@ class Neo4jGraphSearch:
             "search_score": 0.0
         }
     
-    async def get_graph_stats(self) -> Dict[str, Any]:
+    async def get_graph_stats(self, article_label: str = None) -> Dict[str, Any]:
         """Get basic statistics about the graph"""
         try:
-            stats_cypher = """
-            MATCH (n) 
-            RETURN 
+            # Use passed parameter or fallback to domain config
+            target_article_label = article_label or self.article_label or 'Article'
+
+            stats_cypher = f"""
+            MATCH (n)
+            RETURN
                 count(n) as total_nodes,
-                count{(n:Article)} as articles,
-                count{(n:Entity)} as entities,
-                count{(n:Topic)} as topics,
-                count{(n:Source)} as sources
+                count{{(n:{target_article_label})}} as articles,
+                count{{(n:Risk_Factor)}} + count{{(n:Compliance_Procedure)}} + count{{(n:Regulatory_Concept)}} + count{{(n:Documentation_Requirement)}} + count{{(n:Definition)}} + count{{(n:Threshold)}} + count{{(n:Regulatory_Authority)}} as entities,
+                count{{(n:Topic)}} as topics,
+                count{{(n:Source)}} as sources
             """
             
             async with self.driver.session() as session:
@@ -284,52 +300,56 @@ class Neo4jGraphSearch:
                 "sources": 0
             }
     
-    async def compliance_discovery(self, query: str, limit: int = 5) -> List[Dict]:
+    async def compliance_discovery(self, query: str, limit: int = 5, article_label: str = None, entity_labels: List[str] = None) -> List[Dict]:
         """
         Discover articles through entity-based Graph RAG traversal
         Uses domain-agnostic entity search to find articles connected to relevant concepts
-        
+
         Args:
             query: Search query for entities and concepts
             limit: Maximum number of results to return
-            
+            article_label: Neo4j node label for articles (e.g., 'KYC_Document', 'NEWS_Article')
+            entity_labels: List of entity node labels to search (e.g., ['Risk_Factor', 'Compliance_Procedure'])
+
         Returns:
             List of article dictionaries with proper format for deduplication
         """
         try:
             results = []
-            
-            # Strategy: Find articles connected to entities that match the search query
-            # This is domain-agnostic - works with any entity types (KYC, news, etc.)
-            
+
+            # Use passed parameters or fallback to domain config
+            target_article_label = article_label or self.article_label or 'Article'
+
             # Decompose query into keywords, removing stop words
-            stop_words = {'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'has', 'he', 
+            stop_words = {'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'has', 'he',
                          'in', 'is', 'it', 'its', 'of', 'on', 'that', 'the', 'to', 'was', 'will', 'with',
                          'this', 'these', 'they', 'them', 'their', 'there', 'where', 'when', 'what', 'how'}
-            
+
             # Split query into words and filter out stop words
-            keywords = [word.strip().lower() for word in query.split() 
+            keywords = [word.strip().lower() for word in query.split()
                        if word.strip().lower() not in stop_words and len(word.strip()) > 2]
-            
+
             logger.info(f"Query decomposed: '{query}' → keywords: {keywords}")
-            
+            logger.info(f"Using article label: '{target_article_label}'")
+
             if not keywords:
                 # Fallback to original query if no keywords remain
                 keywords = [query.lower()]
-            
-            # Build dynamic query to match any of the keywords
-            cypher_query = """
-            MATCH (article:Article)-[r]->(entity)
+
+            # Build dynamic query to match any of the keywords against any entity nodes
+            cypher_query = f"""
+            MATCH (article:{target_article_label})-[r]->(entity)
             WHERE ANY(keyword IN $keywords WHERE toLower(entity.name) CONTAINS keyword)
-            RETURN DISTINCT article.id as article_id, 
+               OR ANY(keyword IN $keywords WHERE toLower(entity.term) CONTAINS keyword)
+            RETURN DISTINCT article.id as article_id,
                    article.title as title,
                    article.domain as domain,
                    article.source as source,
-                   collect(DISTINCT {
+                   collect(DISTINCT {{
                        entity_type: labels(entity)[0],
-                       entity_name: entity.name,
+                       entity_name: coalesce(entity.name, entity.term),
                        relationship: type(r)
-                   }) as connected_entities,
+                   }}) as connected_entities,
                    count(DISTINCT entity) as entity_count
             ORDER BY entity_count DESC
             LIMIT $result_limit

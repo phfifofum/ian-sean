@@ -27,8 +27,10 @@ import os
 import uuid
 import time
 import sys
+import re
 from pathlib import Path
 from typing import Dict, Any, List
+from datetime import datetime
 import requests
 from neo4j import GraphDatabase
 from dotenv import load_dotenv
@@ -42,6 +44,7 @@ class UniversalDataLoader:
         self.neo4j_uri = os.getenv('NEO4J_URI', 'bolt://localhost:7687')
         self.neo4j_user = os.getenv('NEO4J_USER', 'neo4j')
         self.neo4j_password = os.getenv('NEO4J_PASSWORD', 'devpassword')
+
         
     def generate_uuid_with_timestamp(self) -> str:
         """Generate UUID with timestamp pattern used across the system"""
@@ -53,6 +56,156 @@ class UniversalDataLoader:
             doc['id'] = self.generate_uuid_with_timestamp()
             print(f"   🆔 Generated UUID: {doc['id']}")
         return doc
+
+    def extract_title_from_content(self, content: str) -> str:
+        """Extract title from markdown content (first # header)"""
+        lines = content.strip().split('\n')
+        for line in lines:
+            line = line.strip()
+            if line.startswith('# '):
+                return line[2:].strip()
+        return "Untitled Document"
+
+    def extract_sections(self, content: str) -> List[Dict[str, Any]]:
+        """Extract main sections from markdown content"""
+        sections = []
+        current_section = None
+        current_content = []
+
+        lines = content.split('\n')
+
+        for line in lines:
+            line_stripped = line.strip()
+
+            # Check for main headers (## level)
+            if line_stripped.startswith('## ') and not line_stripped.startswith('###'):
+                # Save previous section if exists
+                if current_section:
+                    sections.append({
+                        "title": current_section,
+                        "content": '\n'.join(current_content).strip()
+                    })
+
+                # Start new section
+                current_section = line_stripped[3:].strip()
+                current_content = []
+            else:
+                # Add content to current section
+                if current_section:  # Only add if we're in a section
+                    current_content.append(line)
+
+        # Don't forget the last section
+        if current_section and current_content:
+            sections.append({
+                "title": current_section,
+                "content": '\n'.join(current_content).strip()
+            })
+
+        return sections
+
+    def extract_key_terms(self, content: str) -> List[str]:
+        """Extract key terms and concepts from the document"""
+        key_terms = set()
+
+        # Look for bold terms (**term**)
+        bold_terms = re.findall(r'\*\*(.*?)\*\*', content)
+        key_terms.update([term.strip() for term in bold_terms if len(term.strip()) > 2])
+
+        # Look for important regulatory terms
+        regulatory_terms = [
+            'Enhanced Due Diligence', 'EDD', 'KYC', 'AML', 'SAR', 'PEP', 'MLR',
+            'Money Laundering Regulations', 'Customer Due Diligence', 'CDD',
+            'Beneficial Ownership', 'UBO', 'Source of Funds', 'Source of Wealth',
+            'Risk Assessment', 'FATF', 'FCA', 'NCA', 'Sanctions'
+        ]
+
+        content_upper = content.upper()
+        for term in regulatory_terms:
+            if term.upper() in content_upper:
+                key_terms.add(term)
+
+        return list(key_terms)[:20]  # Limit to top 20 terms
+
+    def convert_markdown_to_json(self, file_path: Path) -> Dict[str, Any]:
+        """Convert a single markdown file to JSON document structure"""
+        print(f"📝 Converting markdown: {file_path.name}")
+
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+        except Exception as e:
+            print(f"❌ Error reading {file_path}: {e}")
+            return None
+
+        # Extract title
+        title = self.extract_title_from_content(content)
+
+        # Generate UUID
+        doc_id = self.generate_uuid_with_timestamp()
+
+        # Create document structure with only ES fields
+        document = {
+            "id": doc_id,
+            "title": title,
+            "content": content,
+            "document_type": "markdown",
+            "source": "markdown",
+            "timestamp": datetime.utcnow().isoformat(),
+            "created_at": datetime.utcnow().isoformat()
+        }
+
+        print(f"   ✅ Converted: {title}")
+        return document
+
+    def detect_and_load_file(self, file_path: str) -> List[Dict[str, Any]]:
+        """Detect file type and load appropriately"""
+        file_path = Path(file_path)
+
+        if not file_path.exists():
+            print(f"❌ File not found: {file_path}")
+            return []
+
+        # Check file extension
+        if file_path.suffix.lower() == '.json':
+            print(f"📄 Detected JSON file: {file_path.name}")
+            return self.load_json_file(str(file_path))
+        elif file_path.suffix.lower() in ['.md', '.markdown']:
+            print(f"📝 Detected Markdown file: {file_path.name}")
+            document = self.convert_markdown_to_json(file_path)
+            return [document] if document else []
+        else:
+            print(f"❌ Unsupported file type: {file_path.suffix}")
+            return []
+
+    def detect_and_load_directory(self, dir_path: str) -> List[Dict[str, Any]]:
+        """Detect file types in directory and load appropriately"""
+        documents = []
+        dir_path = Path(dir_path)
+
+        if not dir_path.exists():
+            print(f"❌ Directory not found: {dir_path}")
+            return []
+
+        # Find all supported files
+        json_files = list(dir_path.glob("*.json"))
+        md_files = list(dir_path.glob("*.md")) + list(dir_path.glob("*.markdown"))
+
+        total_files = len(json_files) + len(md_files)
+        print(f"📂 Found {total_files} files in {dir_path}: {len(json_files)} JSON, {len(md_files)} Markdown")
+
+        # Process JSON files
+        for json_file in json_files:
+            print(f"   📄 Loading JSON: {json_file.name}")
+            docs = self.load_json_file(str(json_file))
+            documents.extend(docs)
+
+        # Process Markdown files
+        for md_file in md_files:
+            document = self.convert_markdown_to_json(md_file)
+            if document:
+                documents.append(document)
+
+        return documents
     
     def create_index_if_not_exists(self, index_name: str) -> bool:
         """Create Elasticsearch index if it doesn't exist"""
@@ -261,7 +414,7 @@ class UniversalDataLoader:
         print(f"   🆕 {len(new_documents)} new articles to process for Neo4j")
         return new_documents
 
-    async def load_to_neo4j_with_llm_extraction(self, documents: List[Dict[str, Any]], domain: str = "kyc") -> int:
+    async def load_to_neo4j_with_llm_extraction(self, documents: List[Dict[str, Any]], domain: str = "kyc", document_type: str = None) -> int:
         """Load documents to Neo4j with LLM-powered entity extraction and graph creation (skipping duplicates)"""
         print(f"🧠 Loading {len(documents)} documents to Neo4j with LLM-powered Graph RAG ({domain} domain)...")
         
@@ -302,13 +455,25 @@ class UniversalDataLoader:
                     
                     print(f"   🧠 Processing with LLM: {title[:50]}...")
                     
+                    # Determine Neo4j label based on document type
+                    if document_type:
+                        neo4j_label = f"{document_type.upper()}_Document"
+                    elif domain.lower() == "kyc":
+                        neo4j_label = "KYC_Document"
+                    elif domain.lower() == "news":
+                        neo4j_label = "NEWS_Article"
+                    else:
+                        neo4j_label = "OPS_Document"
+
+                    print(f"   🏷️  Using Neo4j label: {neo4j_label}")
+
                     # Extract entities using LLM based on domain
                     if domain.lower() == "kyc":
                         entities = await extractor.extract_kyc_entities(content, title)
-                        await graph_builder.create_kyc_knowledge_graph(doc, entities)
+                        await graph_builder.create_kyc_knowledge_graph(doc, entities, neo4j_label)
                     elif domain.lower() == "news":
                         entities = await extractor.extract_news_entities(content, title)
-                        await graph_builder.create_news_knowledge_graph(doc, entities)
+                        await graph_builder.create_news_knowledge_graph(doc, entities, neo4j_label)
                     else:
                         print(f"   ❌ Unknown domain '{domain}' - use 'kyc' or 'news'")
                         continue
@@ -381,6 +546,7 @@ async def main():
     parser.add_argument("--neo4j", action="store_true", help="Also load into Neo4j (legacy mode)")
     parser.add_argument("--neo4j-llm", choices=["kyc", "news"], help="Load into Neo4j with LLM-powered Graph RAG (specify domain: kyc or news)")
     parser.add_argument("--neo4j-label", help="Neo4j node label (default: derived from document_type)")
+    parser.add_argument("--doc-type", choices=["kyc", "news", "ops"], help="Document type for proper labeling (kyc, news, ops)")
     parser.add_argument("--es-host", default="localhost", help="Elasticsearch host")
     parser.add_argument("--es-port", type=int, default=9200, help="Elasticsearch port")
     
@@ -411,14 +577,14 @@ async def main():
         print(f"🧠 Neo4j: {loader.neo4j_uri} (LLM-powered Graph RAG - {args.neo4j_llm} domain)")
     print("=" * 50)
     
-    # Load documents
+    # Load documents with automatic file type detection
     documents = []
     if args.file:
         print(f"📄 Loading file: {args.file}")
-        documents = loader.load_json_file(args.file)
+        documents = loader.detect_and_load_file(args.file)
     else:
         print(f"📂 Loading directory: {args.dir}")
-        documents = loader.load_json_directory(args.dir)
+        documents = loader.detect_and_load_directory(args.dir)
     
     if not documents:
         print("❌ No documents loaded")
@@ -438,7 +604,7 @@ async def main():
         neo4j_count = loader.load_to_neo4j(documents, default_label)
     elif args.neo4j_llm:
         # LLM-powered Graph RAG mode
-        neo4j_count = await loader.load_to_neo4j_with_llm_extraction(documents, args.neo4j_llm)
+        neo4j_count = await loader.load_to_neo4j_with_llm_extraction(documents, args.neo4j_llm, args.doc_type)
     
     print("=" * 50)
     print(f"✅ Data loading complete!")

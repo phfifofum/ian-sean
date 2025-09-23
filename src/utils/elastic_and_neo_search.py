@@ -145,34 +145,13 @@ class ElasticAndNeoSearch:
             # Log total Graph RAG results before deduplication
             logger.info(f"🔍 Neo4j Graph RAG returned {len(graph_results)} articles")
             
-            # Step 5: Filter Neo4j results to only include articles that exist in the specified Elasticsearch index
-            logger.info(f"🔍 Filtering {len(graph_results)} Neo4j articles to match Elasticsearch index: {self.elasticsearch_index}")
-            
-            # Check each Neo4j article against the specified ES index
-            index_filtered_results = []
-            index_removed = []
-            
-            if graph_results:
-                es_search = ElasticsearchSearch(index_name=self.elasticsearch_index)
-                try:
-                    for article in graph_results:
-                        article_id = article.get('id')
-                        if article_id:
-                            # Check if this article exists in the specified index
-                            exists_in_index = await es_search.article_exists_in_index(article_id)
-                            if exists_in_index:
-                                index_filtered_results.append(article)
-                            else:
-                                index_removed.append({
-                                    "id": article_id,
-                                    "title": article.get('title', 'Unknown'),
-                                    "removed_reason": f"Not found in index {self.elasticsearch_index}"
-                                })
-                                logger.debug(f"🚫 Removing Neo4j article not in {self.elasticsearch_index}: {article.get('title', 'Unknown')[:50]}...")
-                finally:
-                    await es_search.close()
-            
-            logger.info(f"🔍 INDEX FILTER: {len(graph_results)} → {len(index_filtered_results)} Neo4j articles match index {self.elasticsearch_index}")
+            # Step 5: Include all Graph RAG results (Graph RAG is meant to supplement, not be restricted by ES)
+            logger.info(f"🔍 Including all {len(graph_results)} Neo4j Graph RAG results as supplementary content")
+
+            # Use all Graph RAG results - they provide relationship-based discoveries
+            index_filtered_results = graph_results
+
+            logger.info(f"🔍 INDEX FILTER: {len(graph_results)} → {len(index_filtered_results)} Neo4j articles included (Graph RAG supplement mode)")
             
             # Step 6: Deduplicate remaining results (remove articles already found by Elasticsearch search)
             local_ids = {article.get('id') for article in local_articles if article.get('id')}

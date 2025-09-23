@@ -80,12 +80,9 @@ export const QUICK_SUGGESTIONS = {
   },
   KYC: {
     COMPLIANCE: [
-      "customer due diligence requirements",
-      "PEP screening procedures", 
-      "enhanced due diligence thresholds",
-      "suspicious activity reporting",
-      "record keeping obligations",
-      "sanctions screening process"
+      "How do I onboard a corporate customer",
+      "What are the requirements for a member of parliament",
+      "How to onboard a trust in Guernsey owned by another trust and a corporate entity"
     ],
     ONBOARDING: [
       "create new customer",

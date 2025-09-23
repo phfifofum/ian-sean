@@ -24,7 +24,7 @@ class Neo4jGraphBuilder:
         if self.driver:
             self.driver.close()
     
-    async def create_kyc_knowledge_graph(self, article_data: Dict[str, Any], kyc_entities: Any) -> str:
+    async def create_kyc_knowledge_graph(self, article_data: Dict[str, Any], kyc_entities: Any, node_label: str = "KYC_Document") -> str:
         """Create KYC knowledge graph from article and LLM-extracted entities"""
         
         article_id = article_data['id']
@@ -33,9 +33,9 @@ class Neo4jGraphBuilder:
         logger.info(f"🕸️ Creating KYC knowledge graph for: {title[:50]}...")
         
         with self.driver.session() as session:
-            # 1. Create lightweight Article node
-            session.run("""
-                MERGE (a:Article {id: $id})
+            # 1. Create lightweight document node with specified label
+            session.run(f"""
+                MERGE (a:{node_label} {{id: $id}})
                 SET a.title = $title,
                     a.source = $source,
                     a.domain = 'kyc',
@@ -50,77 +50,77 @@ class Neo4jGraphBuilder:
             
             # 2. Create Regulatory Concept nodes
             for concept in kyc_entities.regulatory_concepts:
-                session.run("""
-                    MERGE (c:Regulatory_Concept {name: $concept})
+                session.run(f"""
+                    MERGE (c:Regulatory_Concept {{name: $concept}})
                     SET c.domain = 'kyc'
-                    
-                    MERGE (a:Article {id: $article_id})
+
+                    MERGE (a:{node_label} {{id: $article_id}})
                     MERGE (a)-[:MENTIONS]->(c)
                 """, concept=concept, article_id=article_id)
             
             # 3. Create Compliance Procedure nodes
             for procedure in kyc_entities.compliance_procedures:
-                session.run("""
-                    MERGE (p:Compliance_Procedure {name: $procedure})
+                session.run(f"""
+                    MERGE (p:Compliance_Procedure {{name: $procedure}})
                     SET p.domain = 'kyc'
-                    
-                    MERGE (a:Article {id: $article_id})
+
+                    MERGE (a:{node_label} {{id: $article_id}})
                     MERGE (a)-[:DESCRIBES]->(p)
                 """, procedure=procedure, article_id=article_id)
             
             # 4. Create Risk Factor nodes
             for risk in kyc_entities.risk_factors:
-                session.run("""
-                    MERGE (r:Risk_Factor {name: $risk})
+                session.run(f"""
+                    MERGE (r:Risk_Factor {{name: $risk}})
                     SET r.domain = 'kyc'
-                    
-                    MERGE (a:Article {id: $article_id})
+
+                    MERGE (a:{node_label} {{id: $article_id}})
                     MERGE (a)-[:IDENTIFIES]->(r)
                 """, risk=risk, article_id=article_id)
             
             # 5. Create Documentation Requirement nodes
             for doc_req in kyc_entities.documentation_requirements:
-                session.run("""
-                    MERGE (d:Documentation_Requirement {name: $doc_req})
+                session.run(f"""
+                    MERGE (d:Documentation_Requirement {{name: $doc_req}})
                     SET d.domain = 'kyc'
-                    
-                    MERGE (a:Article {id: $article_id})
+
+                    MERGE (a:{node_label} {{id: $article_id}})
                     MERGE (a)-[:SPECIFIES]->(d)
                 """, doc_req=doc_req, article_id=article_id)
             
             # 6. Create Regulatory Authority nodes
             for authority in kyc_entities.regulatory_authorities:
-                session.run("""
-                    MERGE (auth:Regulatory_Authority {name: $authority})
+                session.run(f"""
+                    MERGE (auth:Regulatory_Authority {{name: $authority}})
                     SET auth.domain = 'kyc'
-                    
-                    MERGE (a:Article {id: $article_id})
+
+                    MERGE (a:{node_label} {{id: $article_id}})
                     MERGE (a)-[:REFERENCES]->(auth)
                 """, authority=authority, article_id=article_id)
             
             # 7. Create Threshold nodes with context
             for threshold in kyc_entities.thresholds_and_limits:
-                session.run("""
-                    MERGE (t:Threshold {value: $threshold, context: $context})
+                session.run(f"""
+                    MERGE (t:Threshold {{value: $threshold, context: $context}})
                     SET t.domain = 'kyc'
-                    
-                    MERGE (a:Article {id: $article_id})
+
+                    MERGE (a:{node_label} {{id: $article_id}})
                     MERGE (a)-[:DEFINES]->(t)
-                """, 
+                """,
                 threshold=threshold.get('threshold', ''),
                 context=threshold.get('context', ''),
                 article_id=article_id)
             
             # 8. Create Key Definition nodes
             for definition in kyc_entities.key_definitions:
-                session.run("""
-                    MERGE (def:Definition {term: $term})
+                session.run(f"""
+                    MERGE (def:Definition {{term: $term}})
                     SET def.explanation = $definition,
                         def.domain = 'kyc'
-                    
-                    MERGE (a:Article {id: $article_id})
+
+                    MERGE (a:{node_label} {{id: $article_id}})
                     MERGE (a)-[:DEFINES]->(def)
-                """, 
+                """,
                 term=definition.get('term', ''),
                 definition=definition.get('definition', ''),
                 article_id=article_id)
@@ -152,7 +152,7 @@ class Neo4jGraphBuilder:
         logger.info(f"✅ Created KYC knowledge graph with {len(kyc_entities.regulatory_concepts + kyc_entities.compliance_procedures + kyc_entities.risk_factors)} entities")
         return article_id
     
-    async def create_news_knowledge_graph(self, article_data: Dict[str, Any], news_entities: Any) -> str:
+    async def create_news_knowledge_graph(self, article_data: Dict[str, Any], news_entities: Any, node_label: str = "NEWS_Article") -> str:
         """Create news knowledge graph from article and LLM-extracted entities"""
         
         article_id = article_data['id']
@@ -161,9 +161,9 @@ class Neo4jGraphBuilder:
         logger.info(f"🕸️ Creating news knowledge graph for: {title[:50]}...")
         
         with self.driver.session() as session:
-            # 1. Create lightweight Article node
-            session.run("""
-                MERGE (a:Article {id: $id})
+            # 1. Create lightweight Article node with specified label
+            session.run(f"""
+                MERGE (a:{node_label} {{id: $id}})
                 SET a.title = $title,
                     a.source = $source,
                     a.domain = 'news',
@@ -182,7 +182,7 @@ class Neo4jGraphBuilder:
                     MERGE (c:Market_Concept {name: $concept})
                     SET c.domain = 'news'
                     
-                    MERGE (a:Article {id: $article_id})
+                    MERGE (a:{node_label} {id: $article_id})
                     MERGE (a)-[:DISCUSSES]->(c)
                 """, concept=concept, article_id=article_id)
             
@@ -192,7 +192,7 @@ class Neo4jGraphBuilder:
                     MERGE (i:Financial_Instrument {name: $instrument})
                     SET i.domain = 'news'
                     
-                    MERGE (a:Article {id: $article_id})
+                    MERGE (a:{node_label} {id: $article_id})
                     MERGE (a)-[:MENTIONS]->(i)
                 """, instrument=instrument, article_id=article_id)
             
@@ -202,7 +202,7 @@ class Neo4jGraphBuilder:
                     MERGE (ind:Economic_Indicator {name: $indicator})
                     SET ind.domain = 'news'
                     
-                    MERGE (a:Article {id: $article_id})
+                    MERGE (a:{node_label} {id: $article_id})
                     MERGE (a)-[:REFERENCES]->(ind)
                 """, indicator=indicator, article_id=article_id)
             
@@ -212,7 +212,7 @@ class Neo4jGraphBuilder:
                     MERGE (inst:Institution {name: $institution})
                     SET inst.domain = 'news'
                     
-                    MERGE (a:Article {id: $article_id})
+                    MERGE (a:{node_label} {id: $article_id})
                     MERGE (a)-[:MENTIONS]->(inst)
                 """, institution=institution, article_id=article_id)
             
@@ -222,7 +222,7 @@ class Neo4jGraphBuilder:
                     MERGE (p:Person {name: $person})
                     SET p.domain = 'news'
                     
-                    MERGE (a:Article {id: $article_id})
+                    MERGE (a:{node_label} {id: $article_id})
                     MERGE (a)-[:QUOTES]->(p)
                 """, person=person, article_id=article_id)
             
@@ -232,7 +232,7 @@ class Neo4jGraphBuilder:
                     MERGE (geo:Geographic_Region {name: $region})
                     SET geo.domain = 'news'
                     
-                    MERGE (a:Article {id: $article_id})
+                    MERGE (a:{node_label} {id: $article_id})
                     MERGE (a)-[:COVERS]->(geo)
                 """, region=region, article_id=article_id)
             
@@ -242,7 +242,7 @@ class Neo4jGraphBuilder:
                     MERGE (e:Market_Event {name: $event})
                     SET e.domain = 'news'
                     
-                    MERGE (a:Article {id: $article_id})
+                    MERGE (a:{node_label} {id: $article_id})
                     MERGE (a)-[:REPORTS]->(e)
                 """, event=event, article_id=article_id)
             
@@ -253,7 +253,7 @@ class Neo4jGraphBuilder:
                     SET s.impact = $impact,
                         s.domain = 'news'
                     
-                    MERGE (a:Article {id: $article_id})
+                    MERGE (a:{node_label} {id: $article_id})
                     MERGE (a)-[:IDENTIFIES]->(s)
                 """, 
                 factor=sentiment.get('factor', ''),

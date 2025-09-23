@@ -49,12 +49,9 @@ const ComplianceQueryChat = () => {
   }, []);
 
   const quickSuggestions = [
-    "customer due diligence requirements",
-    "PEP screening procedures", 
-    "enhanced due diligence thresholds",
-    "Process customer: John Smith, john@example.com, onboarding",
-    "suspicious activity reporting",
-    "What are AML requirements for new customers?"
+    "How do I onboard a corporate customer",
+    "What are the requirements for a member of parliament",
+    "How to onboard a trust in Guernsey owned by another trust and a corporate entity"
   ];
 
   const handleSubmit = async (query) => {
