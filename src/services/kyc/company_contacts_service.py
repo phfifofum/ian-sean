@@ -184,23 +184,50 @@ class CompanyContactsService:
         for line in lines:
             line = line.strip()
             if line and len(line) > 2:
-                # Extract name and ownership percentage
-                percentage_match = re.search(r'(\d+(?:\.\d+)?)%', line)
-                ownership_percentage = float(percentage_match.group(1)) if percentage_match else None
+                logger.info(f"🔧 PARSING DEBUG: Processing line: '{line}'")
+                # Try pattern: "Name - Percentage% - Nationality"
+                dash_pattern = r'^([^-]+?)\s*-\s*([^-]+?%)\s*-\s*(.+)$'
+                match = re.match(dash_pattern, line)
+                if match:
+                    name = match.group(1).strip()
+                    percentage_str = match.group(2).strip().replace('%', '')
+                    nationality = match.group(3).strip()
 
-                # Remove percentage from name
-                name_part = re.sub(r'\s*\(\d+(?:\.\d+)?%\s*\)', '', line)
-                name_part = re.sub(r'\s*\d+(?:\.\d+)?%', '', name_part).strip()
+                    logger.info(f"🔧 PARSING SUCCESS: name='{name}', percentage='{percentage_str}', nationality='{nationality}'")
 
-                if name_part:
-                    names = self._parse_name(name_part)
+                    try:
+                        ownership_percentage = float(percentage_str)
+                    except ValueError:
+                        ownership_percentage = None
+
+                    names = self._parse_name(name)
 
                     shareholders.append({
                         'contact_type': 'shareholder',
                         'first_name': names['first_name'],
                         'last_name': names['last_name'],
-                        'ownership_percentage': ownership_percentage
+                        'ownership_percentage': ownership_percentage,
+                        'nationality': nationality
                     })
+                    logger.info(f"🔧 PARSED SHAREHOLDER: {shareholders[-1]}")
+                else:
+                    # Fallback: Extract percentage and try to parse remaining
+                    percentage_match = re.search(r'(\d+(?:\.\d+)?)%', line)
+                    ownership_percentage = float(percentage_match.group(1)) if percentage_match else None
+
+                    # Remove percentage from name
+                    name_part = re.sub(r'\s*\(\d+(?:\.\d+)?%\s*\)', '', line)
+                    name_part = re.sub(r'\s*\d+(?:\.\d+)?%', '', name_part).strip()
+
+                    if name_part:
+                        names = self._parse_name(name_part)
+
+                        shareholders.append({
+                            'contact_type': 'shareholder',
+                            'first_name': names['first_name'],
+                            'last_name': names['last_name'],
+                            'ownership_percentage': ownership_percentage
+                        })
 
         return shareholders
 

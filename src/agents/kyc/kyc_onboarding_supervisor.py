@@ -716,6 +716,10 @@ async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
             verification_results = corporate_processing_result.get('verification_results', {})
             logger.info(f"📋 Processing {len(verification_results)} individual contacts for UI display")
 
+            # Get full contact records from database to access all fields
+            full_contacts = await kyc_db_service.get_company_contacts(customer_id)
+            logger.info(f"🔧 Retrieved {len(full_contacts)} full contact records from database")
+
             individual_contacts_by_type = {
                 'directors': [],
                 'shareholders': [],
@@ -723,10 +727,21 @@ async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
                 'operational_contacts': []
             }
 
-            for contact_id, contact_data in verification_results.items():
-                contact_type = contact_data.get('contact_type', 'operational_contact')
-                contact_name = contact_data.get('name', 'Unknown')
-                verification = contact_data.get('verification_results', {})
+            # Process full contact records instead of limited verification_results
+            for contact_record in full_contacts:
+                contact_type = contact_record.get('contact_type', 'operational_contact')
+                contact_name = f"{contact_record.get('first_name', '')} {contact_record.get('last_name', '')}".strip()
+
+                # Get verification results for this contact if available
+                verification = {}
+                for contact_id, contact_data in verification_results.items():
+                    if contact_data.get('name', '').strip() == contact_name.strip():
+                        verification = contact_data.get('verification_results', {})
+                        break
+
+                logger.info(f"🔧 SUPERVISOR DEBUG: Processing contact_record keys: {list(contact_record.keys())}")
+                logger.info(f"🔧 SUPERVISOR DEBUG: nationality from contact_record: {contact_record.get('nationality')}")
+                logger.info(f"🔧 SUPERVISOR DEBUG: ownership_percentage from contact_record: {contact_record.get('ownership_percentage')}")
 
                 contact_info = {
                     'name': contact_name,
@@ -734,7 +749,9 @@ async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
                     'pep_status': verification.get('is_pep', False),
                     'sanctions_status': verification.get('sanctions_check_status', 'pending'),
                     'risk_level': verification.get('individual_risk_level', 'unknown'),
-                    'verification_status': verification.get('verification_status', 'pending')
+                    'verification_status': verification.get('verification_status', 'pending'),
+                    'nationality': contact_record.get('nationality'),
+                    'ownership_percentage': contact_record.get('ownership_percentage')
                 }
 
                 # Map contact types to UI expected format

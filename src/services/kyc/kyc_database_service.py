@@ -301,6 +301,8 @@ class KYCDatabaseService:
     async def create_company_contact(self, customer_id: str, contact_data: Dict[str, Any]) -> Optional[str]:
         """Create a new company contact for corporate customers"""
 
+        logger.info(f"🔧 DB CREATE DEBUG: Received contact_data: {contact_data}")
+
         async with self.get_postgres_connection() as conn:
             try:
                 # First, try to find customer by UUID, then by customer_number
@@ -455,7 +457,12 @@ class KYCDatabaseService:
                     customer_uuid
                 )
 
-                return [dict(contact) for contact in contacts]
+                result = [dict(contact) for contact in contacts]
+                logger.info(f"🔧 DB RETRIEVE DEBUG: Retrieved {len(result)} contacts from database")
+                for i, contact in enumerate(result):
+                    logger.info(f"🔧 DB RETRIEVE DEBUG: Contact {i+1}: nationality={contact.get('nationality')}, ownership_percentage={contact.get('ownership_percentage')}, name={contact.get('first_name')} {contact.get('last_name')}")
+
+                return result
 
             except Exception as e:
                 logger.error(f"Failed to get company contacts: {e}")
