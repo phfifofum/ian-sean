@@ -326,10 +326,12 @@ async def document_assessment_worker(state: OnboardingState) -> Dict[str, Any]:
     customer_id = state.get("customer_id")
     customer_data = state.get("customer_data", {})
     
-    customer_email = customer_data.get("email", "unknown@example.com")
-    customer_name = f"{customer_data.get('first_name', '')} {customer_data.get('last_name', '')}".strip()
-    customer_type = customer_data.get("customer_type", "individual")
-    customer_country = customer_data.get("country", "GBR")
+    customer_email = customer_data.get("email") or "unknown@example.com"
+    first_name = customer_data.get('first_name') or ''
+    last_name = customer_data.get('last_name') or ''
+    customer_name = f"{first_name} {last_name}".strip()
+    customer_type = customer_data.get("customer_type") or "individual"
+    customer_country = customer_data.get("country") or "GBR"
     
     # Check if we have tool results from a previous policy search
     messages = state.get("messages", [])
@@ -370,10 +372,10 @@ async def document_assessment_worker(state: OnboardingState) -> Dict[str, Any]:
                 policy_sources = []
                 
                 for policy in policies:
-                    title = policy.get('title', '')
-                    content = policy.get('content_excerpt', '')
+                    title = policy.get('title', '') or ''
+                    content = policy.get('content_excerpt', '') or ''  # Ensure content is never None
                     policy_sources.append(f"{title} (Score: {policy.get('relevance_score', 0)})")
-                    
+
                     # Look for document requirements in policy content
                     content_lower = content.lower()
                     if 'passport' in content_lower or 'photo id' in content_lower:
@@ -407,8 +409,7 @@ async def document_assessment_worker(state: OnboardingState) -> Dict[str, Any]:
                 
         except Exception as e:
             logger.error(f"🔧 Failed to parse policy search results: {e}")
-            required_documents = ["Government-issued photo ID (passport/driving licence)", "Proof of address (utility bill/bank statement)"]
-            policy_basis = f"Error parsing policy results for {customer_type} customer in {customer_country}"
+            raise  # Let the error propagate during debugging
     else:
         logger.info("🔍 No tool results found - making policy search tool call")
         
@@ -566,10 +567,10 @@ async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
     
     Customer Information:
     - ID: {customer_id}
-    - Name: {customer_data.get('first_name', '')} {customer_data.get('last_name', '')}
-    - Email: {customer_data.get('email', '')}
-    - Date of Birth: {customer_data.get('date_of_birth', 'Not provided')}
-    - Nationality: {customer_data.get('nationality', 'Not provided')}
+    - Name: {(customer_data.get('first_name') or '')} {(customer_data.get('last_name') or '')}
+    - Email: {customer_data.get('email') or ''}
+    - Date of Birth: {customer_data.get('date_of_birth') or 'Not provided'}
+    - Nationality: {customer_data.get('nationality') or 'Not provided'}
     
     Document Collection Results:
     - Collection Status: {document_collection.get('collection_status', 'unknown')}
@@ -658,65 +659,108 @@ async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
     logger.info(f"   compliance_risk_level: {customer_data.get('compliance_risk_level')} → {'high' if edd_required else 'low'}")
     logger.info(f"   edd_completed: {customer_data.get('edd_completed')} → {edd_required}")
 
-    # CORPORATE INDIVIDUAL PROCESSING
-    individual_verification_results = {}
+    # CORPORATE INDIVIDUAL PROCESSING WITH COMPANY_CONTACTS TABLE
+    corporate_contacts_summary = {}
     if customer_data.get("customer_type") == "corporate":
-        logger.info("🏢 Processing individual verification for corporate structure...")
+        logger.info("🏢 Processing corporate contacts with company_contacts table...")
 
         try:
-            # Initialize corporate individual processor
-            corporate_processor = CorporateIndividualProcessor()
+            # Import the new company contacts service
+            from services.kyc.company_contacts_service import CompanyContactsService
+            from services.kyc.kyc_database_service import KYCDatabaseService
 
-            # Process all individuals (directors, shareholders, UBOs)
-            individual_results = await corporate_processor.process_corporate_individuals(customer_data)
+            # Initialize database service using same pattern as main.py
+            import os
+            kyc_db_service = KYCDatabaseService(
+                postgres_dsn=os.getenv('POSTGRES_URL', "postgresql://saas_user:devpassword@localhost:5432/saas_agents"),
+                elasticsearch_url=os.getenv('ELASTICSEARCH_URL', "http://localhost:9200"),
+                neo4j_uri=os.getenv('NEO4J_URI', "bolt://localhost:7687"),
+                neo4j_user=os.getenv('NEO4J_USER', "neo4j"),
+                neo4j_password=os.getenv('NEO4J_PASSWORD', "devpassword")
+            )
+            await kyc_db_service.initialize()
 
-            # Convert to serializable format for database storage
-            individual_verification_results = {}
-            for category, individuals in individual_results.items():
-                individual_verification_results[category] = []
-                for person in individuals:
-                    person_data = {
-                        'name': person.name,
-                        'role': person.role,
-                        'position': person.position,
-                        'nationality': person.nationality,
-                        'ownership_percentage': person.ownership_percentage,
-                        'identity_verified': person.identity_verified,
-                        'pep_status': person.pep_status,
-                        'sanctions_match': person.sanctions_match,
-                        'adverse_media_found': person.adverse_media_found,
-                        'kyc_status': person.kyc_status,
-                        'edd_required': person.edd_required,
-                        'edd_status': person.edd_status,
-                        'risk_level': person.risk_level,
-                        'individual_risk_factors': person.individual_risk_factors,
-                        'verification_notes': person.verification_notes
-                    }
-                    individual_verification_results[category].append(person_data)
+            # Initialize company contacts service
+            contacts_service = CompanyContactsService(kyc_db_service)
 
-            # Generate summary for logging
-            summary = corporate_processor.generate_individual_verification_summary(individual_results)
+            # Process corporate KYC with company_contacts table
+            corporate_processing_result = await contacts_service.process_corporate_kyc_contacts(
+                customer_id=customer_id,
+                customer_data=customer_data,
+                verification_results=sumsub_response.model_dump()
+            )
 
-            logger.info(f"✅ Corporate individual processing complete:")
-            logger.info(f"   Total individuals processed: {summary['total_individuals_processed']}")
-            logger.info(f"   Directors: {summary['directors_count']}")
-            logger.info(f"   Shareholders: {summary['shareholders_count']}")
-            logger.info(f"   Approved: {summary['approved_count']}")
-            logger.info(f"   Requires EDD: {summary['requires_review_count']}")
-            logger.info(f"   PEPs identified: {summary['pep_identified_count']}")
+            # Get summary for logging and state
+            corporate_contacts_summary = await contacts_service.get_corporate_contacts_summary(customer_id)
 
-            # Add individual verification results to customer data
-            updated_customer_data["individual_verification_results"] = individual_verification_results
+            logger.info(f"✅ Corporate contacts processing complete:")
+            logger.info(f"   Total contacts created: {corporate_processing_result.get('contacts_created', 0)}")
+            logger.info(f"   Total contacts verified: {corporate_processing_result.get('contacts_verified', 0)}")
+            logger.info(f"   Corporate risk level: {corporate_processing_result.get('corporate_risk_assessment', {}).get('corporate_risk_level', 'unknown')}")
+
+            # Log contact breakdown
+            if corporate_contacts_summary:
+                logger.info(f"   UBOs: {corporate_contacts_summary['by_type'].get('ubo', 0)}")
+                logger.info(f"   Directors: {corporate_contacts_summary['by_type'].get('director', 0)}")
+                logger.info(f"   Shareholders: {corporate_contacts_summary['by_type'].get('shareholder', 0)}")
+                logger.info(f"   Operational contacts: {corporate_contacts_summary['by_type'].get('operational_contact', 0)}")
+                logger.info(f"   PEPs identified: {corporate_contacts_summary['risk_summary']['peps_identified']}")
+                logger.info(f"   EDD required: {corporate_contacts_summary['risk_summary']['edd_required']}")
+
+            # Update customer data with corporate processing results
+            updated_customer_data["corporate_contacts_processed"] = True
+            updated_customer_data["corporate_contacts_summary"] = corporate_contacts_summary
+            updated_customer_data["corporate_risk_assessment"] = corporate_processing_result.get('corporate_risk_assessment', {})
+
+            # Add individual contact details for UI display
+            verification_results = corporate_processing_result.get('verification_results', {})
+            logger.info(f"📋 Processing {len(verification_results)} individual contacts for UI display")
+
+            individual_contacts_by_type = {
+                'directors': [],
+                'shareholders': [],
+                'ubo': [],
+                'operational_contacts': []
+            }
+
+            for contact_id, contact_data in verification_results.items():
+                contact_type = contact_data.get('contact_type', 'operational_contact')
+                contact_name = contact_data.get('name', 'Unknown')
+                verification = contact_data.get('verification_results', {})
+
+                contact_info = {
+                    'name': contact_name,
+                    'identity_verified': verification.get('identity_verified', False),
+                    'pep_status': verification.get('is_pep', False),
+                    'sanctions_status': verification.get('sanctions_check_status', 'pending'),
+                    'risk_level': verification.get('individual_risk_level', 'unknown'),
+                    'verification_status': verification.get('verification_status', 'pending')
+                }
+
+                # Map contact types to UI expected format
+                if contact_type == 'director':
+                    individual_contacts_by_type['directors'].append(contact_info)
+                elif contact_type == 'shareholder':
+                    individual_contacts_by_type['shareholders'].append(contact_info)
+                elif contact_type == 'ubo':
+                    individual_contacts_by_type['ubo'].append(contact_info)
+                else:  # operational_contact
+                    individual_contacts_by_type['operational_contacts'].append(contact_info)
+
+            # Add to customer data for UI display
+            updated_customer_data["individual_verification_results"] = individual_contacts_by_type
+
+            # Close database connection
+            await kyc_db_service.close()
 
         except Exception as e:
-            logger.error(f"❌ Corporate individual processing failed: {e}")
-            logger.error("Continuing with standard corporate KYC...")
-            individual_verification_results = {}
+            logger.error(f"❌ Corporate contacts processing failed: {e}")
+            raise  # Let the error propagate during debugging
 
     return {
         "sumsub_verification": sumsub_response.model_dump(),
         "customer_data": updated_customer_data,
-        "messages": [HumanMessage(content=f"Sumsub KYC verification completed: {sumsub_response.verification_status} (confidence: {sumsub_response.confidence_score:.2f}){f' | Individual processing: {len(individual_verification_results)} categories processed' if individual_verification_results else ''}")]
+        "messages": [HumanMessage(content=f"Sumsub KYC verification completed: {sumsub_response.verification_status} (confidence: {sumsub_response.confidence_score:.2f})" + (f" | Corporate contacts: {corporate_contacts_summary.get('total_contacts', 0)} processed" if corporate_contacts_summary else ""))]
     }
 
 # ==================== TWO-WORKER RISK EVALUATION ====================

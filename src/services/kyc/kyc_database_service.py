@@ -70,11 +70,10 @@ class KYCDatabaseService:
     # Customer Profile Operations (Optimized for Agents)
     
     async def get_customer_profile(self, customer_id: str) -> Optional[CustomerProfile]:
-        """Get comprehensive customer profile for agent analysis"""
-        
+        """Get comprehensive customer profile for agent analysis with company_contacts support"""
+
         async with self.get_postgres_connection() as conn:
-            # Get customer basic data (KYC info is already in customers table)
-            # Try to parse as UUID first, otherwise search by customer_number
+            # Get customer basic data from reorganized table structure
             try:
                 import uuid
                 uuid_obj = uuid.UUID(customer_id)
@@ -83,15 +82,14 @@ class KYCDatabaseService:
                     uuid_obj
                 )
             except (ValueError, TypeError):
-                # Not a valid UUID, search by customer_number
                 customer_row = await conn.fetchrow(
                     "SELECT c.* FROM customers c WHERE c.customer_number = $1",
                     customer_id
                 )
-            
+
             if not customer_row:
                 return None
-            
+
             # Get transaction summary for risk context
             transaction_summary = await conn.fetchrow(
                 """
@@ -105,15 +103,64 @@ class KYCDatabaseService:
                 customer_row['id'],
                 datetime.now() - timedelta(days=365)
             )
-            
-            # Build customer profile
+
+            # Get company contacts for corporate customers
+            company_contacts = []
+            if customer_row['customer_type'] == 'corporate':
+                contact_rows = await conn.fetch(
+                    """
+                    SELECT contact_type, first_name, last_name, is_pep,
+                           ownership_percentage, specific_role_title,
+                           sanctions_check_status, verification_status, status
+                    FROM company_contacts
+                    WHERE customer_id = $1 AND deleted_at IS NULL AND status = 'active'
+                    ORDER BY contact_type, ownership_percentage DESC NULLS LAST
+                    """,
+                    customer_row['id']
+                )
+
+                for contact in contact_rows:
+                    company_contacts.append({
+                        "contact_type": contact['contact_type'],
+                        "name": f"{contact['first_name']} {contact['last_name']}",
+                        "role": contact['specific_role_title'],
+                        "ownership_percentage": float(contact['ownership_percentage']) if contact['ownership_percentage'] else None,
+                        "is_pep": contact['is_pep'],
+                        "sanctions_status": contact['sanctions_check_status'],
+                        "verification_status": contact['verification_status']
+                    })
+
+            # Build customer profile with proper individual/corporate field separation
+            if customer_row['customer_type'] == 'individual':
+                # Individual customer - use personal fields
+                name = f"{customer_row['first_name'] or ''} {customer_row['last_name'] or ''}".strip() or 'Unknown'
+                pep_status = customer_row['is_pep']  # Only individuals can be PEPs
+                company_info = None
+                source_of_wealth = customer_row.get('source_of_wealth')
+                source_of_funds = customer_row.get('source_of_income')  # Individual uses source_of_income
+
+            else:
+                # Corporate customer - use company fields
+                name = customer_row['company_name'] or 'Unknown Company'
+                pep_status = False  # Companies cannot be PEPs directly
+                company_info = {
+                    "name": customer_row['company_name'],
+                    "incorporation_date": customer_row['incorporation_date'],
+                    "jurisdiction": customer_row['jurisdiction_of_incorporation'],
+                    "registration_number": customer_row['company_registration_number'],
+                    "entity_type": customer_row['entity_type'],
+                    "nature_of_business": customer_row['nature_of_business'],
+                    "contacts": company_contacts
+                }
+                source_of_wealth = customer_row.get('source_of_wealth')
+                source_of_funds = customer_row.get('source_of_funds')  # Corporate uses source_of_funds
+
             return CustomerProfile(
                 customer_id=str(customer_row['id']),
                 customer_type=CustomerType(customer_row['customer_type']),
                 risk_category=RiskLevel(customer_row['compliance_risk_level'] or 'medium'),
                 kyc_status=customer_row['kyc_status'] or 'pending',
-                name=f"{customer_row['first_name'] or ''} {customer_row['last_name'] or ''}".strip() 
-                      or customer_row['company_name'] or 'Unknown',
+                name=name,
                 email=customer_row['email'],
                 phone=customer_row['phone'],
                 address={
@@ -122,32 +169,27 @@ class KYCDatabaseService:
                     "postal_code": customer_row['postal_code'],
                     "country": customer_row['country']
                 } if customer_row['address_line1'] else None,
-                company_info={
-                    "name": customer_row['company_name'],
-                    "incorporation_date": customer_row['incorporation_date'],
-                    "jurisdiction": customer_row['jurisdiction_of_incorporation'],
-                    "registration_number": customer_row['company_registration_number']
-                } if customer_row['customer_type'] == 'corporate' else None,
-                pep_status=customer_row['is_pep'],
-                is_pep=customer_row['is_pep'],  # Also set is_pep for monitoring supervisor
+                company_info=company_info,
+                pep_status=pep_status,
+                is_pep=pep_status,
                 identity_verified=customer_row.get('identity_verified', False),
                 address_verified=customer_row.get('address_verified', False),
                 source_verification_status=customer_row.get('source_verification_status', 'pending'),
                 sanctions_matches=[] if customer_row['sanctions_screened'] else [],
                 adverse_media_matches=[] if customer_row['adverse_media_screened'] else [],
-                high_risk_jurisdiction=customer_row['country'] in ['AF', 'IR', 'KP'],  # Example high-risk countries
-                declared_source_of_wealth=customer_row.get('source_of_wealth'),
-                declared_source_of_funds=customer_row.get('source_of_funds'), 
+                high_risk_jurisdiction=customer_row['country'] in ['AF', 'IR', 'KP'],
+                declared_source_of_wealth=source_of_wealth,
+                declared_source_of_funds=source_of_funds,
                 investment_objectives=customer_row['investment_objectives'],
                 trading_experience=customer_row['trading_experience'],
                 annual_trading_limit=float(customer_row['annual_trading_limit']) if customer_row['annual_trading_limit'] else None,
                 expected_monthly_volume=float(customer_row['expected_monthly_volume']) if customer_row['expected_monthly_volume'] else None,
                 single_transaction_limit=float(customer_row['single_transaction_limit']) if customer_row['single_transaction_limit'] else None,
                 compliance_status=customer_row.get('compliance_status', 'pending'),
-                previous_sars=0,  # Would calculate from compliance history
-                compliance_violations=[],  # Would fetch from compliance records
-                last_review_date=None,  # Field doesn't exist in schema
-                next_review_due=None   # Field doesn't exist in schema
+                previous_sars=0,
+                compliance_violations=[],
+                last_review_date=None,
+                next_review_due=None
             )
     
     async def get_customer_transaction_patterns(self, customer_id: str, days: int = 90) -> Dict[str, Any]:
@@ -254,6 +296,171 @@ class KYCDatabaseService:
                 for row in similar_customers
             ]
     
+    # Company Contacts Management (Corporate Customers)
+
+    async def create_company_contact(self, customer_id: str, contact_data: Dict[str, Any]) -> Optional[str]:
+        """Create a new company contact for corporate customers"""
+
+        async with self.get_postgres_connection() as conn:
+            try:
+                # First, try to find customer by UUID, then by customer_number
+                customer_uuid = None
+                customer_type = None
+
+                try:
+                    # Try as UUID first
+                    customer_uuid = uuid.UUID(customer_id)
+                    customer_type = await conn.fetchval(
+                        "SELECT customer_type FROM customers WHERE id = $1",
+                        customer_uuid
+                    )
+                except ValueError:
+                    # Not a valid UUID, try as customer_number
+                    result = await conn.fetchrow(
+                        "SELECT id, customer_type FROM customers WHERE customer_number = $1",
+                        customer_id
+                    )
+                    if result:
+                        customer_uuid = result['id']
+                        customer_type = result['customer_type']
+
+                if not customer_uuid or not customer_type:
+                    logger.error(f"Customer not found: {customer_id}")
+                    return None
+
+                # Verify the customer is corporate type
+                customer_check = customer_type
+
+                if customer_check != 'corporate':
+                    logger.error(f"Cannot add company contacts to {customer_check} customer")
+                    return None
+
+                # Generate contact ID
+                contact_id = str(uuid.uuid4())
+
+                # Prepare contact data for insertion
+                insert_data = {
+                    'id': contact_id,
+                    'customer_id': customer_uuid,  # Use the resolved UUID
+                    'contact_type': contact_data.get('contact_type'),
+                    'specific_role_title': contact_data.get('specific_role_title'),
+                    'first_name': contact_data.get('first_name'),
+                    'last_name': contact_data.get('last_name'),
+                    'date_of_birth': contact_data.get('date_of_birth'),
+                    'nationality': contact_data.get('nationality'),
+                    'email': contact_data.get('email'),
+                    'phone': contact_data.get('phone'),
+                    'ownership_percentage': contact_data.get('ownership_percentage'),
+                    'is_pep': contact_data.get('is_pep', False),
+                    'identity_verified': contact_data.get('identity_verified', False),
+                    'created_by': contact_data.get('created_by', 'kyc_system')
+                }
+
+                # Build dynamic insert query for non-null values
+                columns = [k for k, v in insert_data.items() if v is not None]
+                values = [insert_data[k] for k in columns]
+                placeholders = [f'${i+1}' for i in range(len(values))]
+
+                query = f"""
+                INSERT INTO company_contacts ({', '.join(columns)})
+                VALUES ({', '.join(placeholders)})
+                RETURNING id
+                """
+
+                result = await conn.fetchval(query, *values)
+                logger.info(f"Created company contact: {contact_data.get('first_name')} {contact_data.get('last_name')} for customer {customer_id}")
+                return result
+
+            except Exception as e:
+                logger.error(f"Failed to create company contact: {e}")
+                return None
+
+    async def update_company_contact_verification(
+        self,
+        contact_id: str,
+        verification_data: Dict[str, Any]
+    ) -> bool:
+        """Update verification status for a company contact"""
+
+        async with self.get_postgres_connection() as conn:
+            try:
+                # Build dynamic update query
+                update_fields = []
+                values = []
+                param_count = 0
+
+                for field, value in verification_data.items():
+                    if field in ['identity_verified', 'address_verified', 'sanctions_check_status',
+                                'watchlist_check_status', 'adverse_media_check_status', 'is_pep',
+                                'verification_status', 'edd_required', 'individual_risk_level']:
+                        param_count += 1
+                        update_fields.append(f"{field} = ${param_count}")
+                        values.append(value)
+
+                if not update_fields:
+                    return False
+
+                # Add updated_at
+                param_count += 1
+                update_fields.append(f"updated_at = ${param_count}")
+                values.append(datetime.now())
+
+                # Add contact_id for WHERE clause (handle both string and UUID objects)
+                param_count += 1
+                if isinstance(contact_id, str):
+                    values.append(uuid.UUID(contact_id))
+                else:
+                    values.append(contact_id)  # Already a UUID object
+
+                query = f"""
+                UPDATE company_contacts
+                SET {', '.join(update_fields)}
+                WHERE id = ${param_count}
+                """
+
+                result = await conn.execute(query, *values)
+                return result != 'UPDATE 0'
+
+            except Exception as e:
+                logger.error(f"Failed to update company contact verification: {e}")
+                return False
+
+    async def get_company_contacts(self, customer_id: str) -> List[Dict[str, Any]]:
+        """Get all company contacts for a corporate customer"""
+
+        async with self.get_postgres_connection() as conn:
+            try:
+                # Resolve customer_id to UUID (same logic as create_company_contact)
+                customer_uuid = None
+                try:
+                    customer_uuid = uuid.UUID(customer_id)
+                except ValueError:
+                    result = await conn.fetchval(
+                        "SELECT id FROM customers WHERE customer_number = $1",
+                        customer_id
+                    )
+                    if result:
+                        customer_uuid = result
+
+                if not customer_uuid:
+                    logger.error(f"Customer not found: {customer_id}")
+                    return []
+
+                contacts = await conn.fetch(
+                    """
+                    SELECT * FROM company_contacts
+                    WHERE customer_id = $1 AND deleted_at IS NULL
+                    ORDER BY contact_type, ownership_percentage DESC NULLS LAST
+                    """,
+                    customer_uuid
+                )
+
+                return [dict(contact) for contact in contacts]
+
+            except Exception as e:
+                logger.error(f"Failed to get company contacts: {e}")
+                return []
+
     # Transaction/Sales Creation and Management
     
     async def create_sale(self, sale_data: Dict[str, Any]) -> Optional[str]:

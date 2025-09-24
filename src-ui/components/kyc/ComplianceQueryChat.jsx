@@ -213,7 +213,7 @@ ${customerInfo.customer_type === 'corporate' ?
     - Sanctions: ${director.sanctions_match ? '⚠️ Match Found' : '✅ Clear'}
     - Risk Level: ${director.risk_level}
     - EDD Required: ${director.edd_required ? '⚠️ Yes' : '✅ No'}
-    - KYC Status: ${director.kyc_status.toUpperCase()}`
+    - KYC Status: ${director.kyc_status ? director.kyc_status.toUpperCase() : 'PENDING'}`
   ).join('') :
   customerInfo.directors_list ?
     `\n• **Directors Processing:** ${customerInfo.directors_list.split('\\n').length} director(s) - Individual verification in progress` :
@@ -228,7 +228,7 @@ ${customerInfo.customer_type === 'corporate' ?
     - Sanctions: ${shareholder.sanctions_match ? '⚠️ Match Found' : '✅ Clear'}
     - Risk Level: ${shareholder.risk_level}
     - EDD Required: ${shareholder.edd_required ? '⚠️ Yes' : '✅ No'}
-    - KYC Status: ${shareholder.kyc_status.toUpperCase()}`
+    - KYC Status: ${shareholder.kyc_status ? shareholder.kyc_status.toUpperCase() : 'PENDING'}`
   ).join('') :
   customerInfo.shareholders_list ?
     `\n• **Shareholders Processing:** ${customerInfo.shareholders_list.split('\\n').length} shareholder(s) - Individual verification in progress` :
@@ -316,6 +316,15 @@ ${kycWorkflow.onboarding_policies_used?.length > 0 ?
   `\n📋 **EDD Policy List:**\n${kycWorkflow.edd_policies_used.map((p, i) => 
     `${i + 1}. ${p.title}`
   ).join('\n')}\n` : ''}
+
+🔧 **Debug - Individual Verification Keys:**
+${customerInfo.individual_verification_results ?
+`• **Available Categories:** ${Object.keys(customerInfo.individual_verification_results).join(', ')}
+• **Directors Count:** ${customerInfo.individual_verification_results.directors?.length || 0}
+• **Shareholders Count:** ${customerInfo.individual_verification_results.shareholders?.length || 0}
+• **UBOs Count:** ${customerInfo.individual_verification_results.ubo?.length || 0}
+• **Operational Contacts Count:** ${customerInfo.individual_verification_results.operational_contacts?.length || 0}` :
+'• **No individual verification results found**'}
 
 *Ready for your next compliance question or customer processing request!*`;
     

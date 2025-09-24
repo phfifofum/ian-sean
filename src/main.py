@@ -151,6 +151,19 @@ class CustomerData(BaseModel):
     incorporation_date: Optional[str] = Field(default=None, description="Date of incorporation (YYYY-MM-DD)")
     jurisdiction_of_incorporation: Optional[str] = Field(default=None, description="3-letter jurisdiction code")
     company_registration_number: Optional[str] = Field(default=None, description="Company registration number")
+    nature_of_business: Optional[str] = Field(default=None, description="Primary business activities")
+    entity_type: Optional[str] = Field(default=None, description="Entity type: Limited, Partnership, Trust, etc.")
+
+    # Corporate Contact Information - EXACT MATCH to database
+    primary_contact_name: Optional[str] = Field(default=None, description="Primary contact person name")
+    primary_contact_position: Optional[str] = Field(default=None, description="Primary contact position/role")
+    primary_contact_nationality: Optional[str] = Field(default=None, description="Primary contact nationality")
+
+    # Corporate Structure Information (TEXT fields for legacy support)
+    directors_list: Optional[str] = Field(default=None, description="Directors list (TEXT field)")
+    shareholders_list: Optional[str] = Field(default=None, description="Shareholders list (TEXT field)")
+    has_kyc_procedures: Optional[bool] = Field(default=False, description="Company has written KYC procedures")
+    has_aml_procedures: Optional[bool] = Field(default=False, description="Company has written AML procedures")
     
     # Contact Information - EXACT MATCH to database
     email: str = Field(description="Email address (required)")
@@ -225,6 +238,12 @@ class CustomerData(BaseModel):
     compliance_status: str = Field(default="pending", description="Compliance status: pending, compliant, non_compliant, under_review")
     compliance_notes: Optional[str] = Field(default=None, description="Compliance notes")
     
+    # Company Contacts Data (from company_contacts table for corporate customers)
+    individual_verification_results: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Individual verification results for corporate contacts (directors, shareholders, UBOs, operational contacts)"
+    )
+
     # Audit Fields - EXACT MATCH to database
     created_at: Optional[str] = Field(default=None, description="Created timestamp")
     updated_at: Optional[str] = Field(default=None, description="Updated timestamp")
@@ -1081,6 +1100,15 @@ async def create_customer(request: CustomerData):
         logger.info(f"   └─ Customer Name: {customer_name}")
         logger.info(f"   └─ Customer Type: {request.customer_type}")
         logger.info(f"   └─ Email: {request.email}")
+
+        # DEBUG: Very early debug to confirm we're processing a corporate customer
+        print(f"🔍 DEBUG SUPER EARLY: Request customer_type = {request.customer_type}")
+        print(f"🔍 DEBUG SUPER EARLY: Request company_name = {request.company_name}")
+        print(f"🔍 DEBUG SUPER EARLY: Request first_name = {request.first_name}")
+        print(f"🔍 DEBUG SUPER EARLY: Request last_name = {request.last_name}")
+        print(f"🔍 DEBUG SUPER EARLY: Request primary_contact_name = {getattr(request, 'primary_contact_name', 'FIELD_MISSING')}")
+        print(f"🔍 DEBUG SUPER EARLY: Request directors_list = {getattr(request, 'directors_list', 'FIELD_MISSING')}")
+        print(f"🔍 DEBUG SUPER EARLY: Request shareholders_list = {getattr(request, 'shareholders_list', 'FIELD_MISSING')}")
         logger.info(f"   └─ Compliance Risk Level: {request.compliance_risk_level}")
         logger.info(f"   └─ Trading Experience: {request.trading_experience}")
         logger.info(f"   └─ Expected Monthly Volume: {request.expected_monthly_volume}")
@@ -1202,6 +1230,13 @@ async def create_customer(request: CustomerData):
                 # Extract updated customer data from KYC workflow result
                 updated_customer_data = kyc_result.get('customer_data', created_customer)
                 logger.info(f"📝 Customer data updates from KYC workflow:")
+
+                # DEBUG: Log customer type and corporate processing status
+                print(f"🔍 DEBUG EARLY: Customer type: {updated_customer_data.get('customer_type')}")
+                print(f"🔍 DEBUG EARLY: Corporate contacts processed: {updated_customer_data.get('corporate_contacts_processed')}")
+                print(f"🔍 DEBUG EARLY: Has individual_verification_results: {'individual_verification_results' in updated_customer_data}")
+                if 'individual_verification_results' in updated_customer_data:
+                    print(f"🔍 DEBUG EARLY: Individual verification results: {updated_customer_data['individual_verification_results']}")
                 if updated_customer_data != created_customer:
                     logger.info(f"   └─ Customer data was updated by KYC workflow")
                     # Log key field changes
@@ -1224,7 +1259,15 @@ async def create_customer(request: CustomerData):
                     "customer_number": updated_customer_data.get('customer_number'),
                     "kyc_workflow_triggered": True,
                     "kyc_workflow_result": kyc_result,  # Complete unfiltered graph state with all keys
-                    "next_steps": ["KYC assessment completed", "Review results in the workflow panel", "Customer onboarding complete"]
+                    "next_steps": ["KYC assessment completed", "Review results in the workflow panel", "Customer onboarding complete"],
+                    # DEBUG: Add specific keys we're testing for UI display
+                    "debug_individual_data": {
+                        "corporate_contacts_processed": updated_customer_data.get('corporate_contacts_processed'),
+                        "corporate_contacts_summary": updated_customer_data.get('corporate_contacts_summary'),
+                        "individual_verification_results": updated_customer_data.get('individual_verification_results'),
+                        "corporate_risk_assessment": updated_customer_data.get('corporate_risk_assessment'),
+                        "customer_type": updated_customer_data.get('customer_type')
+                    }
                 }
                 
                 print(f"🔍 DEBUG: Returning response with keys: {list(response_data.keys())}")

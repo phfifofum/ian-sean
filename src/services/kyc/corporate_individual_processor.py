@@ -16,11 +16,11 @@ logger = logging.getLogger(__name__)
 
 
 class PersonRole(str, Enum):
-    """Roles that individuals can have within a corporate structure"""
+    """Roles that individuals can have within a corporate structure - matches company_contacts.contact_type"""
     DIRECTOR = "director"
     SHAREHOLDER = "shareholder"
     UBO = "ubo"
-    PRIMARY_CONTACT = "primary_contact"
+    OPERATIONAL_CONTACT = "operational_contact"  # Updated to match new schema
 
 
 @dataclass
