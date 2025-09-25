@@ -131,7 +131,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
       if (response.data.success) {
         console.log('🔥 BACKEND RESPONSE - Full response from server:', response.data);
 
-        onCustomerCreated(response.data.customer);
+        onCustomerCreated(response.data); // Pass the complete response data including workflow results
         onClose();
 
         // Show success message
