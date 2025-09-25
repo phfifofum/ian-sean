@@ -98,7 +98,7 @@ const KYCAgentsDashboard = () => {
               
               <button 
                 className="notify-button"
-                onClick={() => alert('We\'ll notify you when this feature is available!')}
+                onClick={() => console.log('Notify request - feature not yet available')}
               >
                 📧 Notify Me When Ready
               </button>

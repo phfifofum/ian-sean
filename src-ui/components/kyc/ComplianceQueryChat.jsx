@@ -171,8 +171,8 @@ Please try again with a different question or check if the compliance service is
     // Create rich message using the available customer data and KYC workflow results
     console.log('📨 ComplianceQueryChat: Building rich message from complete customer data');
     
-    const customerInfo = customerData.complete_customer_data || {};
-    const kycWorkflow = customerData.kyc_workflow_result || {};
+    const customerInfo = customerData; // Data is directly available on customerData
+    const kycWorkflow = customerData; // Workflow data is also directly on customerData
     
     // Extract key verification status
     const kycStatus = customerInfo.kyc_status || 'unknown';
@@ -193,7 +193,9 @@ Please try again with a different question or check if the compliance service is
     messageContent = `🎉 **Customer Successfully Created & KYC Processed!**
 
 📋 **Customer Profile:**
-• **Name:** ${customerData.name}
+• **Name:** ${customerInfo.customer_type === 'corporate'
+    ? customerData.company_name
+    : `${customerData.first_name || ''} ${customerData.last_name || ''}`.trim()}
 • **Email:** ${customerData.email}
 • **Customer ID:** ${customerData.customer_number}
 • **Customer Type:** ${customerInfo.customer_type || 'individual'}

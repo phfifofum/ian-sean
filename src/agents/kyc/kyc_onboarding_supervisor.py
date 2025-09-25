@@ -56,6 +56,15 @@ class DocumentType(str, Enum):
     ID_CARD = "ID_CARD"
     DRIVERS_LICENSE = "DRIVERS_LICENSE"
     PROOF_OF_ADDRESS = "PROOF_OF_ADDRESS"
+    # Corporate document types
+    BUSINESS_REGISTRATION = "BUSINESS_REGISTRATION"
+    CERTIFICATE_OF_INCORPORATION = "CERTIFICATE_OF_INCORPORATION"
+    MEMORANDUM_AND_ARTICLES = "MEMORANDUM_AND_ARTICLES"
+    CERTIFICATE_OF_INCUMBENCY = "CERTIFICATE_OF_INCUMBENCY"
+    ORGANIZATION_CHART = "ORGANIZATION_CHART"
+    DIRECTORS_SHAREHOLDERS_LIST = "DIRECTORS_SHAREHOLDERS_LIST"
+    SHAREHOLDER_PASSPORT = "SHAREHOLDER_PASSPORT"
+    PRIMARY_CONTACT_PASSPORT = "PRIMARY_CONTACT_PASSPORT"
 
 class DocumentCheck(BaseModel):
     """Individual document verification check"""
@@ -397,14 +406,38 @@ async def document_assessment_worker(state: OnboardingState) -> Dict[str, Any]:
                 
                 # Fallback to standard documents if none found in policies
                 if not required_documents:
-                    required_documents = ["Government-issued photo ID (passport/driving licence)", "Proof of address (utility bill/bank statement)"]
+                    if customer_type == 'corporate':
+                        required_documents = [
+                            "Business Registration Certificate",
+                            "Certificate of Incorporation",
+                            "Memorandum and Articles of Association",
+                            "Certificate of Incumbency / Good Standing",
+                            "Company organization chart",
+                            "List/Register of Directors and Shareholders or Statutory filing documents (such as Annual Return) showing all the current Directors and Shareholders",
+                            "Copy of valid passport for all Shareholders with a greater than 5% stake",
+                            "Copy of valid passport of Primary Contact Person"
+                        ]
+                    else:
+                        required_documents = ["Government-issued photo ID (passport/driving licence)", "Proof of address (utility bill/bank statement)"]
                 
                 policy_basis = f"Requirements based on {len(policies)} compliance policies: {'; '.join(policy_sources[:2])}"
                 logger.info(f"🔧 Extracted document requirements from policies: {required_documents}")
                 
             else:
                 # No policies found - use fallback
-                required_documents = ["Government-issued photo ID (passport/driving licence)", "Proof of address (utility bill/bank statement)"]
+                if customer_type == 'corporate':
+                    required_documents = [
+                        "Business Registration Certificate",
+                        "Certificate of Incorporation",
+                        "Memorandum and Articles of Association",
+                        "Certificate of Incumbency / Good Standing",
+                        "Company organization chart",
+                        "List/Register of Directors and Shareholders or Statutory filing documents (such as Annual Return) showing all the current Directors and Shareholders",
+                        "Copy of valid passport for all Shareholders with a greater than 5% stake",
+                        "Copy of valid passport of Primary Contact Person"
+                    ]
+                else:
+                    required_documents = ["Government-issued photo ID (passport/driving licence)", "Proof of address (utility bill/bank statement)"]
                 policy_basis = f"Fallback requirements - no policies found for {customer_type} customer in {customer_country}"
                 logger.warning("🔧 No policies found in search results, using fallback requirements")
                 
