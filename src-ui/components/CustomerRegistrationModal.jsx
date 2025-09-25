@@ -106,20 +106,26 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
   const [errors, setErrors] = useState({});
   const [step, setStep] = useState(1);
   const [pdfUploading, setPdfUploading] = useState(false);
+  const [documentUploads, setDocumentUploads] = useState({
+    proof_of_name: null,
+    proof_of_address: null,
+    pdf_form: null
+  });
 
   // Get visible fields based on compliance risk level and customer type
   const getVisibleFields = (riskLevel, customerType) => {
     const baseFields = [
-      'first_name', 'last_name', 'email', 'phone', 
+      'first_name', 'last_name', 'email', 'phone',
       'address_line1', 'city', 'postal_code', 'country',
-      'trading_experience', 'expected_monthly_volume'
+      'trading_experience', 'expected_monthly_volume',
+      // Always show basic employment fields for individuals
+      'occupation', 'employment_status', 'annual_income'
     ];
-    
+
     const standardFields = [
       'middle_name', 'date_of_birth', 'gender', 'nationality',
       'phone_secondary', 'address_line2',
-      'occupation', 'employer_name', 'employment_status',
-      'annual_income', 'source_of_wealth',
+      'employer_name', 'source_of_wealth',
       'investment_objectives', 'storage_preferences',
       'expected_trading_frequency', 'annual_trading_limit'
     ];
@@ -291,6 +297,12 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
 
         setFormData(updatedFormData);
 
+        // Add the PDF file to document uploads to show it as uploaded
+        setDocumentUploads(prev => ({
+          ...prev,
+          pdf_form: file
+        }));
+
         // Show success message
         const successMsg = `✅ PDF processed: ${field_count} fields extracted`;
         console.log(successMsg);
@@ -319,6 +331,39 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
     }
 
     setPdfUploading(false);
+    // Clear the file input
+    event.target.value = '';
+  };
+
+  const handleDocumentUpload = async (event, documentType) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    try {
+      console.log(`📄 CustomerRegistrationModal: Starting ${documentType} upload`);
+      console.log('📄 File details:', {
+        name: file.name,
+        size: file.size,
+        type: file.type,
+        documentType: documentType
+      });
+
+      // Store the file for later submission with the form
+      setDocumentUploads(prev => ({
+        ...prev,
+        [documentType]: file
+      }));
+
+      console.log(`✅ ${documentType} file prepared for upload: ${file.name}`);
+
+    } catch (error) {
+      console.error(`❌ CustomerRegistrationModal: Error preparing ${documentType} upload`, error);
+      setErrors({
+        ...errors,
+        [documentType]: `Failed to prepare ${documentType.replace('_', ' ')} for upload. Please try again.`
+      });
+    }
+
     // Clear the file input
     event.target.value = '';
   };
@@ -421,7 +466,35 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
         longFields.forEach(field => console.warn(`   ${field}`));
       }
 
-      const response = await axios.post('/api/customers/create', apiData);
+      // Check if we have any document uploads
+      const hasDocuments = Object.values(documentUploads).some(file => file !== null);
+
+      let response;
+      if (hasDocuments) {
+        // Create FormData for multipart upload
+        const formData_multipart = new FormData();
+
+        // Add all form fields as JSON
+        formData_multipart.append('customer_data', JSON.stringify(apiData));
+
+        // Add document files
+        Object.entries(documentUploads).forEach(([key, file]) => {
+          if (file) {
+            formData_multipart.append(key, file);
+            console.log(`📎 Adding ${key} file: ${file.name}`);
+          }
+        });
+
+        console.log('📤 Sending multipart request with documents');
+        response = await axios.post('/api/customers/create', formData_multipart, {
+          headers: {
+            'Content-Type': 'multipart/form-data',
+          },
+        });
+      } else {
+        // Regular JSON submission
+        response = await axios.post('/api/customers/create', apiData);
+      }
       
       console.log('✅ CustomerRegistrationModal_New: Customer creation response:', response.data);
       console.log('📋 COMPLETE API RESPONSE ANALYSIS:');
@@ -510,7 +583,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
             </div>
             <div className={`step ${step >= 2 ? 'active' : ''}`}>
               <span className="step-number">2</span>
-              <span className="step-label">Personal</span>
+              <span className="step-label">{formData.customer_type === 'individual' ? 'Personal' : 'Company'}</span>
             </div>
             <div className={`step ${step >= 3 ? 'active' : ''}`}>
               <span className="step-number">3</span>
@@ -526,7 +599,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
             </div>
             <div className={`step ${step >= 6 ? 'active' : ''}`}>
               <span className="step-number">6</span>
-              <span className="step-label">Employment</span>
+              <span className="step-label">{formData.customer_type === 'individual' ? 'Employment' : 'Business'}</span>
             </div>
             <div className={`step ${step >= 7 ? 'active' : ''}`}>
               <span className="step-number">7</span>
@@ -587,54 +660,74 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
                 </small>
               </div>
 
-              <div className="generate-data-section">
-                <div className="data-actions">
-                  <button
-                    type="button"
-                    className="btn-generate"
-                    onClick={handleGenerateTestData}
-                    disabled={loading || pdfUploading}
-                    title="Generate realistic test customer data"
-                  >
-                    {loading ? (
-                      <>
-                        <span className="loading-spinner"></span>
-                        Generating...
-                      </>
-                    ) : (
-                      <>
-                        🎲 Generate Test Data
-                      </>
-                    )}
-                  </button>
+              <div className="quick-actions-section">
+                <div className="action-boxes-grid">
+                  {/* Test Data Box */}
+                  <div className="action-box" onClick={handleGenerateTestData} disabled={loading || pdfUploading}>
+                    <div className="action-icon">
+                      {loading ? <div className="spinner"></div> : <span className="plus-icon">🎲</span>}
+                    </div>
+                    <div className="action-text">
+                      <h4>{loading ? 'Generating...' : 'Test Data'}</h4>
+                      <p>Generate sample customer</p>
+                    </div>
+                  </div>
 
-                  <div className="pdf-upload-section">
-                    <input
-                      type="file"
-                      accept=".pdf"
-                      onChange={handlePDFUpload}
-                      disabled={loading || pdfUploading}
-                      style={{ display: 'none' }}
-                      id="pdf-upload-input"
-                    />
-                    <button
-                      type="button"
-                      className="btn-pdf-upload"
-                      onClick={() => document.getElementById('pdf-upload-input').click()}
-                      disabled={loading || pdfUploading}
-                      title="Upload PDF form to extract customer data"
-                    >
-                      {pdfUploading ? (
-                        <>
-                          <span className="loading-spinner"></span>
-                          Processing PDF...
-                        </>
-                      ) : (
-                        <>
-                          📄 Upload PDF
-                        </>
-                      )}
-                    </button>
+                  {/* PDF Upload Box */}
+                  <input
+                    type="file"
+                    accept=".pdf"
+                    onChange={handlePDFUpload}
+                    disabled={loading || pdfUploading}
+                    style={{ display: 'none' }}
+                    id="pdf-upload-input"
+                  />
+                  <div className={`action-box ${documentUploads.pdf_form ? 'uploaded' : ''}`} onClick={() => document.getElementById('pdf-upload-input').click()} disabled={loading || pdfUploading}>
+                    <div className="action-icon">
+                      {pdfUploading ? <div className="spinner"></div> : <span className="plus-icon">{documentUploads.pdf_form ? '✓' : '+'}</span>}
+                    </div>
+                    <div className="action-text">
+                      <h4>{pdfUploading ? 'Processing...' : documentUploads.pdf_form ? 'Onboarding Form Added' : 'Upload Onboarding Form'}</h4>
+                      <p>{documentUploads.pdf_form ? documentUploads.pdf_form.name.substring(0, 15) + '...' : 'Customer application form'}</p>
+                    </div>
+                  </div>
+
+                  {/* Proof of Name Upload Box */}
+                  <input
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.pdf"
+                    onChange={(e) => handleDocumentUpload(e, 'proof_of_name')}
+                    disabled={loading}
+                    style={{ display: 'none' }}
+                    id="proof-of-name-upload-input"
+                  />
+                  <div className={`action-box ${documentUploads.proof_of_name ? 'uploaded' : ''}`} onClick={() => document.getElementById('proof-of-name-upload-input').click()} disabled={loading}>
+                    <div className="action-icon">
+                      <span className="plus-icon">{documentUploads.proof_of_name ? '✓' : '+'}</span>
+                    </div>
+                    <div className="action-text">
+                      <h4>{documentUploads.proof_of_name ? 'Name Doc Added' : 'Upload Proof of Name'}</h4>
+                      <p>{documentUploads.proof_of_name ? documentUploads.proof_of_name.name.substring(0, 15) + '...' : 'Passport, ID card, etc.'}</p>
+                    </div>
+                  </div>
+
+                  {/* Proof of Address Upload Box */}
+                  <input
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.pdf"
+                    onChange={(e) => handleDocumentUpload(e, 'proof_of_address')}
+                    disabled={loading}
+                    style={{ display: 'none' }}
+                    id="proof-of-address-upload-input"
+                  />
+                  <div className={`action-box ${documentUploads.proof_of_address ? 'uploaded' : ''}`} onClick={() => document.getElementById('proof-of-address-upload-input').click()} disabled={loading}>
+                    <div className="action-icon">
+                      <span className="plus-icon">{documentUploads.proof_of_address ? '✓' : '+'}</span>
+                    </div>
+                    <div className="action-text">
+                      <h4>{documentUploads.proof_of_address ? 'Address Doc Added' : 'Upload Proof of Address'}</h4>
+                      <p>{documentUploads.proof_of_address ? documentUploads.proof_of_address.name.substring(0, 15) + '...' : 'Utility bill, bank statement'}</p>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -976,99 +1069,195 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
           {/* STEP 3: Contact Information */}
           {step === 3 && (
             <div className="form-step">
-              <h3>Contact Information</h3>
-              
-              <div className="form-row">
+              <h3>{formData.customer_type === 'individual' ? 'Contact Information' : 'Company Contact Information'}</h3>
+
+              {/* Individual Contact Fields */}
+              {formData.customer_type === 'individual' && (
+                <>
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="email">Email Address *</label>
+                      <input
+                        type="email"
+                        id="email"
+                        name="email"
+                        value={formData.email}
+                        onChange={handleInputChange}
+                        className={errors.email ? 'error' : ''}
+                        placeholder="Enter email address"
+                      />
+                      {errors.email && <span className="error-text">{errors.email}</span>}
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="phone">Phone Number</label>
+                      <input
+                        type="tel"
+                        id="phone"
+                        name="phone"
+                        value={formData.phone}
+                        onChange={handleInputChange}
+                        placeholder="Enter phone number"
+                      />
+                    </div>
+                  </div>
+
+                  {isFieldVisible('phone_secondary') && (
+                    <div className="form-group">
+                      <label htmlFor="phone_secondary">Secondary Phone</label>
+                      <input
+                        type="tel"
+                        id="phone_secondary"
+                        name="phone_secondary"
+                        value={formData.phone_secondary}
+                        onChange={handleInputChange}
+                        placeholder="Enter secondary phone (optional)"
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Corporate Contact Fields */}
+              {formData.customer_type === 'corporate' && (
+                <>
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="email">Company Email Address *</label>
+                      <input
+                        type="email"
+                        id="email"
+                        name="email"
+                        value={formData.email}
+                        onChange={handleInputChange}
+                        className={errors.email ? 'error' : ''}
+                        placeholder="Enter company email address"
+                      />
+                      {errors.email && <span className="error-text">{errors.email}</span>}
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="phone">Company Phone Number</label>
+                      <input
+                        type="tel"
+                        id="phone"
+                        name="phone"
+                        value={formData.phone}
+                        onChange={handleInputChange}
+                        placeholder="Enter company phone number"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Primary Contact Information */}
+                  <div className="form-section">
+                    <h4>Primary Contact Person</h4>
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label htmlFor="primary_contact_name">Contact Person Name</label>
+                        <input
+                          type="text"
+                          id="primary_contact_name"
+                          name="primary_contact_name"
+                          value={formData.primary_contact_name}
+                          onChange={handleInputChange}
+                          placeholder="Name of main company contact"
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label htmlFor="primary_contact_position">Position/Title</label>
+                        <input
+                          type="text"
+                          id="primary_contact_position"
+                          name="primary_contact_position"
+                          value={formData.primary_contact_position}
+                          onChange={handleInputChange}
+                          placeholder="CEO, Director, etc."
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label htmlFor="primary_contact_email">Contact Person Email</label>
+                        <input
+                          type="email"
+                          id="primary_contact_email"
+                          name="primary_contact_email"
+                          value={formData.primary_contact_email}
+                          onChange={handleInputChange}
+                          placeholder="Contact person's email"
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label htmlFor="primary_contact_phone">Contact Person Phone</label>
+                        <input
+                          type="tel"
+                          id="primary_contact_phone"
+                          name="primary_contact_phone"
+                          value={formData.primary_contact_phone}
+                          onChange={handleInputChange}
+                          placeholder="Contact person's phone"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+              {/* Communication Preferences - Common to Both Types */}
+              <div className="form-section">
+                <h4>Communication Preferences</h4>
+
                 <div className="form-group">
-                  <label htmlFor="email">Email Address *</label>
-                  <input
-                    type="email"
-                    id="email"
-                    name="email"
-                    value={formData.email}
+                  <label htmlFor="communication_method">Preferred Communication Method</label>
+                  <select
+                    id="communication_method"
+                    name="communication_method"
+                    value={formData.communication_method}
                     onChange={handleInputChange}
-                    className={errors.email ? 'error' : ''}
-                    placeholder="Enter email address"
-                  />
-                  {errors.email && <span className="error-text">{errors.email}</span>}
+                  >
+                    <option value="email">📧 Email</option>
+                    <option value="phone">📞 Phone</option>
+                    <option value="whatsapp">📱 WhatsApp</option>
+                    <option value="post">📬 Post</option>
+                  </select>
                 </div>
-                
-                <div className="form-group">
-                  <label htmlFor="phone">Phone Number</label>
-                  <input
-                    type="tel"
-                    id="phone"
-                    name="phone"
-                    value={formData.phone}
-                    onChange={handleInputChange}
-                    placeholder="Enter phone number"
-                  />
-                </div>
+
+                {isFieldVisible('marketing_consent') && (
+                  <div className="checkbox-section">
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        name="marketing_consent"
+                        checked={formData.marketing_consent}
+                        onChange={handleInputChange}
+                      />
+                      <span className="checkbox-text">I consent to receive marketing communications</span>
+                    </label>
+                  </div>
+                )}
+
+                {isFieldVisible('price_alert_consent') && (
+                  <div className="checkbox-section">
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        name="price_alert_consent"
+                        checked={formData.price_alert_consent}
+                        onChange={handleInputChange}
+                      />
+                      <span className="checkbox-text">I want to receive price alerts and market updates</span>
+                    </label>
+                  </div>
+                )}
               </div>
-
-              {isFieldVisible('phone_secondary') && (
-                <div className="form-group">
-                  <label htmlFor="phone_secondary">Secondary Phone</label>
-                  <input
-                    type="tel"
-                    id="phone_secondary"
-                    name="phone_secondary"
-                    value={formData.phone_secondary}
-                    onChange={handleInputChange}
-                    placeholder="Enter secondary phone number"
-                  />
-                </div>
-              )}
-
-              <div className="form-group">
-                <label htmlFor="communication_method">Preferred Communication Method</label>
-                <select
-                  id="communication_method"
-                  name="communication_method"
-                  value={formData.communication_method}
-                  onChange={handleInputChange}
-                >
-                  <option value="email">📧 Email</option>
-                  <option value="phone">📞 Phone</option>
-                  <option value="whatsapp">📱 WhatsApp</option>
-                  <option value="post">📬 Post</option>
-                </select>
-              </div>
-
-              {isFieldVisible('marketing_consent') && (
-                <div className="checkbox-section">
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      name="marketing_consent"
-                      checked={formData.marketing_consent}
-                      onChange={handleInputChange}
-                    />
-                    <span className="checkbox-text">I consent to receive marketing communications</span>
-                  </label>
-                </div>
-              )}
-
-              {isFieldVisible('price_alert_consent') && (
-                <div className="checkbox-section">
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      name="price_alert_consent"
-                      checked={formData.price_alert_consent}
-                      onChange={handleInputChange}
-                    />
-                    <span className="checkbox-text">I want to receive price alerts and market updates</span>
-                  </label>
-                </div>
-              )}
             </div>
           )}
 
           {/* STEP 4: Address Information */}
           {step === 4 && (
             <div className="form-step">
-              <h3>Address Information</h3>
+              <h3>{formData.customer_type === 'individual' ? 'Residential Address' : 'Company Address'}</h3>
               
               <div className="form-group">
                 <label htmlFor="address_line1">Address Line 1</label>
@@ -1241,7 +1430,7 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
           {/* STEP 5: Trading Profile */}
           {step === 5 && (
             <div className="form-step">
-              <h3>Trading Profile</h3>
+              <h3>{formData.customer_type === 'individual' ? 'Personal Trading Profile' : 'Corporate Trading Profile'}</h3>
               
               <div className="form-row">
                 <div className="form-group">
@@ -1362,138 +1551,244 @@ const CustomerRegistrationModal = ({ isOpen, onClose, onCustomerCreated }) => {
             </div>
           )}
 
-          {/* STEP 6: Employment & Financial */}
+          {/* STEP 6: Employment & Financial / Corporate Structure */}
           {step === 6 && (
             <div className="form-step">
-              <h3>Employment & Financial Information</h3>
-              
-              {isFieldVisible('occupation') && (
-                <div className="form-row">
-                  <div className="form-group">
-                    <label htmlFor="occupation">Occupation</label>
-                    <input
-                      type="text"
-                      id="occupation"
-                      name="occupation"
-                      value={formData.occupation}
-                      onChange={handleInputChange}
-                      placeholder="Enter your occupation"
-                    />
-                  </div>
-                  
-                  {isFieldVisible('employment_status') && (
+              <h3>{formData.customer_type === 'individual' ? 'Employment & Financial Information' : 'Corporate Structure & Financial Information'}</h3>
+
+              {/* Individual Fields */}
+              {formData.customer_type === 'individual' && (
+                <>
+                  {isFieldVisible('occupation') && (
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label htmlFor="occupation">Occupation</label>
+                        <input
+                          type="text"
+                          id="occupation"
+                          name="occupation"
+                          value={formData.occupation}
+                          onChange={handleInputChange}
+                          placeholder="Enter your occupation"
+                        />
+                      </div>
+
+                      {isFieldVisible('employment_status') && (
+                        <div className="form-group">
+                          <label htmlFor="employment_status">Employment Status</label>
+                          <select
+                            id="employment_status"
+                            name="employment_status"
+                            value={formData.employment_status}
+                            onChange={handleInputChange}
+                          >
+                            <option value="">Select employment status</option>
+                            <option value="employed">Employed</option>
+                            <option value="self_employed">Self Employed</option>
+                            <option value="unemployed">Unemployed</option>
+                            <option value="retired">Retired</option>
+                            <option value="student">Student</option>
+                            <option value="other">Other</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {isFieldVisible('employer_name') && (
                     <div className="form-group">
-                      <label htmlFor="employment_status">Employment Status</label>
+                      <label htmlFor="employer_name">Employer Name</label>
+                      <input
+                        type="text"
+                        id="employer_name"
+                        name="employer_name"
+                        value={formData.employer_name}
+                        onChange={handleInputChange}
+                        placeholder="Enter employer name"
+                      />
+                    </div>
+                  )}
+
+                  {isFieldVisible('annual_income') && (
+                    <div className="form-group">
+                      <label htmlFor="annual_income">Annual Income Range</label>
                       <select
-                        id="employment_status"
-                        name="employment_status"
-                        value={formData.employment_status}
+                        id="annual_income"
+                        name="annual_income"
+                        value={formData.annual_income}
                         onChange={handleInputChange}
                       >
-                        <option value="">Select employment status</option>
-                        <option value="employed">Employed</option>
-                        <option value="self_employed">Self Employed</option>
-                        <option value="unemployed">Unemployed</option>
-                        <option value="retired">Retired</option>
-                        <option value="student">Student</option>
-                        <option value="other">Other</option>
+                        <option value="">Select income range</option>
+                        <option value="£0 - £25,000">£0 - £25,000</option>
+                        <option value="£25,000 - £50,000">£25,000 - £50,000</option>
+                        <option value="£50,000 - £100,000">£50,000 - £100,000</option>
+                        <option value="£100,000 - £250,000">£100,000 - £250,000</option>
+                        <option value="£250,000+">£250,000+</option>
                       </select>
                     </div>
                   )}
-                </div>
+
+                  {isFieldVisible('source_of_wealth') && (
+                    <div className="form-group">
+                      <label htmlFor="source_of_wealth">Source of Wealth</label>
+                      <textarea
+                        id="source_of_wealth"
+                        name="source_of_wealth"
+                        value={formData.source_of_wealth}
+                        onChange={handleInputChange}
+                        placeholder="Describe the source of your wealth (e.g., employment, business, investments)"
+                        rows="3"
+                      />
+                    </div>
+                  )}
+
+                  {isFieldVisible('is_pep') && (
+                    <div className="pep-section">
+                      <label className="checkbox-label pep-checkbox">
+                        <input
+                          type="checkbox"
+                          name="is_pep"
+                          checked={formData.is_pep}
+                          onChange={handleInputChange}
+                        />
+                        <span className="checkbox-text">
+                          <strong>Politically Exposed Person (PEP)</strong>
+                          <br />
+                          <small>I am, or have been in the past 12 months, a politically exposed person, or a family member/close associate of a PEP</small>
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </>
               )}
 
-              {isFieldVisible('employer_name') && (
-                <div className="form-group">
-                  <label htmlFor="employer_name">Employer Name</label>
-                  <input
-                    type="text"
-                    id="employer_name"
-                    name="employer_name"
-                    value={formData.employer_name}
-                    onChange={handleInputChange}
-                    placeholder="Enter employer name"
-                  />
-                </div>
-              )}
+              {/* Corporate Fields */}
+              {formData.customer_type === 'corporate' && (
+                <>
+                  {/* Corporate Structure Section */}
+                  <div className="form-section">
+                    <h4>Corporate Structure</h4>
 
-              {isFieldVisible('employer_address') && (
-                <div className="form-group">
-                  <label htmlFor="employer_address">Employer Address</label>
-                  <textarea
-                    id="employer_address"
-                    name="employer_address"
-                    value={formData.employer_address}
-                    onChange={handleInputChange}
-                    placeholder="Enter employer address"
-                    rows="2"
-                  />
-                </div>
-              )}
+                    {/* Directors Information */}
+                    <div className="form-group">
+                      <label htmlFor="directors_list">Directors</label>
+                      <textarea
+                        id="directors_list"
+                        name="directors_list"
+                        value={formData.directors_list}
+                        onChange={handleInputChange}
+                        placeholder="List of directors (Name - Position - Nationality, one per line)"
+                        rows="4"
+                      />
+                      <small className="field-help">Example: John Smith - CEO - British</small>
+                    </div>
 
-              {isFieldVisible('annual_income') && (
-                <div className="form-group">
-                  <label htmlFor="annual_income">Annual Income Range</label>
-                  <select
-                    id="annual_income"
-                    name="annual_income"
-                    value={formData.annual_income}
-                    onChange={handleInputChange}
-                  >
-                    <option value="">Select income range</option>
-                    <option value="£0 - £25,000">£0 - £25,000</option>
-                    <option value="£25,000 - £50,000">£25,000 - £50,000</option>
-                    <option value="£50,000 - £100,000">£50,000 - £100,000</option>
-                    <option value="£100,000 - £250,000">£100,000 - £250,000</option>
-                    <option value="£250,000+">£250,000+</option>
-                  </select>
-                </div>
-              )}
+                    {/* Shareholders Information */}
+                    <div className="form-group">
+                      <label htmlFor="shareholders_list">Shareholders</label>
+                      <textarea
+                        id="shareholders_list"
+                        name="shareholders_list"
+                        value={formData.shareholders_list}
+                        onChange={handleInputChange}
+                        placeholder="List of shareholders (Name - Ownership% - Nationality, one per line)"
+                        rows="4"
+                      />
+                      <small className="field-help">Example: Juliana - 50% - UAE</small>
+                    </div>
 
-              {isFieldVisible('source_of_wealth') && (
-                <div className="form-group">
-                  <label htmlFor="source_of_wealth">Source of Wealth</label>
-                  <textarea
-                    id="source_of_wealth"
-                    name="source_of_wealth"
-                    value={formData.source_of_wealth}
-                    onChange={handleInputChange}
-                    placeholder="Describe the source of your wealth (e.g., employment, business, investments)"
-                    rows="3"
-                  />
-                </div>
-              )}
+                    {/* Primary Contact Nationality */}
+                    <div className="form-group">
+                      <label htmlFor="primary_contact_nationality">Primary Contact Nationality</label>
+                      <input
+                        type="text"
+                        id="primary_contact_nationality"
+                        name="primary_contact_nationality"
+                        value={formData.primary_contact_nationality}
+                        onChange={handleInputChange}
+                        placeholder="Nationality of primary contact person"
+                      />
+                    </div>
+                  </div>
 
-              {isFieldVisible('source_of_funds') && (
-                <div className="form-group">
-                  <label htmlFor="source_of_funds">Source of Funds</label>
-                  <textarea
-                    id="source_of_funds"
-                    name="source_of_funds"
-                    value={formData.source_of_funds}
-                    onChange={handleInputChange}
-                    placeholder="Describe the specific source of funds for this investment"
-                    rows="3"
-                  />
-                </div>
-              )}
+                  {/* Business Information */}
+                  <div className="form-section">
+                    <h4>Business Information</h4>
 
-              {isFieldVisible('is_pep') && (
-                <div className="pep-section">
-                  <label className="checkbox-label pep-checkbox">
-                    <input
-                      type="checkbox"
-                      name="is_pep"
-                      checked={formData.is_pep}
-                      onChange={handleInputChange}
-                    />
-                    <span className="checkbox-text">
-                      <strong>Politically Exposed Person (PEP)</strong>
-                      <br />
-                      <small>I am, or have been in the past 12 months, a politically exposed person, or a family member/close associate of a PEP</small>
-                    </span>
-                  </label>
-                </div>
+                    <div className="form-group">
+                      <label htmlFor="business_nature">Nature of Business</label>
+                      <textarea
+                        id="business_nature"
+                        name="business_nature"
+                        value={formData.business_nature}
+                        onChange={handleInputChange}
+                        placeholder="Describe the main business activities and industry"
+                        rows="3"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="annual_turnover">Annual Turnover Range</label>
+                      <select
+                        id="annual_turnover"
+                        name="annual_turnover"
+                        value={formData.annual_turnover}
+                        onChange={handleInputChange}
+                      >
+                        <option value="">Select turnover range</option>
+                        <option value="£0 - £250,000">£0 - £250,000</option>
+                        <option value="£250,000 - £1,000,000">£250,000 - £1,000,000</option>
+                        <option value="£1,000,000 - £5,000,000">£1,000,000 - £5,000,000</option>
+                        <option value="£5,000,000 - £25,000,000">£5,000,000 - £25,000,000</option>
+                        <option value="£25,000,000+">£25,000,000+</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="source_of_funds">Source of Funds for Investment</label>
+                      <textarea
+                        id="source_of_funds"
+                        name="source_of_funds"
+                        value={formData.source_of_funds}
+                        onChange={handleInputChange}
+                        placeholder="Describe the specific source of funds for this investment (e.g., business profits, asset sale)"
+                        rows="3"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Compliance Information */}
+                  <div className="form-section">
+                    <h4>Compliance</h4>
+
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label htmlFor="has_kyc_procedures">
+                          <input
+                            type="checkbox"
+                            id="has_kyc_procedures"
+                            name="has_kyc_procedures"
+                            checked={formData.has_kyc_procedures || false}
+                            onChange={(e) => setFormData({...formData, has_kyc_procedures: e.target.checked})}
+                          />
+                          Company has written KYC procedures
+                        </label>
+                      </div>
+                      <div className="form-group">
+                        <label htmlFor="has_aml_procedures">
+                          <input
+                            type="checkbox"
+                            id="has_aml_procedures"
+                            name="has_aml_procedures"
+                            checked={formData.has_aml_procedures || false}
+                            onChange={(e) => setFormData({...formData, has_aml_procedures: e.target.checked})}
+                          />
+                          Company has written AML procedures
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                </>
               )}
             </div>
           )}

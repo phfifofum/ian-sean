@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 import uuid
 import time
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form, Request
 from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -1092,9 +1092,66 @@ Please process this customer service request.
         }
 
 @app.post("/api/customers/create")
-async def create_customer(request: CustomerData):
+async def create_customer(
+    request: Optional[CustomerData] = None,
+    # Optional form data - for multipart requests
+    customer_data: Optional[str] = Form(None),
+    proof_of_name: Optional[UploadFile] = File(None),
+    proof_of_address: Optional[UploadFile] = File(None),
+    pdf_form: Optional[UploadFile] = File(None)
+):
     """Create a new customer in the database and trigger KYC workflow"""
     try:
+        # Handle both JSON request and multipart form data
+        if customer_data:
+            # Multipart form data - parse JSON string
+            try:
+                parsed_data = json.loads(customer_data)
+                request = CustomerData(**parsed_data)
+                logger.info(f"📝 Processing multipart form request")
+            except json.JSONDecodeError as e:
+                raise HTTPException(status_code=400, detail=f"Invalid JSON in customer_data: {e}")
+        elif not request:
+            raise HTTPException(status_code=400, detail="Either JSON request body or customer_data form field required")
+
+        # Process optional document uploads
+        document_info = {}
+        if proof_of_name:
+            logger.info(f"📄 Processing proof of name: {proof_of_name.filename}")
+            if proof_of_name.content_type and ('image' in proof_of_name.content_type.lower() or 'pdf' in proof_of_name.content_type.lower()):
+                document_info['proof_of_name'] = {
+                    'filename': proof_of_name.filename,
+                    'content_type': proof_of_name.content_type,
+                    'received': True
+                }
+            else:
+                raise HTTPException(status_code=400, detail=f"Invalid proof of name file type: {proof_of_name.content_type}")
+
+        if proof_of_address:
+            logger.info(f"📄 Processing proof of address: {proof_of_address.filename}")
+            if proof_of_address.content_type and ('image' in proof_of_address.content_type.lower() or 'pdf' in proof_of_address.content_type.lower()):
+                document_info['proof_of_address'] = {
+                    'filename': proof_of_address.filename,
+                    'content_type': proof_of_address.content_type,
+                    'received': True
+                }
+            else:
+                raise HTTPException(status_code=400, detail=f"Invalid proof of address file type: {proof_of_address.content_type}")
+
+        if pdf_form:
+            logger.info(f"📄 Processing PDF form: {pdf_form.filename}")
+            if pdf_form.content_type and 'pdf' in pdf_form.content_type.lower():
+                document_info['pdf_form'] = {
+                    'filename': pdf_form.filename,
+                    'content_type': pdf_form.content_type,
+                    'received': True
+                }
+            else:
+                raise HTTPException(status_code=400, detail=f"Invalid PDF form file type: {pdf_form.content_type}")
+
+        if document_info:
+            logger.info(f"📋 Documents received: {list(document_info.keys())}")
+
         customer_name = f"{request.first_name or ''} {request.last_name or ''}".strip() or request.company_name or "Unknown"
         logger.info(f"👤 Starting customer creation process")
         logger.info(f"   └─ Customer Name: {customer_name}")
@@ -1159,8 +1216,13 @@ async def create_customer(request: CustomerData):
                 logger.info(f"   └─ KYC Status: {created_customer.get('kyc_status')}")
                 logger.info(f"   └─ Database fields populated: {len([k for k, v in created_customer.items() if v is not None and v != ''])}")
             
+            # Add document information to customer data for KYC processing
+            if document_info:
+                created_customer['document_uploads'] = document_info
+                logger.info(f"📋 Added document uploads to customer data: {list(document_info.keys())}")
+
             logger.info(f"✅ Customer creation completed - ID: {created_customer.get('customer_number')}")
-            
+
             # Automatically trigger KYC onboarding workflow
             logger.info("🏛️ Automatically triggering KYC onboarding workflow for new customer...")
             
@@ -1173,12 +1235,22 @@ async def create_customer(request: CustomerData):
                 logger.info(f"🔧 Creating master supervisor workflow...")
                 workflow = create_master_supervisor_workflow()
                 
-                logger.info(f"📋 Creating KYC request with customer data...")
+                logger.info(f"📋 Creating KYC request with customer data and document information...")
+
+                # Include document information in customer data for KYC workflow
+                kyc_customer_data = {**created_customer}
+                if document_info:
+                    kyc_customer_data['documents_received'] = document_info
+                    kyc_customer_data['document_verification_status'] = {
+                        doc_type: 'received_pending_verification' for doc_type in document_info.keys()
+                    }
+                    logger.info(f"📄 Including document information in KYC workflow: {list(document_info.keys())}")
+
                 kyc_request = create_kyc_request(
                     request_type="onboarding",
                     customer_id=created_customer.get('customer_number'),
-                    user_query="New customer onboarding - complete KYC assessment",
-                    customer_data=created_customer
+                    user_query="New customer onboarding - complete KYC assessment with document verification",
+                    customer_data=kyc_customer_data
                 )
                 logger.info(f"   └─ Request Type: onboarding")
                 logger.info(f"   └─ Customer ID: {created_customer.get('customer_number')}")
@@ -1259,6 +1331,7 @@ async def create_customer(request: CustomerData):
                     "customer_number": updated_customer_data.get('customer_number'),
                     "kyc_workflow_triggered": True,
                     "kyc_workflow_result": kyc_result,  # Complete unfiltered graph state with all keys
+                    "documents_received": list(document_info.keys()) if document_info else [],
                     "next_steps": ["KYC assessment completed", "Review results in the workflow panel", "Customer onboarding complete"],
                     # DEBUG: Add specific keys we're testing for UI display
                     "debug_individual_data": {

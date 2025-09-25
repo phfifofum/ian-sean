@@ -218,8 +218,9 @@ SUPERVISOR DECISION REQUIRED:
     task_status = "processing"  # Default status
     updated_request_type = request_type  # Default to current request type
     
-    # Check completion status based on new worker behavior
-    documents_requested = assessment_result and assessment_result.get("collection_status") == "documents_requested"
+    # Check completion status based on new worker behavior - handle all document collection states
+    collection_status = assessment_result.get("collection_status") if assessment_result else None
+    documents_requested = collection_status in ["documents_requested", "documents_partial", "documents_received_complete"]
     
     # Debug KYC completion check
     logger.info(f"🔍 DEBUG: sumsub_verification exists: {sumsub_verification is not None}")
@@ -484,36 +485,87 @@ Then provide a structured response with the document collection plan."""
         }
     }
     
-    logger.info(f"📧 [PLACEHOLDER] Email sent: {email_request['subject']}")
-    
-    # Log correspondence to state
-    correspondence_entry = {
-        "timestamp": datetime.now().isoformat(),
-        "direction": "outbound",
-        "type": "email",
-        "from": "system@bullion.com",
-        "to": customer_email,
-        "subject": email_request['subject'],
-        "template": email_request['template'],
-        "content": f"Document request for KYC verification: {', '.join(required_documents)}",
-        "status": "sent",
-        "customer_id": customer_id,
-        "workflow_stage": "document_collection",
-        "agent": "document_assessment_worker"
-    }
-    
-    # Document request process (not collection - this worker only requests documents)
+    # Check if documents were already provided during registration
+    received_documents = []
+    documents_received_info = customer_data.get('documents_received', {})
+    document_verification_status = customer_data.get('document_verification_status', {})
+
+    if documents_received_info:
+        logger.info(f"📄 Documents already received during registration: {list(documents_received_info.keys())}")
+        for doc_type, doc_info in documents_received_info.items():
+            # Map frontend document types to KYC document types
+            kyc_doc_type_mapping = {
+                'proof_of_name': 'IDENTITY_DOCUMENT',
+                'proof_of_address': 'PROOF_OF_ADDRESS',
+                'pdf_form': 'APPLICATION_FORM'
+            }
+            kyc_doc_type = kyc_doc_type_mapping.get(doc_type, doc_type.upper())
+
+            received_documents.append({
+                'document_type': kyc_doc_type,
+                'filename': doc_info.get('filename'),
+                'content_type': doc_info.get('content_type'),
+                'received_timestamp': datetime.now().isoformat(),
+                'status': 'received_pending_verification'
+            })
+
+    # Determine missing documents
+    required_doc_types = set(required_documents)
+    received_doc_types = {doc['document_type'] for doc in received_documents}
+    missing_documents = list(required_doc_types - received_doc_types)
+
+    # Document collection status logic
+    if received_documents and not missing_documents:
+        collection_status = "documents_received_complete"
+        ready_for_verification = True
+        email_needed = False
+        logger.info(f"✅ All required documents already received: {received_doc_types}")
+    elif received_documents and missing_documents:
+        collection_status = "documents_partial"
+        ready_for_verification = False
+        email_needed = True
+        logger.info(f"⚠️ Partial documents received. Missing: {missing_documents}")
+    else:
+        collection_status = "documents_requested"
+        ready_for_verification = False
+        email_needed = True
+        logger.info(f"📧 No documents received yet. Requesting: {required_documents}")
+
+    # Create correspondence log based on email status
+    correspondence_log = []
+    if email_needed and missing_documents:
+        correspondence_entry = {
+            "timestamp": datetime.now().isoformat(),
+            "direction": "outbound",
+            "type": "email",
+            "from": "system@bullion.com",
+            "to": customer_email,
+            "subject": email_request['subject'],
+            "template": email_request['template'],
+            "content": f"Missing document request for KYC verification: {', '.join(missing_documents)}",
+            "status": "sent",
+            "customer_id": customer_id,
+            "workflow_stage": "document_collection",
+            "agent": "document_assessment_worker"
+        }
+        correspondence_log.append(correspondence_entry)
+        logger.info(f"📧 [PLACEHOLDER] Email sent for missing documents: {email_request['subject']}")
+    else:
+        logger.info(f"✅ No email needed - all required documents already received")
+
+    # Document request process
     collection_result = {
         "customer_id": customer_id,
-        "collection_status": "documents_requested",
+        "collection_status": collection_status,
         "requested_documents": required_documents,
-        "received_documents": [],  # Empty - documents not received yet
+        "received_documents": received_documents,
+        "missing_documents": missing_documents,
         "request_timestamp": datetime.now().isoformat(),
-        "email_sent": True,
-        "email_details": email_request,
-        "ready_for_verification": False,  # Not ready until documents are actually received
+        "email_sent": email_needed,
+        "email_details": email_request if email_needed else None,
+        "ready_for_verification": ready_for_verification,
         "policy_search_used": len(tool_results) > 0,
-        "notes": f"Document requirements determined and request sent to {customer_name} using {'policy-based' if tool_results else 'fallback'} requirements"
+        "notes": f"Document requirements determined using {'policy-based' if tool_results else 'fallback'} requirements. {len(received_documents)} documents received, {len(missing_documents)} missing."
     }
     
     logger.info(f"✅ Document request complete for {customer_id}: {len(collection_result['requested_documents'])} documents requested")
@@ -521,17 +573,36 @@ Then provide a structured response with the document collection plan."""
     logger.info("=" * 60)
     
     # Update customer data with new KYC status and compliance notes
+    kyc_status = "documents_received" if ready_for_verification else "documents_requested"
+    compliance_notes = f"Document requirements determined based on {policy_basis}. "
+
+    if ready_for_verification:
+        compliance_notes += f"All required documents received: {', '.join([doc['document_type'] for doc in received_documents])}"
+    elif missing_documents:
+        compliance_notes += f"Missing documents: {', '.join(missing_documents)}. Email sent to {customer_email}"
+    else:
+        compliance_notes += f"Requested documents: {', '.join(required_documents)}. Email sent to {customer_email}"
+
     updated_customer_data = {
         **customer_data,
-        "kyc_status": "documents_requested",
-        "compliance_notes": f"Document requirements determined based on {policy_basis}. Requested documents: {', '.join(required_documents)}. Email sent to {customer_email} on {correspondence_entry['timestamp']}"
+        "kyc_status": kyc_status,
+        "compliance_notes": compliance_notes,
+        "document_verification_status": document_verification_status
     }
-    
+
+    # Message content based on document status
+    if ready_for_verification:
+        message_content = f"Document collection completed: All {len(received_documents)} required documents received and ready for verification"
+    elif missing_documents:
+        message_content = f"Document collection partial: {len(received_documents)} received, {len(missing_documents)} missing documents requested via email"
+    else:
+        message_content = f"Document request completed: {len(collection_result['requested_documents'])} documents requested from customer via email"
+
     return {
         "assessment_result": collection_result,
-        "correspondence_log": [correspondence_entry],
+        "correspondence_log": correspondence_log,
         "customer_data": updated_customer_data,
-        "messages": [HumanMessage(content=f"Document request completed: {len(collection_result['requested_documents'])} documents requested from customer via email")]
+        "messages": [HumanMessage(content=message_content)]
     }
 
 async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
@@ -544,56 +615,87 @@ async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
     customer_data = state.get("customer_data", {})
     document_collection = state.get("assessment_result", {})
     
-    # Check if documents have been requested (simulate that customer has now provided them)
+    # Check document collection status
     collection_status = document_collection.get("collection_status")
-    if collection_status != "documents_requested":
-        logger.warning("⚠️ Documents not requested yet - cannot proceed with verification")
+    received_documents = document_collection.get("received_documents", [])
+    ready_for_verification = document_collection.get("ready_for_verification", False)
+
+    # Handle different document collection scenarios
+    if collection_status == "documents_received_complete" and ready_for_verification:
+        logger.info(f"✅ All required documents received - proceeding with verification")
+        docs_to_verify = received_documents
+    elif collection_status in ["documents_requested", "documents_partial"]:
+        # Simulate that missing documents were provided (legacy behavior)
+        requested_docs = document_collection.get("requested_documents", [])
+        missing_docs = document_collection.get("missing_documents", requested_docs)
+        logger.info(f"📋 Simulating customer provided missing documents: {missing_docs}")
+
+        # Create simulated documents for verification
+        docs_to_verify = received_documents + [
+            {
+                'document_type': doc_type,
+                'filename': f'simulated_{doc_type.lower()}.pdf',
+                'content_type': 'application/pdf',
+                'received_timestamp': datetime.now().isoformat(),
+                'status': 'received_for_verification'
+            }
+            for doc_type in missing_docs
+        ]
+    else:
+        logger.warning("⚠️ Documents not ready for verification")
         return {
-            "sumsub_verification": {"error": "Documents not requested yet"},
-            "messages": [HumanMessage(content="Cannot proceed with KYC verification - documents not requested")]
+            "sumsub_verification": {"error": "Documents not ready for verification"},
+            "messages": [HumanMessage(content="Cannot proceed with KYC verification - documents not ready")]
         }
-    
-    # Simulate that customer has now provided the requested documents
-    requested_docs = document_collection.get("requested_documents", [])
-    logger.info(f"📋 Simulating customer provided documents: {requested_docs}")
+
+    logger.info(f"🔍 Verifying {len(docs_to_verify)} documents: {[doc['document_type'] for doc in docs_to_verify]}")
     
     # Create LLM for structured output
     llm = get_worker_llm().with_structured_output(SumsubVerificationResponse)
     
     # Create prompt for comprehensive Sumsub KYC verification
-    received_docs = document_collection.get("received_documents", [])
+    documents_info = []
+    for doc in docs_to_verify:
+        documents_info.append({
+            'type': doc['document_type'],
+            'filename': doc['filename'],
+            'received': doc['received_timestamp'],
+            'status': doc.get('status', 'received')
+        })
+
     prompt = f"""
     You are simulating a comprehensive Sumsub KYC verification API response.
-    
+
     Customer Information:
     - ID: {customer_id}
     - Name: {(customer_data.get('first_name') or '')} {(customer_data.get('last_name') or '')}
     - Email: {customer_data.get('email') or ''}
     - Date of Birth: {customer_data.get('date_of_birth') or 'Not provided'}
     - Nationality: {customer_data.get('nationality') or 'Not provided'}
-    
-    Document Collection Results:
-    - Collection Status: {document_collection.get('collection_status', 'unknown')}
-    - Received Documents: {received_docs}
-    - Collection Timestamp: {document_collection.get('collection_timestamp', 'unknown')}
-    
+
+    Document Verification Details:
+    - Collection Status: {collection_status}
+    - Documents to Verify: {documents_info}
+    - Total Documents: {len(docs_to_verify)}
+
     SIMULATION REQUIREMENTS:
-    - This is a SUCCESSFUL KYC verification simulation
-    - Customer has provided all required documents and passed verification
+    - This is a SUCCESSFUL KYC verification simulation for documents that were ACTUALLY RECEIVED
+    - Customer has provided required documents and passed verification
     - Identity verification: APPROVED
-    - Address verification: APPROVED  
+    - Address verification: APPROVED
     - Document authenticity: VERIFIED
     - Biometric checks: PASSED
     - Risk assessment: ACCEPTABLE
-    
+
     Generate a SUCCESSFUL Sumsub verification response showing:
     1. verification_status: APPROVED
     2. High confidence score (0.85-0.95)
-    3. Successful document checks for all provided documents
+    3. Successful document checks for each document type provided
     4. Low-medium risk score (20-60)
     5. Positive recommendation for account approval
-    
-    Simulate that the customer provided: {requested_docs} and all verifications passed successfully.
+    6. Document checks should reflect the ACTUAL documents received: {[doc['document_type'] for doc in docs_to_verify]}
+
+    The response should acknowledge that documents were received during registration and successfully verified.
     """
     
     # Log the prompt being sent to LLM
@@ -630,6 +732,35 @@ async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
     # Determine if EDD was required/completed (high risk customers)
     edd_required = sumsub_response.risk_score >= 70
     
+    # Create document verification status for the verified documents
+    document_verification_status = {}
+    for doc in docs_to_verify:
+        doc_type = doc['document_type']
+        # Map to frontend document types for status tracking
+        frontend_doc_mapping = {
+            'IDENTITY_DOCUMENT': 'proof_of_name',
+            'PROOF_OF_ADDRESS': 'proof_of_address',
+            'APPLICATION_FORM': 'pdf_form'
+        }
+        frontend_key = frontend_doc_mapping.get(doc_type, doc_type.lower())
+
+        if verification_passed:
+            document_verification_status[frontend_key] = {
+                'status': 'verified_approved',
+                'sumsub_status': 'APPROVED',
+                'verification_timestamp': datetime.now().isoformat(),
+                'filename': doc['filename'],
+                'confidence_score': sumsub_response.confidence_score
+            }
+        else:
+            document_verification_status[frontend_key] = {
+                'status': 'verification_failed',
+                'sumsub_status': verification_status,
+                'verification_timestamp': datetime.now().isoformat(),
+                'filename': doc['filename'],
+                'confidence_score': sumsub_response.confidence_score
+            }
+
     # Update customer data with verification results
     updated_customer_data = {
         **customer_data,
@@ -640,16 +771,21 @@ async def third_party_kyc_worker(state: OnboardingState) -> Dict[str, Any]:
         "source_verification_status": "verified" if verification_passed else "under_review",
         "is_pep": customer_data.get("is_pep", False),  # Keep existing PEP status
         "sanctions_screened": True,
-        "watchlist_screened": True, 
+        "watchlist_screened": True,
         "adverse_media_screened": True,
-        
+
+        # Document verification status
+        "document_verification_status": document_verification_status,
+        "documents_verified": len(docs_to_verify),
+        "verification_provider": "sumsub_simulation",
+
         # EDD status (basic completion only - detailed EDD fields handled by EDD supervisor)
         "edd_completed": edd_required,
-        
+
         # Compliance updates
         "compliance_status": final_compliance_status,
         "compliance_risk_level": "high" if edd_required else "low",  # Set based on risk score
-        "compliance_notes": f"Third-party KYC verification completed via Sumsub simulation. Status: {verification_status}, Confidence: {sumsub_response.confidence_score:.2f}, Risk Score: {sumsub_response.risk_score}/100. {'EDD completed due to high risk score.' if edd_required else 'Standard verification completed.'} Verification timestamp: {datetime.now().isoformat()}"
+        "compliance_notes": f"Third-party KYC verification completed via Sumsub simulation. Status: {verification_status}, Confidence: {sumsub_response.confidence_score:.2f}, Risk Score: {sumsub_response.risk_score}/100. Documents verified: {len(docs_to_verify)} ({', '.join([doc['document_type'] for doc in docs_to_verify])}). {'EDD completed due to high risk score.' if edd_required else 'Standard verification completed.'} Verification timestamp: {datetime.now().isoformat()}"
     }
     
     logger.info(f"📝 CustomerData updates:")

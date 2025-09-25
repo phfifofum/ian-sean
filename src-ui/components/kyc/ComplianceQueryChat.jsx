@@ -180,6 +180,11 @@ Please try again with a different question or check if the compliance service is
     const addressVerified = customerInfo.address_verified ? '✅ Verified' : '❌ Pending';
     const complianceStatus = customerInfo.compliance_status || 'unknown';
     const riskLevel = customerInfo.compliance_risk_level || 'unknown';
+
+    // Extract document verification status
+    const documentVerificationStatus = customerInfo.document_verification_status || {};
+    const documentsVerified = customerInfo.documents_verified || 0;
+    const verificationProvider = customerInfo.verification_provider || 'unknown';
     
     // Extract workflow results
     const workflowStatus = kycWorkflow.workflow_status || 'unknown';
@@ -248,6 +253,22 @@ ${customerInfo.customer_type === 'corporate' ?
 • **Sanctions Screening:** ${customerInfo.sanctions_screened ? '✅ Complete' : '❌ Pending'}
 • **Watchlist Screening:** ${customerInfo.watchlist_screened ? '✅ Complete' : '❌ Pending'}
 • **Adverse Media Screening:** ${customerInfo.adverse_media_screened ? '✅ Complete' : '❌ Pending'}`}
+
+📄 **Document Verification Status:**
+${documentsVerified > 0 ?
+  `**Documents Processed:** ${documentsVerified} via ${verificationProvider.toUpperCase()}
+
+${Object.entries(documentVerificationStatus).map(([docType, docStatus]) => {
+  const statusIcon = docStatus.status === 'verified_approved' ? '✅' :
+                     docStatus.status === 'verification_failed' ? '❌' :
+                     docStatus.status === 'received_pending_verification' ? '⏳' : '❓';
+  const docName = docType === 'proof_of_name' ? 'Proof of Name' :
+                  docType === 'proof_of_address' ? 'Proof of Address' :
+                  docType === 'pdf_form' ? 'Onboarding Form' : docType;
+  return `• **${docName}:** ${statusIcon} ${docStatus.status.replace(/_/g, ' ').toUpperCase()} (${docStatus.filename})`;
+}).join('\n')}` :
+  'No documents processed during registration'
+}
 
 🏛️ **Workflow Results:**
 • **Workflow Status:** ${workflowStatus.toUpperCase()}
