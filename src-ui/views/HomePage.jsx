@@ -8,7 +8,10 @@ import {
   ArrowPathIcon,
   DocumentTextIcon,
   ChevronDownIcon,
-  SparklesIcon
+  SparklesIcon,
+  HandRaisedIcon,
+  BuildingOfficeIcon,
+  RocketLaunchIcon
 } from '@heroicons/react/24/outline';
 
 // Agent profile pictures
@@ -28,6 +31,7 @@ const agentProfiles = {
 const HomePage = ({ onNavigate }) => {
   const [activeSection, setActiveSection] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [activeStage, setActiveStage] = useState(1);
   const sectionsRef = useRef([]);
 
   useEffect(() => {
@@ -66,13 +70,13 @@ const HomePage = ({ onNavigate }) => {
               // Tier 3 - Ecosystem connection animation
               const nodes = entry.target.querySelectorAll('.network-node');
               const connections = entry.target.querySelectorAll('.connection-line');
-              
+
               nodes.forEach((node, index) => {
                 setTimeout(() => {
                   node.classList.add('active');
                 }, index * 100);
               });
-              
+
               setTimeout(() => {
                 connections.forEach((connection, index) => {
                   setTimeout(() => {
@@ -80,6 +84,15 @@ const HomePage = ({ onNavigate }) => {
                   }, index * 300);
                 });
               }, 800);
+            } else if (sectionIndex === 4) {
+              // Services_New - Simple fade in animation
+              const boxes = entry.target.querySelectorAll('.services-new-box');
+              boxes.forEach((box, index) => {
+                setTimeout(() => {
+                  box.style.opacity = '1';
+                  box.classList.add('animate-in');
+                }, index * 100);
+              });
             }
           }
         });
@@ -101,10 +114,11 @@ const HomePage = ({ onNavigate }) => {
 
   const scrollToNextSection = () => {
     const nextSection = activeSection + 1;
-    if (nextSection <= 3) {
+    if (nextSection <= 4) {
       scrollToSection(nextSection);
     }
   };
+
 
   return (
     <div className="homepage-container">
@@ -115,15 +129,15 @@ const HomePage = ({ onNavigate }) => {
           <div className="timeline-line">
             <div 
               className="progress-fill" 
-              style={{ height: `${(activeSection / 3) * 100}%` }}
+              style={{ height: `${(activeSection / 4) * 100}%` }}
             />
-            <div className="progress-glow" 
-              style={{ height: `${(activeSection / 3) * 100}%` }}
+            <div className="progress-glow"
+              style={{ height: `${(activeSection / 4) * 100}%` }}
             />
           </div>
           <div className="timeline-dots">
-            {[0, 1, 2, 3].map((index) => (
-              <div 
+            {[0, 1, 2, 3, 4].map((index) => (
+              <div
                 key={index}
                 className={`timeline-dot ${activeSection >= index ? 'active' : ''}`}
                 onClick={() => scrollToSection(index)}
@@ -132,27 +146,33 @@ const HomePage = ({ onNavigate }) => {
           </div>
         </div>
         <div className="timeline-labels">
-          <span 
-            className={activeSection >= 0 ? 'active' : ''}
+          <span
+            className={activeSection === 0 ? 'active' : ''}
             onClick={() => scrollToSection(0)}
           >
             <div className="label-text">Partner</div>
           </span>
-          <span 
-            className={activeSection >= 1 ? 'active' : ''}
+          <span
+            className={activeSection === 1 ? 'active' : ''}
             onClick={() => scrollToSection(1)}
           >
-            <div className="label-text">Services</div>
+            <div className="label-text">AI Roadmap</div>
           </span>
-          <span 
-            className={activeSection >= 2 ? 'active' : ''}
+          <span
+            className={activeSection === 2 ? 'active' : ''}
             onClick={() => scrollToSection(2)}
+          >
+            <div className="label-text">Unique Offer</div>
+          </span>
+          <span
+            className={activeSection === 3 ? 'active' : ''}
+            onClick={() => scrollToSection(3)}
           >
             <div className="label-text">Platform</div>
           </span>
-          <span 
-            className={activeSection >= 3 ? 'active' : ''}
-            onClick={() => scrollToSection(3)}
+          <span
+            className={activeSection === 4 ? 'active' : ''}
+            onClick={() => scrollToSection(4)}
           >
             <div className="label-text">Ecosystem</div>
           </span>
@@ -198,15 +218,16 @@ const HomePage = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* Section 1: Tier 1 - Service Business */}
-      <section 
+
+      {/* Services_New Section: AI Strategy & Execution Services */}
+      <section
         ref={el => sectionsRef.current[1] = el}
         data-section="1"
-        className="tier-section tier-1"
+        className="tier-section services-new"
       >
         <div className="tier-content">
           <div className="tier-header">
-            <h2>Bullion-Specific Technical Services</h2>
+            <h2>AI Strategy and Roadmap</h2>
             <p>One partner, complete solutions, built for precious metals</p>
             <div style={{
               marginTop: '15px',
@@ -222,49 +243,156 @@ const HomePage = ({ onNavigate }) => {
               border: '1px solid rgba(153, 15, 61, 0.2)'
             }}>
               <span style={{color: '#22c55e', fontSize: '0.9rem'}}>●</span>
-              Operational
+              Strategic & Operational
             </div>
           </div>
 
-          <div className="services-grid">
-            {[
-              { IconComponent: CpuChipIcon, title: 'AI and Machine Learning', desc: 'AI agents, workflow automation and data solutions', iconColor: '#990F3D' },
-              { IconComponent: ChartBarIcon, title: 'Analytics & Dashboard Design', desc: 'Business intelligence with Power BI and data warehousing solutions', iconColor: '#889CE7' },
-              { IconComponent: CogIcon, title: 'Business MGMT Software', desc: 'Operational systems for dealers, mints, refineries, logistics and finance', iconColor: '#990F3D' },
-              { IconComponent: ShoppingCartIcon, title: 'E-commerce Systems', desc: 'Bullion specific e-commerce solutions', iconColor: '#54463B' },
-              { IconComponent: ArrowPathIcon, title: 'Digital Transformation', desc: 'Deep expertise in bullion operations and software for complicated technical transformation work', iconColor: '#889CE7' },
-              { IconComponent: DocumentTextIcon, title: 'Management & Change Consultancy', desc: 'Strategic guidance & implementation', iconColor: '#54463B' }
-            ].map((service, index) => (
-              <div key={index} className="service-card" style={{ opacity: 0, transform: 'translateY(50px)' }}>
-                <div className="service-icon">
-                  <service.IconComponent className="icon-svg" style={{color: service.iconColor}} />
+          <div className="services-new-grid">
+            <div className="services-new-header">
+              <div className="engagement-options">
+                <div className="engagement-box left-box">
+                  <div className="engagement-badge low-commitment"><SparklesIcon className="w-4 h-4 inline mr-1" /> Business Case & Funding</div>
+                  <h4>AI Roadmap</h4>
+                  <div className="engagement-details">
+                    <div className="engagement-item">• Technical pilot development</div>
+                    <div className="engagement-item">• Executive workshop engagement</div>
+                    <div className="engagement-item">• Strategic AI assessment</div>
+                    <div className="engagement-item">• Implementation roadmap</div>
+                  </div>
                 </div>
-                <h3>{service.title}</h3>
-                <p>{service.desc}</p>
+
+                <div className="engagement-arrow">→</div>
+
+                <div className="engagement-box right-box">
+                  <div className="engagement-badge long-term"><BuildingOfficeIcon className="w-4 h-4 inline mr-1" /> Long-term Partnership</div>
+                  <h4>Bespoke AI Platform</h4>
+                  <div className="engagement-details">
+                    <div className="engagement-item">• Enterprise deployments</div>
+                    <div className="engagement-item">• Production support & operations</div>
+                    <div className="engagement-item">• Ongoing platform development</div>
+                    <div className="engagement-item">• Continuous optimization</div>
+                  </div>
+                </div>
               </div>
-            ))}
+            </div>
           </div>
-          
 
           {/* Navigation Arrow */}
-          {activeSection < 3 && (
-            <div className="section-nav-arrow" onClick={scrollToNextSection}>
-              <ChevronDownIcon className="nav-arrow-icon" />
-              <span className="nav-arrow-text">
-                {activeSection === 0 && "See Our Services"}
-                {activeSection === 1 && "Explore Platform"}
-                {activeSection === 2 && "Future Vision"}
-              </span>
+          <div className="scroll-indicator" onClick={scrollToNextSection}>
+            <div className="scroll-arrow">
+              <ChevronDownIcon className="icon-svg" />
             </div>
-          )}
-
+            <span>Discover More</span>
+          </div>
         </div>
       </section>
 
-      {/* Section 2: Tier 2 - SaaS Platform */}
-      <section 
+      {/* Section 2: Unique Offer */}
+      <section
         ref={el => sectionsRef.current[2] = el}
         data-section="2"
+        className="tier-section services-new"
+      >
+        <div className="tier-content">
+          <div className="tier-header">
+            <h2>Unique Offer</h2>
+            <p>One partner, complete solutions, built for precious metals</p>
+            <div style={{
+              marginTop: '15px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(153, 15, 61, 0.1)',
+              color: '#990F3D',
+              padding: '6px 12px',
+              borderRadius: '20px',
+              fontSize: '0.85rem',
+              fontWeight: '600',
+              border: '1px solid rgba(153, 15, 61, 0.2)'
+            }}>
+              <span style={{color: '#22c55e', fontSize: '0.9rem'}}>●</span>
+              Strategic & Operational
+            </div>
+          </div>
+
+            <div className="services-new-usp">
+              <div className="usp-card">
+                <h4>One FTE, Multiple Specialties</h4>
+                <p>No bottlenecks as our team can move across various disciplines, adding capacity and resource when projects require, enabling seamless work with executives, end users, technical and commercial teams to realize the vision.</p>
+              </div>
+            </div>
+
+            <div className="services-new-boxes">
+              <div className="services-new-box">
+                <div className="box-icon"><HandRaisedIcon className="w-8 h-8" /></div>
+                <h4>Leadership and Project Design</h4>
+                <div className="box-capabilities">
+                  <div className="capability">• Domain expertise & delivery leadership</div>
+                  <div className="capability">• Bullion & technical consultancy, agent use cases</div>
+                  <div className="capability">• Executive collaboration on top-down initiatives</div>
+                  <div className="capability">• Partnership facilitation and opportunity exploration</div>
+                  <div className="capability">• AI strategy development & roadmap</div>
+                  <div className="capability">• Project management & stakeholder engagement</div>
+                  <div className="capability">• Change management support</div>
+                </div>
+              </div>
+
+              <div className="services-new-box">
+                <div className="box-icon"><CogIcon className="w-8 h-8" /></div>
+                <h4>Technical Capability and System Design</h4>
+                <div className="box-capabilities">
+                  <div className="capability">• AI application and agent design, context engineering, prompt engineering</div>
+                  <div className="capability">• Software engineering, system and security design, DevOps, UI, backend</div>
+                  <div className="capability">• Data pipeline design, warehousing, analytics infrastructure, query optimisation</div>
+                  <div className="capability">• UX and graphic design</div>
+                </div>
+              </div>
+
+              <div className="services-new-box">
+                <div className="box-icon"><RocketLaunchIcon className="w-8 h-8" /></div>
+                <h4>PoC and Pilot Programmes</h4>
+                <div className="box-capabilities">
+                  <div className="capability">• Work with staff to identify new opportunities</div>
+                  <div className="capability">• Identify route to high profile ROI use cases</div>
+                  <div className="capability">• Alignment and collaboration for feature sets</div>
+                  <div className="capability">• Feature set development and continued PoC</div>
+                  <div className="capability">• Release planning with ongoing feedback and iteration</div>
+                </div>
+              </div>
+
+              <div className="services-new-box">
+                <div className="box-icon"><BuildingOfficeIcon className="w-8 h-8" /></div>
+                <h4>Enterprise Platform and Solutions</h4>
+                <div className="box-capabilities">
+                  <div className="capability">• Production delivery and support</div>
+                  <div className="capability">• Technical continuity: infrastructure and operations</div>
+                  <div className="capability">• Knowledge continuity: AI and domain</div>
+                  <div className="capability">• AI observability: LLM evaluations, cost management</div>
+                  <div className="capability">• Infrastructure-as-code: automated environments</div>
+                  <div className="capability">• Operations - alerting, monitoring and SLO</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Navigation Arrow */}
+          {activeSection < 4 && (
+            <div className="section-nav-arrow" onClick={scrollToNextSection}>
+              <ChevronDownIcon className="nav-arrow-icon" />
+              <span className="nav-arrow-text">
+                {activeSection === 0 && "See AI Roadmap"}
+                {activeSection === 1 && "See Unique Offer"}
+                {activeSection === 2 && "Explore Platform"}
+                {activeSection === 3 && "Future Vision"}
+              </span>
+            </div>
+          )}
+      </section>
+
+      {/* Section 3: Tier 2 - SaaS Platform */}
+      <section
+        ref={el => sectionsRef.current[3] = el}
+        data-section="3"
         className="tier-section tier-2"
       >
         <div className="tier-content">
@@ -374,24 +502,33 @@ const HomePage = ({ onNavigate }) => {
           </div>
 
           {/* Navigation Arrow */}
-          {activeSection < 3 && (
+          {activeSection < 4 && (
             <div className="section-nav-arrow" onClick={scrollToNextSection}>
               <ChevronDownIcon className="nav-arrow-icon" />
               <span className="nav-arrow-text">
-                {activeSection === 0 && "See Our Services"}
-                {activeSection === 1 && "Explore Platform"}
-                {activeSection === 2 && "Future Vision"}
+                {activeSection === 0 && "See AI Roadmap"}
+                {activeSection === 1 && "See Unique Offer"}
+                {activeSection === 2 && "Explore Platform"}
+                {activeSection === 3 && "Future Vision"}
               </span>
             </div>
           )}
 
+          {/* Navigation Arrow */}
+          <div className="scroll-indicator" onClick={scrollToNextSection}>
+            <div className="scroll-arrow">
+              <ChevronDownIcon className="icon-svg" />
+            </div>
+            <span>Discover More</span>
+          </div>
+
         </div>
       </section>
 
-      {/* Section 3: Tier 3 - Ecosystem Vision */}
+      {/* Section 4: Tier 3 - Ecosystem Vision */}
       <section 
-        ref={el => sectionsRef.current[3] = el}
-        data-section="3"
+        ref={el => sectionsRef.current[4] = el}
+        data-section="4"
         className="tier-section tier-3"
       >
         <div className="tier-content">
@@ -502,6 +639,7 @@ const HomePage = ({ onNavigate }) => {
                 ))}
               </div>
             </div>
+
 
         </div>
       </section>
@@ -1075,6 +1213,253 @@ const HomePage = ({ onNavigate }) => {
           margin-right: auto;
         }
 
+        /* Services_New 4-Box Grid Styles */
+        .services-new {
+          background: transparent;
+          overflow: visible;
+          min-height: 100vh;
+        }
+
+        .services-new-grid {
+          margin-bottom: 40px;
+        }
+
+        .services-new-header {
+          text-align: center;
+          margin-bottom: 40px;
+        }
+
+        .services-new-header h3 {
+          font-size: 1.8rem;
+          font-weight: 600;
+          color: #000000;
+          margin-bottom: 10px;
+        }
+
+        .services-new-header p {
+          font-size: 1.1rem;
+          color: #54463B;
+          margin: 0;
+        }
+
+        .engagement-options {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 20px;
+          margin: 30px auto;
+          max-width: 800px;
+        }
+
+        .engagement-box {
+          background: rgba(255, 255, 255, 0.1);
+          backdrop-filter: blur(20px);
+          border: 2px solid rgba(153, 15, 61, 0.3);
+          border-radius: 15px;
+          padding: 20px;
+          text-align: center;
+          flex: 1;
+          transition: all 0.3s ease;
+        }
+
+        .engagement-box:hover {
+          transform: translateY(-3px);
+          box-shadow: 0 10px 25px rgba(153, 15, 61, 0.2);
+          border-color: rgba(153, 15, 61, 0.5);
+        }
+
+        .engagement-badge {
+          display: inline-block;
+          color: white;
+          padding: 6px 16px;
+          border-radius: 20px;
+          font-size: 0.85rem;
+          font-weight: 600;
+          margin-bottom: 15px;
+        }
+
+        .engagement-badge.low-commitment {
+          background: #22c55e;
+        }
+
+        .engagement-badge.long-term {
+          background: #990F3D;
+        }
+
+        .engagement-box h4 {
+          font-size: 1.3rem;
+          font-weight: 600;
+          color: #000000;
+          margin: 0 0 15px 0;
+        }
+
+        .engagement-details {
+          text-align: left;
+        }
+
+        .engagement-item {
+          font-size: 0.95rem;
+          color: #54463B;
+          margin-bottom: 8px;
+          line-height: 1.4;
+        }
+
+        .engagement-arrow {
+          font-size: 2rem;
+          color: #990F3D;
+          font-weight: bold;
+          margin: 0 10px;
+        }
+
+        .capabilities-section {
+          text-align: center;
+          margin: 40px 0 30px 0;
+        }
+
+        .capabilities-section h3 {
+          font-size: 2rem;
+          font-weight: 600;
+          color: #000000;
+          margin: 0;
+        }
+
+        .services-new-boxes {
+          display: grid;
+          grid-template-columns: repeat(2, 1fr);
+          gap: 30px;
+          max-width: 1000px;
+          margin: 0 auto;
+          padding: 0 20px;
+        }
+
+        .services-new-box {
+          background: rgba(255, 255, 255, 0.1);
+          backdrop-filter: blur(20px);
+          border: 2px solid rgba(153, 15, 61, 0.3);
+          border-radius: 20px;
+          padding: 25px;
+          transition: all 0.3s ease;
+          text-align: center;
+          opacity: 1;
+          transform: translateY(0);
+          position: relative;
+          width: 100%;
+          box-sizing: border-box;
+        }
+
+        .services-new-box:hover {
+          transform: translateY(-5px) scale(1.02);
+          background: rgba(255, 255, 255, 0.15);
+          box-shadow: 0 20px 40px rgba(153, 15, 61, 0.2);
+          border-color: rgba(153, 15, 61, 0.5);
+        }
+
+        .services-new-box.animate-in {
+          animation: fadeInUp 0.6s ease-out forwards;
+        }
+
+        @keyframes fadeInUp {
+          from {
+            opacity: 0;
+            transform: translateY(20px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+
+        .box-icon {
+          font-size: 3rem;
+          margin-bottom: 20px;
+          filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.2));
+        }
+
+        .services-new-box h4 {
+          font-size: 1.2rem;
+          font-weight: 600;
+          color: #000000;
+          margin-bottom: 20px;
+          line-height: 1.4;
+          min-height: 60px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .box-capabilities {
+          text-align: left;
+        }
+
+        .capability {
+          font-size: 0.95rem;
+          color: #54463B;
+          margin-bottom: 8px;
+          line-height: 1.4;
+          padding-left: 0;
+          text-indent: -12px;
+          margin-left: 12px;
+        }
+
+        .specialty-header {
+          font-size: 1rem;
+          font-weight: 600;
+          color: #990F3D;
+          margin-bottom: 12px;
+          margin-top: 5px;
+        }
+
+        .services-new-usp {
+          display: flex;
+          justify-content: center;
+          margin-bottom: 30px;
+        }
+
+        .usp-card {
+          background: rgba(153, 15, 61, 0.1);
+          border: 2px solid rgba(153, 15, 61, 0.3);
+          border-radius: 15px;
+          padding: 25px 30px;
+          max-width: 800px;
+          text-align: center;
+          backdrop-filter: blur(10px);
+        }
+
+        .usp-card h4 {
+          font-size: 1.3rem;
+          font-weight: 600;
+          color: #990F3D;
+          margin-bottom: 15px;
+        }
+
+        .usp-card p {
+          font-size: 1rem;
+          color: #000000;
+          line-height: 1.6;
+          margin: 0;
+        }
+
+        .specialty-grid {
+          display: grid;
+          grid-template-columns: repeat(2, 1fr);
+          gap: 15px;
+          margin: 20px 0;
+        }
+
+        .specialty-item {
+          text-align: left;
+          font-size: 0.95rem;
+          line-height: 1.5;
+          color: #000000;
+        }
+
+        .specialty-item strong {
+          color: #990F3D;
+          display: block;
+          margin-bottom: 5px;
+        }
+
+
         .service-card {
           background: rgba(255, 255, 255, 0.1);
           backdrop-filter: blur(20px);
@@ -1645,6 +2030,45 @@ const HomePage = ({ onNavigate }) => {
             gap: 20px;
           }
 
+          .horizontal-carousel {
+            height: 300px;
+          }
+
+          .carousel-card {
+            min-width: 250px;
+            height: 240px;
+            padding: 20px;
+          }
+
+          .carousel-track {
+            gap: 20px;
+            padding: 20px 30px;
+          }
+
+          .card-icon-large {
+            font-size: 2.5rem;
+          }
+
+          .carousel-card h4 {
+            font-size: 1.1rem;
+          }
+
+          .carousel-card p {
+            font-size: 0.85rem;
+          }
+
+          .carousel-header h3 {
+            font-size: 1.5rem;
+          }
+
+          .carousel-header p {
+            font-size: 1rem;
+          }
+
+          .progress-bar {
+            width: 250px;
+          }
+
           .platform-ui {
             grid-template-columns: 1fr;
             gap: 25px;
@@ -1661,6 +2085,15 @@ const HomePage = ({ onNavigate }) => {
           .network-feature {
             font-size: 0.7rem;
             padding: 6px 12px;
+          }
+
+          .services-new-boxes {
+            grid-template-columns: 1fr;
+            gap: 20px;
+          }
+
+          .services-new-box {
+            padding: 25px;
           }
         }
       `}</style>
