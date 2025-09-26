@@ -58,7 +58,16 @@ const HomePage = ({ onNavigate }) => {
                 }, index * 150);
               });
             } else if (sectionIndex === 2) {
-              // Tier 2 - Platform assembly animation
+              // Unique Offer section animation
+              const boxes = entry.target.querySelectorAll('.services-new-box');
+              boxes.forEach((box, index) => {
+                setTimeout(() => {
+                  box.style.opacity = '1';
+                  box.classList.add('animate-in');
+                }, index * 100);
+              });
+            } else if (sectionIndex === 3) {
+              // Platform assembly animation
               const platformElements = entry.target.querySelectorAll('.platform-element');
               platformElements.forEach((element, index) => {
                 setTimeout(() => {
@@ -66,7 +75,7 @@ const HomePage = ({ onNavigate }) => {
                   element.style.transform = 'translateY(0) scale(1)';
                 }, index * 200);
               });
-            } else if (sectionIndex === 3) {
+            } else if (sectionIndex === 4) {
               // Tier 3 - Ecosystem connection animation
               const nodes = entry.target.querySelectorAll('.network-node');
               const connections = entry.target.querySelectorAll('.connection-line');
@@ -84,15 +93,6 @@ const HomePage = ({ onNavigate }) => {
                   }, index * 300);
                 });
               }, 800);
-            } else if (sectionIndex === 4) {
-              // Services_New - Simple fade in animation
-              const boxes = entry.target.querySelectorAll('.services-new-box');
-              boxes.forEach((box, index) => {
-                setTimeout(() => {
-                  box.style.opacity = '1';
-                  box.classList.add('animate-in');
-                }, index * 100);
-              });
             }
           }
         });
@@ -156,13 +156,13 @@ const HomePage = ({ onNavigate }) => {
             className={activeSection === 1 ? 'active' : ''}
             onClick={() => scrollToSection(1)}
           >
-            <div className="label-text">AI Roadmap</div>
+            <div className="label-text">Roadmap</div>
           </span>
           <span
             className={activeSection === 2 ? 'active' : ''}
             onClick={() => scrollToSection(2)}
           >
-            <div className="label-text">Unique Offer</div>
+            <div className="label-text">Our Offer</div>
           </span>
           <span
             className={activeSection === 3 ? 'active' : ''}
@@ -251,9 +251,10 @@ const HomePage = ({ onNavigate }) => {
             <div className="services-new-header">
               <div className="engagement-options">
                 <div className="engagement-box left-box">
-                  <div className="engagement-badge low-commitment"><SparklesIcon className="w-4 h-4 inline mr-1" /> Business Case & Funding</div>
+                  <SparklesIcon className="w-3 h-3 mb-1" style={{color: '#889CE7', width: '60px', height: '60px'}} />
                   <h4>AI Roadmap</h4>
                   <div className="engagement-details">
+                    <div className="engagement-item">• Business case & funding</div>
                     <div className="engagement-item">• Technical pilot development</div>
                     <div className="engagement-item">• Executive workshop engagement</div>
                     <div className="engagement-item">• Strategic AI assessment</div>
@@ -264,9 +265,10 @@ const HomePage = ({ onNavigate }) => {
                 <div className="engagement-arrow">→</div>
 
                 <div className="engagement-box right-box">
-                  <div className="engagement-badge long-term"><BuildingOfficeIcon className="w-4 h-4 inline mr-1" /> Long-term Partnership</div>
-                  <h4>Bespoke AI Platform</h4>
+                  <BuildingOfficeIcon className="w-3 h-3 mb-1" style={{color: '#990F3D', width: '60px', height: '60px'}} />
+                  <h4>Agent Platform</h4>
                   <div className="engagement-details">
+                    <div className="engagement-item">• Long-term partnership</div>
                     <div className="engagement-item">• Enterprise deployments</div>
                     <div className="engagement-item">• Production support & operations</div>
                     <div className="engagement-item">• Ongoing platform development</div>
@@ -295,7 +297,7 @@ const HomePage = ({ onNavigate }) => {
       >
         <div className="tier-content">
           <div className="tier-header">
-            <h2>Unique Offer</h2>
+            <h2>Our Offer</h2>
             <p>One partner, complete solutions, built for precious metals</p>
             <div style={{
               marginTop: '15px',
@@ -315,16 +317,16 @@ const HomePage = ({ onNavigate }) => {
             </div>
           </div>
 
-            <div className="services-new-usp">
-              <div className="usp-card">
-                <h4>One FTE, Multiple Specialties</h4>
-                <p>No bottlenecks as our team can move across various disciplines, adding capacity and resource when projects require, enabling seamless work with executives, end users, technical and commercial teams to realize the vision.</p>
-              </div>
+          <div className="services-new-usp">
+            <div className="usp-card">
+              <h4>One FTE, Multiple Specialties</h4>
+              <p>No bottlenecks as our team can move across various disciplines, adding capacity and resource when projects require, enabling seamless work with executives, end users, technical and commercial teams to realize the vision.</p>
             </div>
+          </div>
 
-            <div className="services-new-boxes">
+          <div className="services-new-boxes">
               <div className="services-new-box">
-                <div className="box-icon"><HandRaisedIcon className="w-8 h-8" /></div>
+                <div className="box-icon"><HandRaisedIcon className="w-5 h-5" style={{width: '60px', height: '60px'}} /></div>
                 <h4>Leadership and Project Design</h4>
                 <div className="box-capabilities">
                   <div className="capability">• Domain expertise & delivery leadership</div>
@@ -338,7 +340,7 @@ const HomePage = ({ onNavigate }) => {
               </div>
 
               <div className="services-new-box">
-                <div className="box-icon"><CogIcon className="w-8 h-8" /></div>
+                <div className="box-icon"><CogIcon className="w-5 h-5" style={{width: '60px', height: '60px'}} /></div>
                 <h4>Technical Capability and System Design</h4>
                 <div className="box-capabilities">
                   <div className="capability">• AI application and agent design, context engineering, prompt engineering</div>
@@ -349,11 +351,12 @@ const HomePage = ({ onNavigate }) => {
               </div>
 
               <div className="services-new-box">
-                <div className="box-icon"><RocketLaunchIcon className="w-8 h-8" /></div>
+                <div className="box-icon"><RocketLaunchIcon className="w-5 h-5" style={{width: '60px', height: '60px'}} /></div>
                 <h4>PoC and Pilot Programmes</h4>
                 <div className="box-capabilities">
                   <div className="capability">• Work with staff to identify new opportunities</div>
                   <div className="capability">• Identify route to high profile ROI use cases</div>
+                  <div className="capability">• Rapid prototyping to de-risk projects</div>
                   <div className="capability">• Alignment and collaboration for feature sets</div>
                   <div className="capability">• Feature set development and continued PoC</div>
                   <div className="capability">• Release planning with ongoing feedback and iteration</div>
@@ -361,7 +364,7 @@ const HomePage = ({ onNavigate }) => {
               </div>
 
               <div className="services-new-box">
-                <div className="box-icon"><BuildingOfficeIcon className="w-8 h-8" /></div>
+                <div className="box-icon"><BuildingOfficeIcon className="w-5 h-5" style={{width: '60px', height: '60px'}} /></div>
                 <h4>Enterprise Platform and Solutions</h4>
                 <div className="box-capabilities">
                   <div className="capability">• Production delivery and support</div>
@@ -373,20 +376,20 @@ const HomePage = ({ onNavigate }) => {
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* Navigation Arrow */}
-          {activeSection < 4 && (
-            <div className="section-nav-arrow" onClick={scrollToNextSection}>
-              <ChevronDownIcon className="nav-arrow-icon" />
-              <span className="nav-arrow-text">
-                {activeSection === 0 && "See AI Roadmap"}
-                {activeSection === 1 && "See Unique Offer"}
-                {activeSection === 2 && "Explore Platform"}
-                {activeSection === 3 && "Future Vision"}
-              </span>
-            </div>
-          )}
+            {/* Navigation Arrow */}
+            {activeSection < 4 && (
+              <div className="section-nav-arrow" onClick={scrollToNextSection}>
+                <ChevronDownIcon className="nav-arrow-icon" />
+                <span className="nav-arrow-text">
+                  {activeSection === 0 && "See AI Roadmap"}
+                  {activeSection === 1 && "See Our Offer"}
+                  {activeSection === 2 && "Explore Platform"}
+                  {activeSection === 3 && "Future Vision"}
+                </span>
+              </div>
+            )}
+          </div>
       </section>
 
       {/* Section 3: Tier 2 - SaaS Platform */}
@@ -507,7 +510,7 @@ const HomePage = ({ onNavigate }) => {
               <ChevronDownIcon className="nav-arrow-icon" />
               <span className="nav-arrow-text">
                 {activeSection === 0 && "See AI Roadmap"}
-                {activeSection === 1 && "See Unique Offer"}
+                {activeSection === 1 && "See Our Offer"}
                 {activeSection === 2 && "Explore Platform"}
                 {activeSection === 3 && "Future Vision"}
               </span>
@@ -1371,7 +1374,7 @@ const HomePage = ({ onNavigate }) => {
 
         .box-icon {
           font-size: 3rem;
-          margin-bottom: 20px;
+          margin-bottom: 5px;
           filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.2));
         }
 
