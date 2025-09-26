@@ -204,7 +204,7 @@ const HomePage = ({ onNavigate }) => {
         <div className="hero-content">
           <div className="company-logo">
             <h1>Bullion Agents</h1>
-            <div className="tagline">Bullion specialists | AI Platform | Ecosystem</div>
+            <div className="tagline">Strategy and Roadmap | Platform | Ecosystem</div>
           </div>
           <div className="hero-description">
             <p>Your AI and data partner in a physical industry</p>
@@ -227,7 +227,7 @@ const HomePage = ({ onNavigate }) => {
       >
         <div className="tier-content">
           <div className="tier-header">
-            <h2>AI Strategy and Roadmap</h2>
+            <h2>Strategy and Roadmap</h2>
             <p>One partner, complete solutions, built for precious metals</p>
             <div style={{
               marginTop: '15px',
@@ -254,10 +254,10 @@ const HomePage = ({ onNavigate }) => {
                   <SparklesIcon className="w-3 h-3 mb-1" style={{color: '#889CE7', width: '60px', height: '60px'}} />
                   <h4>AI Roadmap</h4>
                   <div className="engagement-details">
-                    <div className="engagement-item">• Business case & funding</div>
-                    <div className="engagement-item">• Technical pilot development</div>
                     <div className="engagement-item">• Executive workshop engagement</div>
+                    <div className="engagement-item">• Technical pilot development</div>
                     <div className="engagement-item">• Strategic AI assessment</div>
+                    <div className="engagement-item">• Business case & funding</div>
                     <div className="engagement-item">• Implementation roadmap</div>
                   </div>
                 </div>
@@ -284,7 +284,7 @@ const HomePage = ({ onNavigate }) => {
             <div className="scroll-arrow">
               <ChevronDownIcon className="icon-svg" />
             </div>
-            <span>Discover More</span>
+            <span>Our Offer</span>
           </div>
         </div>
       </section>
@@ -378,17 +378,12 @@ const HomePage = ({ onNavigate }) => {
             </div>
 
             {/* Navigation Arrow */}
-            {activeSection < 4 && (
-              <div className="section-nav-arrow" onClick={scrollToNextSection}>
-                <ChevronDownIcon className="nav-arrow-icon" />
-                <span className="nav-arrow-text">
-                  {activeSection === 0 && "See AI Roadmap"}
-                  {activeSection === 1 && "See Our Offer"}
-                  {activeSection === 2 && "Explore Platform"}
-                  {activeSection === 3 && "Future Vision"}
-                </span>
+            <div className="scroll-indicator" onClick={scrollToNextSection}>
+              <div className="scroll-arrow">
+                <ChevronDownIcon className="icon-svg" />
               </div>
-            )}
+              <span>Platform</span>
+            </div>
           </div>
       </section>
 
@@ -400,7 +395,7 @@ const HomePage = ({ onNavigate }) => {
       >
         <div className="tier-content">
           <div className="tier-header">
-            <h2>AI Agent Platform for Bullion</h2>
+            <h2>Bullion Agents Platform</h2>
             <p>Ready-to-run agent platform, infinitely extendable with our software and data engineering expertise</p>
             <div style={{
               marginTop: '15px',
@@ -505,24 +500,11 @@ const HomePage = ({ onNavigate }) => {
           </div>
 
           {/* Navigation Arrow */}
-          {activeSection < 4 && (
-            <div className="section-nav-arrow" onClick={scrollToNextSection}>
-              <ChevronDownIcon className="nav-arrow-icon" />
-              <span className="nav-arrow-text">
-                {activeSection === 0 && "See AI Roadmap"}
-                {activeSection === 1 && "See Our Offer"}
-                {activeSection === 2 && "Explore Platform"}
-                {activeSection === 3 && "Future Vision"}
-              </span>
-            </div>
-          )}
-
-          {/* Navigation Arrow */}
           <div className="scroll-indicator" onClick={scrollToNextSection}>
             <div className="scroll-arrow">
               <ChevronDownIcon className="icon-svg" />
             </div>
-            <span>Discover More</span>
+            <span>Ecosystem</span>
           </div>
 
         </div>
